@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <ProjectGuid>{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>CadSectionTool</RootNamespace>
+    <AssemblyName>CadSectionTool</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>default</LangVersion>
+  </PropertyGroup>
+  <!-- AutoCAD 2016 路径 - .NET Framework 兼容 -->
+  <PropertyGroup>
+    <AcadDir Condition="Exists('C:\Program Files\Autodesk\AutoCAD 2016\acmgd.dll')">C:\Program Files\Autodesk\AutoCAD 2016</AcadDir>
+    <AcadDir Condition="Exists('C:\Program Files\Autodesk\AutoCAD 2020\acmgd.dll')">C:\Program Files\Autodesk\AutoCAD 2020</AcadDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="acmgd">
+      <HintPath>$(AcadDir)\acmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>$(AcadDir)\acdbmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="accoremgd" Condition="Exists('$(AcadDir)\accoremgd.dll')">
+      <HintPath>$(AcadDir)\accoremgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="AcWindows" Condition="Exists('$(AcadDir)\AcWindows.dll')">
+      <HintPath>$(AcadDir)\AcWindows.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Core\Commands.cs" />
+    <Compile Include="Core\Controls\ProfileToolControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Commands\SectionToolCommand.cs" />
+    <Compile Include="Services\BatchProcessor.cs" />
+    <Compile Include="Services\LinetypeService.cs" />
+    <Compile Include="UI\BatchForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\BatchProgressForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\PreviewForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\ProfileDataEditorForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\SettingsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\MainPaletteForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Services\SettingsService.cs" />
+    <Compile Include="Services\DataExportService.cs" />
+    <Compile Include="Services\TextAlignmentTool.cs" />
+    <Compile Include="Core\TransactionHelper.cs" />
+    <Compile Include="Core\SectionData.cs" />
+    <Compile Include="Core\ProfileLineManager.cs" />
+    <Compile Include="Core\ContourScanner.cs" />
+    <Compile Include="Core\IntersectionCalculator.cs" />
+    <Compile Include="Core\ElevationResolver.cs" />
+    <Compile Include="Core\ProfileGenerator.cs" />
+    <Compile Include="Models\ProfileStyleSettings.cs" />
+    <Compile Include="Utils\ErrorHandler.cs" />
+    <Compile Include="Utils\Tolerance.cs" />
+    <Compile Include="Utils\Logger.cs" />
+    <Compile Include="Utils\GeometryHelper.cs" />
+    <Compile Include="Utils\CustomExceptions.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="CHANGELOG.md" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
