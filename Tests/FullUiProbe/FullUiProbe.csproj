@@ -1,0 +1,125 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 全界面真实窗体渲染探针：直接编译产品全部真实 UI 源码（不复制、不仿造控件），
+       引用本机 AutoCAD 2026 托管程序集，在 STA 线程实例化并绘制每一个真实窗体。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <NoWarn>$(NoWarn);CA1416;CS0618;SYSLIB0050</NoWarn>
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <AssemblyName>FullUiProbe</AssemblyName>
+    <RootNamespace>FullUiProbe</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="acmgd"><HintPath>C://Program Files\Autodesk\AutoCAD 2026\acmgd.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="acdbmgd"><HintPath>C://Program Files\Autodesk\AutoCAD 2026\acdbmgd.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="accoremgd"><HintPath>C://Program Files\Autodesk\AutoCAD 2026\accoremgd.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="AcWindows"><HintPath>C://Program Files\Autodesk\AutoCAD 2026\AcWindows.dll</HintPath><Private>False</Private></Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Core\ContourInfo.cs" Link="Src\Core\ContourInfo.cs" />
+    <Compile Include="..\..\Core\ContourScanner.cs" Link="Src\Core\ContourScanner.cs" />
+    <Compile Include="..\..\Core\ElevationResolver.cs" Link="Src\Core\ElevationResolver.cs" />
+    <Compile Include="..\..\Core\IntersectionCalculator.cs" Link="Src\Core\IntersectionCalculator.cs" />
+    <Compile Include="..\..\Core\SectionData.cs" Link="Src\Core\SectionData.cs" />
+    <Compile Include="..\..\Core\ProfileSpine.cs" Link="Src\Core\ProfileSpine.cs" />
+    <Compile Include="..\..\Core\TransactionHelper.cs" Link="Src\Core\TransactionHelper.cs" />
+    <Compile Include="..\..\Models\ProfileStyleSettings.cs" Link="Src\Models\ProfileStyleSettings.cs" />
+    <Compile Include="..\..\Services\DataExportService.cs" Link="Src\Services\DataExportService.cs" />
+    <Compile Include="..\..\Services\SettingsService.cs" Link="Src\Services\SettingsService.cs" />
+    <Compile Include="..\..\Services\ProfileTemplateService.cs" Link="Src\Services\ProfileTemplateService.cs" />
+    <Compile Include="..\..\Services\CsvImportService.cs" Link="Src\Services\CsvImportService.cs" />
+    <Compile Include="..\..\Services\SampleCsvService.cs" Link="Src\Services\SampleCsvService.cs" />
+    <Compile Include="..\..\Services\GeologyCsvService.cs" Link="Src\Services\GeologyCsvService.cs" />
+    <Compile Include="..\..\UI\AcadDialogHelper.cs" Link="Src\UI\AcadDialogHelper.cs" />
+    <Compile Include="Src\MainPaletteForm.probe.cs" />
+    <Compile Include="..\..\UI\GeologyManagerForm.cs" Link="Src\UI\GeologyManagerForm.cs" />
+    <Compile Include="..\..\UI\MainPaletteHost.cs" Link="Src\UI\MainPaletteHost.cs" />
+    <Compile Include="..\..\UI\PreviewForm.cs" Link="Src\UI\PreviewForm.cs" />
+    <Compile Include="..\..\UI\ProfileDataEditorForm.cs" Link="Src\UI\ProfileDataEditorForm.cs" />
+    <Compile Include="..\..\UI\SettingsForm.V32.cs" Link="Src\UI\SettingsForm.V32.cs" />
+    <Compile Include="..\..\UI\SettingsForm.Annotation.cs" Link="Src\UI\SettingsForm.Annotation.cs" />
+    <Compile Include="..\..\UI\SettingsForm.Layout.cs" Link="Src\UI\SettingsForm.Layout.cs" />
+    <Compile Include="..\..\UI\SettingsForm.cs" Link="Src\UI\SettingsForm.cs" />
+    <Compile Include="..\..\Utils\CustomExceptions.cs" Link="Src\Utils\CustomExceptions.cs" />
+    <Compile Include="..\..\Utils\ErrorHandler.cs" Link="Src\Utils\ErrorHandler.cs" />
+    <Compile Include="..\..\Utils\GeometryHelper.cs" Link="Src\Utils\GeometryHelper.cs" />
+    <Compile Include="..\..\Utils\LayerPatternMatcher.cs" Link="Src\Utils\LayerPatternMatcher.cs" />
+    <Compile Include="..\..\Utils\UiInteractionRules.cs" Link="Src\Utils\UiInteractionRules.cs" />
+    <Compile Include="..\..\Utils\Logger.cs" Link="Src\Utils\Logger.cs" />
+    <Compile Include="..\..\Utils\Tolerance.cs" Link="Src\Utils\Tolerance.cs" />
+    <Compile Include="..\..\Core\Commands.cs" Link="Src\Core\Commands.cs" />
+    <Compile Include="..\..\Core\Controls\ProfileToolControl.cs" Link="Src\Core\Controls\ProfileToolControl.cs" />
+    <Compile Include="..\..\Commands\SectionToolCommand.cs" Link="Src\Commands\SectionToolCommand.cs" />
+    <Compile Include="..\..\Commands\QPCommands_Simple.cs" Link="Src\Commands\QPCommands_Simple.cs" />
+    <Compile Include="..\..\Services\BatchProcessor.cs" Link="Src\Services\BatchProcessor.cs" />
+    <Compile Include="..\..\Services\LinetypeService.cs" Link="Src\Services\LinetypeService.cs" />
+    <Compile Include="..\..\Services\TextAlignmentTool.cs" Link="Src\Services\TextAlignmentTool.cs" />
+    <Compile Include="..\..\UI\BatchForm.cs" Link="Src\UI\BatchForm.cs" />
+    <Compile Include="..\..\UI\BatchProgressForm.cs" Link="Src\UI\BatchProgressForm.cs" />
+    <Compile Include="Src\EditDataForm.probe.cs" />
+    <Compile Include="..\..\Core\ProfileLineManager.cs" Link="Src\Core\ProfileLineManager.cs" />
+    <Compile Include="..\..\Core\DrawingUnitScale.cs" Link="Src\Core\DrawingUnitScale.cs" />
+    <Compile Include="..\..\Core\ElevationSource.cs" Link="Src\Core\ElevationSource.cs" />
+    <Compile Include="..\..\Core\PlanarGeometry.cs" Link="Src\Core\PlanarGeometry.cs" />
+    <Compile Include="..\..\Core\QpCollectionScanner.cs" Link="Src\Core\QpCollectionScanner.cs" />
+    <Compile Include="..\..\Core\CorridorCull.cs" Link="Src\Core\CorridorCull.cs" />
+    <Compile Include="..\..\Core\ProfilePreflight.cs" Link="Src\Core\ProfilePreflight.cs" />
+    <Compile Include="..\..\Core\SampleModel.cs" Link="Src\Core\SampleModel.cs" />
+    <Compile Include="..\..\Core\SampleStore.cs" Link="Src\Core\SampleStore.cs" />
+    <Compile Include="..\..\Core\ApparentDip.cs" Link="Src\Core\ApparentDip.cs" />
+    <Compile Include="..\..\Core\BoreholeModel.cs" Link="Src\Core\BoreholeModel.cs" />
+    <Compile Include="..\..\Core\StratigraphyModel.cs" Link="Src\Core\StratigraphyModel.cs" />
+    <Compile Include="..\..\Core\GeologyStore.cs" Link="Src\Core\GeologyStore.cs" />
+    <Compile Include="..\..\Core\GeologyPlot.cs" Link="Src\Core\GeologyPlot.cs" />
+    <Compile Include="..\..\Core\TerrainProfile.cs" Link="Src\Core\TerrainProfile.cs" />
+    <Compile Include="..\..\Core\CecsChecklist.cs" Link="Src\Core\CecsChecklist.cs" />
+    <Compile Include="..\..\Core\ProgressContract.cs" Link="Src\Core\ProgressContract.cs" />
+    <Compile Include="..\..\Core\SheetTools.cs" Link="Src\Core\SheetTools.cs" />
+    <Compile Include="..\..\Core\SectionBackSolver.cs" Link="Src\Core\SectionBackSolver.cs" />
+    <Compile Include="..\..\Core\QpRuntimeProgress.cs" Link="Src\Core\QpRuntimeProgress.cs" />
+    <Compile Include="..\..\Core\QpPreflightGate.cs" Link="Src\Core\QpPreflightGate.cs" />
+    <Compile Include="..\..\UI\PreflightReportForm.cs" Link="Src\UI\PreflightReportForm.cs" />
+    <Compile Include="..\..\Core\LayerSelectionPolicy.cs" Link="Src\Core\LayerSelectionPolicy.cs" />
+    <Compile Include="..\..\Core\PointLabelPolicy.cs" Link="Src\Core\PointLabelPolicy.cs" />
+    <Compile Include="..\..\Core\ZeroElevationChoice.cs" Link="Src\Core\ZeroElevationChoice.cs" />
+    <Compile Include="..\..\Core\ZeroElevationProfile.cs" Link="Src\Core\ZeroElevationProfile.cs" />
+    <Compile Include="..\..\Core\ZeroElevationPreview.cs" Link="Src\Core\ZeroElevationPreview.cs" />
+    <Compile Include="..\..\Core\PaletteHostPolicy.cs" Link="Src\Core\PaletteHostPolicy.cs" />
+    <Compile Include="..\..\Core\PanelLayoutEngine.cs" Link="Src\Core\PanelLayoutEngine.cs" />
+    <Compile Include="..\..\Core\QuickTuningPolicy.cs" Link="Src\Core\QuickTuningPolicy.cs" />
+    <Compile Include="..\..\Core\ProfileLineGeometry.cs" Link="Src\Core\ProfileLineGeometry.cs" />
+    <Compile Include="..\..\Core\LabelLeader.cs" Link="Src\Core\LabelLeader.cs" />
+    <Compile Include="..\..\Core\PhaseTiming.cs" Link="Src\Core\PhaseTiming.cs" />
+    <Compile Include="..\..\Core\UiOptionCoverage.cs" Link="Src\Core\UiOptionCoverage.cs" />
+    <Compile Include="..\..\Core\ElevationRangeForLog.cs" Link="Src\Core\ElevationRangeForLog.cs" />
+    <Compile Include="..\..\Core\SectionSession.cs" Link="Src\Core\SectionSession.cs" />
+    <Compile Include="..\..\Core\StepState.cs" Link="Src\Core\StepState.cs" />
+    <Compile Include="..\..\Core\LightPreflight.cs" Link="Src\Core\LightPreflight.cs" />
+    <Compile Include="..\..\Core\CommandCatalog.cs" Link="Src\Core\CommandCatalog.cs" />
+    <Compile Include="..\..\Core\GridPlan.cs" Link="Src\Core\GridPlan.cs" />
+    <Compile Include="..\..\Core\ScaleSpec.cs" Link="Src\Core\ScaleSpec.cs" />
+    <Compile Include="..\..\Core\ScaleBarGeometry.cs" Link="Src\Core\ScaleBarGeometry.cs" />
+    <Compile Include="..\..\Core\ScaleAdvisory.cs" Link="Src\Core\ScaleAdvisory.cs" />
+    <Compile Include="..\..\Core\AnnotationLayout.cs" Link="Src\Core\AnnotationLayout.cs" />
+    <Compile Include="..\..\Core\PointSemanticReevaluation.cs" Link="Src\Core\PointSemanticReevaluation.cs" />
+    <Compile Include="..\..\Core\CollectionChoiceSnapshot.cs" Link="Src\Core\CollectionChoiceSnapshot.cs" />
+    <Compile Include="..\..\UI\CollectionOptionsForm.cs" Link="Src\UI\CollectionOptionsForm.cs" />
+    <Compile Include="..\..\Core\BoreholeAttributePolicy.cs" Link="Src\Core\BoreholeAttributePolicy.cs" />
+    <Compile Include="..\..\Core\PointClassSummary.cs" Link="Src\Core\PointClassSummary.cs" />
+    <Compile Include="..\..\Core\RulerRange.cs" Link="Src\Core\RulerRange.cs" />
+    <Compile Include="..\..\Core\LabelLane.cs" Link="Src\Core\LabelLane.cs" />
+    <Compile Include="..\..\Core\VbaInterpreter.cs" Link="Src\Core\VbaInterpreter.cs" />
+    <Compile Include="..\..\Core\RulerTickPolicy.cs" Link="Src\Core\RulerTickPolicy.cs" />
+    <Compile Include="..\..\Core\VbaProfileGenerator.cs" Link="Src\Core\VbaProfileGenerator.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

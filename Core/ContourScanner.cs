@@ -2,255 +2,146 @@ using System;
 using System.Collections.Generic;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
-using CadSectionTool.Core;
 
 namespace CadSectionTool.Core
 {
-    /// <summary>
-    /// 等高线信息类
-    /// 存储一条等高线的几何和属性信息
-    /// </summary>
-    public class ContourInfo
-    {
-        /// <summary>
-        /// 等高线的ObjectId
-        /// </summary>
-        public ObjectId EntityId { get; set; }
-
-        /// <summary>
-        /// 等高线几何（曲线对象）
-        /// 使用Curve基类，支持Line/Polyline/Arc/Spline等
-        /// </summary>
-        public Curve Geometry { get; set; }
-
-        /// <summary>
-        /// 高程值
-        /// null表示未获取到高程
-        /// </summary>
-        public double? Elevation { get; set; }
-
-        /// <summary>
-        /// 图层名
-        /// </summary>
-        public string LayerName { get; set; }
-
-        /// <summary>
-        /// 高程来源
-        /// 0=未知, 1=Z值(Elevation), 2=文字识别, 3=图层名解析
-        /// </summary>
-        public int ElevationSource { get; set; }
-
-        /// <summary>
-        /// 边界框（缓存，用于快速排除）
-        /// </summary>
-        public Extents3d Bounds { get; set; }
-
-        /// <summary>
-        /// 构造函数
-        /// </summary>
-        public ContourInfo()
-        {
-            EntityId = ObjectId.Null;
-            Elevation = null;
-            LayerName = string.Empty;
-            ElevationSource = 0;
-        }
-
-        /// <summary>
-        /// 是否有效（有几何且有高程）
-        /// </summary>
-        public bool IsValid
-        {
-            get { return Geometry != null && Elevation.HasValue; }
-        }
-    }
-
-    /// <summary>
-    /// 等高线扫描器
-    /// 负责从CAD数据库中扫描并识别等高线实体
-    /// 支持：图层过滤、空间范围过滤、类型过滤
-    /// </summary>
     public class ContourScanner
     {
-        #region 字段
-
         private readonly Database _db;
         private readonly Document _doc;
+        private ElevationResolver _elevationResolver;
 
-        #endregion
-
-        #region 属性
+        /// <summary>可作为等高线的曲线实体类型（选择过滤器统一使用这一份定义）。</summary>
+        private static readonly string[] CurveEntityTypes =
+        {
+            "LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "SPLINE", "ELLIPSE"
+        };
 
         /// <summary>
-        /// 等高线图层名列表
-        /// 支持精确匹配和通配符（如"等高线*"）
-        /// 如果为空则扫描所有图层的曲线
+        /// 构造带 OR 组的选择过滤器。
+        /// 多个 (0, "LINE") 并列在 AutoCAD 选择过滤器里是 AND 关系，永远选不中任何实体；
+        /// 必须用 -4 组码的 &lt;OR ... OR&gt; 包起来才是 OR 关系。
         /// </summary>
+        private static TypedValue[] BuildCurveSelectionFilter()
+        {
+            var values = new List<TypedValue>();
+            values.Add(new TypedValue((int)DxfCode.Operator, "<OR"));
+            foreach (string type in CurveEntityTypes)
+                values.Add(new TypedValue((int)DxfCode.Start, type));
+            values.Add(new TypedValue((int)DxfCode.Operator, "OR>"));
+            return values.ToArray();
+        }
+
         public List<string> ContourLayers { get; set; }
-
-        /// <summary>
-        /// 是否忽略高程为0的等高线
-        /// </summary>
         public bool IgnoreZeroElevation { get; set; }
-
-        /// <summary>
-        /// 最小有效高程（用于过滤异常值）
-        /// </summary>
         public double MinValidElevation { get; set; }
-
-        /// <summary>
-        /// 最大有效高程（用于过滤异常值）
-        /// </summary>
         public double MaxValidElevation { get; set; }
-
-        /// <summary>
-        /// 扫描到的等高线总数
-        /// </summary>
         public int TotalScannedCount { get; private set; }
-
-        /// <summary>
-        /// 有效等高线数量（有高程的）
-        /// </summary>
         public int ValidCount { get; private set; }
-
-        /// <summary>
-        /// 无高程的等高线数量
-        /// </summary>
         public int NoElevationCount { get; private set; }
+        public ObjectId ExcludeObjectId { get; set; }
 
-        #endregion
-
-        #region 构造函数
-
-        /// <summary>
-        /// 构造函数
-        /// </summary>
         public ContourScanner(Database db)
         {
             _db = db ?? throw new ArgumentNullException(nameof(db));
             ContourLayers = new List<string>();
-            IgnoreZeroElevation = true;
+            IgnoreZeroElevation = false;
             MinValidElevation = -1000;
             MaxValidElevation = 10000;
         }
 
-        /// <summary>
-        /// 构造函数（带文档）
-        /// </summary>
         public ContourScanner(Document doc) : this(doc.Database)
         {
             _doc = doc;
         }
 
-        #endregion
-
-        #region 公共方法
-
-        /// <summary>
-        /// 扫描所有等高线（无空间过滤）
-        /// </summary>
-        /// <returns>等高线信息列表</returns>
         public List<ContourInfo> ScanAll()
         {
             return ScanInExtents(null);
         }
 
-        /// <summary>
-        /// 扫描指定范围内的等高线（空间过滤）
-        /// </summary>
-        /// <param name="clipExtents">裁剪范围，null表示不限制</param>
-        /// <returns>等高线信息列表</returns>
-        public List<ContourInfo> ScanInExtents(Extents3d? clipExtents)
+        public List<ContourInfo> ScanWithConfiguredLayers()
+        {
+            var settings = Services.SettingsService.Instance.Current;
+            if (settings.ContourLayers != null && settings.ContourLayers.Count > 0)
+            {
+                this.ContourLayers = new List<string>(settings.ContourLayers);
+            }
+            return ScanAll();
+        }
+
+        public List<ContourInfo> ScanWithFence(List<Point3d> fencePoints)
         {
             List<ContourInfo> result = new List<ContourInfo>();
             TotalScannedCount = 0;
             ValidCount = 0;
             NoElevationCount = 0;
+            GetElevationResolver().RefreshTextIndex();
+
+            if (fencePoints.Count < 2)
+            {
+                return ScanInExtents(null);
+            }
 
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try
                 {
-                    BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
-                    if (bt == null) return result;
+                    SelectionFilter selFilter = new SelectionFilter(BuildCurveSelectionFilter());
 
-                    BlockTableRecord modelSpace = tr.GetObject(
-                        bt[BlockTableRecord.ModelSpace], OpenMode.ForRead) as BlockTableRecord;
-                    if (modelSpace == null) return result;
-
-                    // 遍历模型空间所有实体
-                    foreach (ObjectId id in modelSpace)
+                    Point3dCollection fence = new Point3dCollection();
+                    foreach (var pt in fencePoints)
                     {
-                        // 先检查是否是曲线类型（避免打开非曲线实体）
-                        if (!IsCurveClass(id))
-                            continue;
+                        fence.Add(new Point3d(pt.X, pt.Y, 0));
+                    }
 
-                        // 打开实体
+                    PromptSelectionResult psr = _doc.Editor.SelectFence(fence, selFilter);
+                    if (psr.Status != PromptStatus.OK || psr.Value == null)
+                    {
+                        tr.Commit();
+                        return result;
+                    }
+
+                    TotalScannedCount = psr.Value.Count;
+
+                    foreach (SelectedObject so in psr.Value)
+                    {
+                        ObjectId id = so.ObjectId;
+                        if (id.IsErased) continue;
+                        if (!id.IsNull && id == ExcludeObjectId) continue;
+
                         Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
                         if (ent == null) continue;
 
-                        // 图层过滤
                         if (!PassLayerFilter(ent.Layer))
                             continue;
 
-                        // 空间范围过滤（用边界框粗筛）
-                        if (clipExtents.HasValue)
-                        {
-                            try
-                            {
-                                Extents3d entBounds = ent.GeometricExtents;
-                                if (!Utils.GeometryHelper.ExtentsIntersect2d(
-                                    clipExtents.Value, entBounds, Utils.Tolerance.Global))
-                                {
-                                    continue;
-                                }
-                            }
-                            catch
-                            {
-                                // 无法获取边界框的实体跳过
-                                continue;
-                            }
-                        }
-
-                        // 类型转换为Curve
                         Curve curve = ent as Curve;
                         if (curve == null) continue;
 
-                        TotalScannedCount++;
-
-                        // 解析高程
                         double? elevation = ResolveElevation(curve, ent.Layer);
 
-                        // 高程有效性检查
                         if (!elevation.HasValue)
                         {
                             NoElevationCount++;
-                            // 如果不忽略无高程的，还是加入列表（但标记为无效）
-                            if (!IgnoreZeroElevation)
-                            {
-                                ContourInfo infoNoElev = CreateContourInfo(id, curve, ent.Layer, null, 0);
-                                result.Add(infoNoElev);
-                            }
                             continue;
                         }
 
-                        // 高程范围检查
                         if (elevation.Value < MinValidElevation || elevation.Value > MaxValidElevation)
                         {
                             NoElevationCount++;
                             continue;
                         }
 
-                        // 忽略0高程
                         if (IgnoreZeroElevation && Math.Abs(elevation.Value) < Utils.Tolerance.ElevationEqual)
                         {
                             NoElevationCount++;
                             continue;
                         }
 
-                        // 创建等高线信息对象
-                        ContourInfo info = CreateContourInfo(id, curve, ent.Layer, elevation.Value, 1);
+                        ContourInfo info = CreateContourInfo(id, curve, ent, elevation.Value, 1);
                         result.Add(info);
                         ValidCount++;
                     }
@@ -268,219 +159,270 @@ namespace CadSectionTool.Core
             return result;
         }
 
-        /// <summary>
-        /// 获取当前图纸中所有图层名
-        /// 用于图层设置的下拉列表
-        /// </summary>
-        /// <returns>图层名列表（按字母排序）</returns>
-        public List<string> GetAllLayerNames()
+        public List<ContourInfo> ScanInExtents(Extents3d? clipExtents)
         {
-            List<string> layers = new List<string>();
+            List<ContourInfo> result = new List<ContourInfo>();
+            TotalScannedCount = 0;
+            ValidCount = 0;
+            NoElevationCount = 0;
+            GetElevationResolver().RefreshTextIndex();
 
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try
                 {
-                    LayerTable lt = tr.GetObject(_db.LayerTableId, OpenMode.ForRead) as LayerTable;
-                    if (lt != null)
+                    List<ObjectId> candidateIds = new List<ObjectId>();
+
+                    if (clipExtents.HasValue && _doc != null)
                     {
-                        foreach (ObjectId id in lt)
+                        candidateIds = SelectCurvesInExtents(tr, clipExtents.Value);
+                    }
+                    else
+                    {
+                        BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
+                        if (bt == null) return result;
+                        BlockTableRecord ms = tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead) as BlockTableRecord;
+                        if (ms == null) return result;
+
+                        foreach (ObjectId id in ms)
                         {
-                            LayerTableRecord ltr = tr.GetObject(id, OpenMode.ForRead) as LayerTableRecord;
-                            if (ltr != null)
-                            {
-                                layers.Add(ltr.Name);
-                            }
+                            if (IsCurveClass(tr, id))
+                                candidateIds.Add(id);
                         }
                     }
+
+                    foreach (ObjectId id in candidateIds)
+                    {
+                        if (id.IsErased) continue;
+
+                        Entity ent = null;
+                        try
+                        {
+                            ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                        }
+                        catch { continue; }
+
+                        if (ent == null) continue;
+
+                        if (!PassLayerFilter(ent.Layer))
+                            continue;
+
+                        Curve curve = ent as Curve;
+                        if (curve == null) continue;
+
+                        TotalScannedCount++;
+
+                        double? elevation = ResolveElevation(curve, ent.Layer);
+
+                        if (!elevation.HasValue)
+                        {
+                            NoElevationCount++;
+                            continue;
+                        }
+
+                        if (elevation.Value < MinValidElevation || elevation.Value > MaxValidElevation)
+                        {
+                            NoElevationCount++;
+                            continue;
+                        }
+
+                        if (IgnoreZeroElevation && Math.Abs(elevation.Value) < Utils.Tolerance.ElevationEqual)
+                        {
+                            NoElevationCount++;
+                            continue;
+                        }
+
+                        ContourInfo info = CreateContourInfo(id, curve, ent, elevation.Value, 1);
+                        result.Add(info);
+                        ValidCount++;
+                    }
+
                     tr.Commit();
                 }
-                catch { tr.Abort(); }
+                catch (Exception ex)
+                {
+                    Utils.Logger.Error($"扫描等高线出错：{ex.Message}", ex);
+                    tr.Abort();
+                }
             }
 
-            layers.Sort();
-            return layers;
+            Utils.Logger.Info($"等高线扫描完成：总计{TotalScannedCount}条，有效{ValidCount}条，无高程{NoElevationCount}条");
+            return result;
         }
 
-        #endregion
-
-        #region 私有方法
-
-        /// <summary>
-        /// 检查ObjectId是否表示一个Curve类（避免打开非曲线实体）
-        /// </summary>
-        private bool IsCurveClass(ObjectId id)
+        private List<ObjectId> SelectCurvesInExtents(Transaction tr, Extents3d extents)
         {
-            // 常见的曲线类型
-            // 这里只做快速判断，实际打开后还会再检查
-            string className = id.ObjectClass.Name;
-            return className == "AcDbLine" ||
-                   className == "AcDbPolyline" ||
-                   className == "AcDb2dPolyline" ||
-                   className == "AcDb3dPolyline" ||
-                   className == "AcDbArc" ||
-                   className == "AcDbCircle" ||
-                   className == "AcDbEllipse" ||
-                   className == "AcDbSpline";
+            List<ObjectId> result = new List<ObjectId>();
+
+            try
+            {
+                SelectionFilter selFilter = new SelectionFilter(BuildCurveSelectionFilter());
+
+                Point3d pt1 = new Point3d(extents.MinPoint.X, extents.MinPoint.Y, 0);
+                Point3d pt2 = new Point3d(extents.MaxPoint.X, extents.MaxPoint.Y, 0);
+
+                PromptSelectionResult psr = _doc.Editor.SelectWindow(pt1, pt2, selFilter);
+                if (psr.Status == PromptStatus.OK && psr.Value != null)
+                {
+                    foreach (SelectedObject so in psr.Value)
+                    {
+                        if (!so.ObjectId.IsErased)
+                            result.Add(so.ObjectId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Warning($"使用SelectWindow查询失败，回退到遍历方式：{ex.Message}");
+
+                BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
+                if (bt != null)
+                {
+                    BlockTableRecord ms = tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead) as BlockTableRecord;
+                    if (ms != null)
+                    {
+                        foreach (ObjectId id in ms)
+                        {
+                            if (IsCurveClass(tr, id))
+                                result.Add(id);
+                        }
+                    }
+                }
+            }
+
+            return result;
         }
 
         /// <summary>
-        /// 检查图层是否通过过滤
+        /// 复用调用方的事务判断实体类型。原实现为每一个 ObjectId 新开一个事务，
+        /// 既形成事务嵌套，又让大图扫描产生上万次事务开销。
         /// </summary>
+        private bool IsCurveClass(Transaction tr, ObjectId id)
+        {
+            if (tr == null || id.IsErased) return false;
+            try
+            {
+                return tr.GetObject(id, OpenMode.ForRead, false, true) is Curve;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private bool PassLayerFilter(string layerName)
         {
-            // 如果没有设置图层过滤，全部通过
             if (ContourLayers == null || ContourLayers.Count == 0)
-                return true;
-
-            // 精确匹配或通配符匹配
-            foreach (string pattern in ContourLayers)
-            {
-                if (string.Equals(pattern, layerName, StringComparison.OrdinalIgnoreCase))
-                    return true;
-
-                // 通配符匹配（支持*和?）
-                if (IsWildcardMatch(layerName, pattern))
-                    return true;
-            }
-
-            return false;
+                return true; // 未配置图层时不过滤
+            return Utils.LayerPatternMatcher.IsMatch(layerName, ContourLayers);
         }
 
-        /// <summary>
-        /// 简单的通配符匹配（支持*和?）
-        /// </summary>
-        private bool IsWildcardMatch(string input, string pattern)
+        private ElevationResolver GetElevationResolver()
         {
-            if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(pattern))
-                return false;
+            if (_elevationResolver != null)
+                return _elevationResolver;
 
-            // 转换为小写比较
-            input = input.ToLower();
-            pattern = pattern.ToLower();
-
-            // 如果没有通配符，直接相等比较
-            if (!pattern.Contains("*") && !pattern.Contains("?"))
-                return input == pattern;
-
-            // 简单的*匹配（仅支持前缀或后缀匹配）
-            if (pattern.StartsWith("*") && pattern.EndsWith("*"))
+            var settings = Services.SettingsService.Instance.Current;
+            _elevationResolver = new ElevationResolver(_db)
             {
-                string middle = pattern.Substring(1, pattern.Length - 2);
-                return input.Contains(middle);
-            }
-            else if (pattern.StartsWith("*"))
-            {
-                string suffix = pattern.Substring(1);
-                return input.EndsWith(suffix);
-            }
-            else if (pattern.EndsWith("*"))
-            {
-                string prefix = pattern.Substring(0, pattern.Length - 1);
-                return input.StartsWith(prefix);
-            }
-
-            return false;
+                TextLayers = settings.ElevationTextLayers != null
+                    ? new List<string>(settings.ElevationTextLayers)
+                    : new List<string>(),
+                TextSearchRadius = settings.ElevationTextSearchRadius > 0
+                    ? settings.ElevationTextSearchRadius
+                    : Utils.Tolerance.DefaultTextSearchRadius,
+                MinValidElevation = MinValidElevation,
+                MaxValidElevation = MaxValidElevation
+            };
+            return _elevationResolver;
         }
 
         /// <summary>
-        /// 解析等高线的高程值
-        /// 优先级：Z值（Elevation）> 顶点Z值 > 图层名解析
+        /// 高程解析顺序：实体 Z（仅非零才有效）→ 附近高程文字 → 图层名。
+        /// 原实现把 2D 等高线恒为 0 的 Z/Elevation 当成"0 米高程"直接返回，
+        /// 使图层名（如 DGX_125）与文字标注永远不会被解析，整幅剖面被拉平到 0。
         /// </summary>
         private double? ResolveElevation(Curve curve, string layerName)
         {
-            double elevation = 0;
-            bool found = false;
-
-            // 方法1：从Elevation获取（对于Line/Arc等有Elevation属性的）
-            if (curve is Line line)
+            double? fromEntityZ = GetElevationFromEntity(curve);
+            if (fromEntityZ.HasValue &&
+                fromEntityZ.Value >= MinValidElevation &&
+                fromEntityZ.Value <= MaxValidElevation)
             {
-                // Line的StartPoint和EndPoint的Z值
-                double startZ = line.StartPoint.Z;
-                double endZ = line.EndPoint.Z;
-
-                // 如果两端Z值不同，取平均值（但一般等高线应该是水平的）
-                if (Math.Abs(startZ) > Utils.Tolerance.Global ||
-                    Math.Abs(endZ) > Utils.Tolerance.Global)
-                {
-                    elevation = (startZ + endZ) / 2.0;
-                    found = true;
-                }
+                return fromEntityZ.Value;
             }
-            else if (curve is Polyline pline)
+
+            double? fromTextOrLayer = GetElevationResolver().ResolveElevation(curve);
+            if (fromTextOrLayer.HasValue)
+                return fromTextOrLayer.Value;
+
+            return ParseElevationFromLayerName(layerName);
+        }
+
+        private double? GetElevationFromEntity(Curve curve)
+        {
+            if (curve == null) return null;
+
+            try
             {
-                // 多段线的Elevation属性
-                if (Math.Abs(pline.Elevation) > Utils.Tolerance.Global)
+                double z;
+                if (curve is Line line)
                 {
-                    elevation = pline.Elevation;
-                    found = true;
+                    z = (line.StartPoint.Z + line.EndPoint.Z) / 2.0;
+                }
+                else if (curve is Polyline pline)
+                {
+                    z = double.IsNaN(pline.Elevation) ? 0 : pline.Elevation;
+                    if (Math.Abs(z) <= Utils.Tolerance.Global)
+                    {
+                        double sumZ = 0;
+                        int countZ = 0;
+                        for (int i = 0; i < pline.NumberOfVertices; i++)
+                        {
+                            double vz = pline.GetPoint3dAt(i).Z;
+                            if (Math.Abs(vz) > Utils.Tolerance.Global)
+                            {
+                                sumZ += vz;
+                                countZ++;
+                            }
+                        }
+                        if (countZ > 0)
+                            z = sumZ / countZ;
+                    }
+                }
+                else if (curve is Arc arc)
+                {
+                    z = arc.Center.Z;
+                }
+                else if (curve is Circle circle)
+                {
+                    z = circle.Center.Z;
+                }
+                else if (curve is Spline spline)
+                {
+                    z = spline.StartPoint.Z;
                 }
                 else
                 {
-                    // 检查第一个顶点的Z值
-                    if (pline.NumberOfVertices > 0)
-                    {
-                        Point3d pt = pline.GetPoint3dAt(0);
-                        if (Math.Abs(pt.Z) > Utils.Tolerance.Global)
-                        {
-                            elevation = pt.Z;
-                            found = true;
-                        }
-                    }
+                    try { z = curve.StartPoint.Z; }
+                    catch { return null; }
                 }
-            }
-            else if (curve is Arc arc)
-            {
-                double z = arc.Center.Z;
-                if (Math.Abs(z) > Utils.Tolerance.Global)
-                {
-                    elevation = z;
-                    found = true;
-                }
-            }
-            else if (curve is Spline spline)
-            {
-                // 样条曲线：取起点Z值
-                double startZ = spline.StartPoint.Z;
-                if (Math.Abs(startZ) > Utils.Tolerance.Global)
-                {
-                    elevation = startZ;
-                    found = true;
-                }
-            }
 
-            // 方法2：从图层名解析（如"等高线-125.5"）
-            // 作为备选方案，当Z值为0时尝试
-            if (!found || Math.Abs(elevation) < Utils.Tolerance.Global)
-            {
-                double? fromLayer = ParseElevationFromLayerName(layerName);
-                if (fromLayer.HasValue)
-                {
-                    elevation = fromLayer.Value;
-                    found = true;
-                }
+                if (double.IsNaN(z) || double.IsInfinity(z))
+                    return null;
+                return Math.Abs(z) > Utils.Tolerance.Global ? (double?)z : null;
             }
-
-            if (found)
-                return elevation;
-            else
+            catch
+            {
                 return null;
+            }
         }
 
-        /// <summary>
-        /// 从图层名解析高程值
-        /// 支持的格式：等高线-125.5、GCDX_125、高程125.50等
-        /// </summary>
         private double? ParseElevationFromLayerName(string layerName)
         {
-            if (string.IsNullOrEmpty(layerName))
-                return null;
+            if (string.IsNullOrEmpty(layerName)) return null;
 
-            // 正则匹配图层名中的数字
-            // 匹配模式：数字（含小数点）
-            System.Text.RegularExpressions.Match match =
-                System.Text.RegularExpressions.Regex.Match(layerName, @"[-+]?\d+\.?\d*");
-
+            System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(layerName, @"[-+]?\d+\.?\d*");
             if (match.Success)
             {
                 double value;
@@ -489,44 +431,39 @@ namespace CadSectionTool.Core
                     System.Globalization.CultureInfo.InvariantCulture,
                     out value))
                 {
-                    // 检查是否在合理范围内
                     if (value >= MinValidElevation && value <= MaxValidElevation)
-                    {
                         return value;
-                    }
                 }
             }
 
             return null;
         }
 
-        /// <summary>
-        /// 创建等高线信息对象
-        /// </summary>
-        private ContourInfo CreateContourInfo(
-            ObjectId id, Curve curve, string layer,
-            double? elevation, int source)
+        private ContourInfo CreateContourInfo(ObjectId id, Curve curve, Entity ent, double elevation, int contourIndex)
         {
             ContourInfo info = new ContourInfo();
             info.EntityId = id;
-            info.Geometry = curve;
-            info.LayerName = layer;
+            info.LayerName = ent.Layer;
             info.Elevation = elevation;
-            info.ElevationSource = source;
+            info.ElevationSource = 1;
+            info.ContourIndex = contourIndex;
 
-            // 缓存边界框
+            if (ent.ColorIndex == 256)
+            {
+                info.ColorIndex = 0;
+            }
+            else
+            {
+                info.ColorIndex = ent.ColorIndex;
+            }
+
             try
             {
                 info.Bounds = curve.GeometricExtents;
             }
-            catch
-            {
-                info.Bounds = new Extents3d();
-            }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
             return info;
         }
-
-        #endregion
     }
 }

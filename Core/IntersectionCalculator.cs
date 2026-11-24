@@ -1,340 +1,274 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
-using CadSectionTool.Core;
 
 namespace CadSectionTool.Core
 {
-    /// <summary>
-    /// 交点计算器
-    /// 负责计算剖面线与等高线的交点，排序、去重、里程计算
-    /// 支持直线剖面和折线剖面
-    /// </summary>
     public class IntersectionCalculator
     {
-        #region 字段
+        public int MaxIntersectionCount { get; set; } = 5000;
 
-        private readonly double _tolerance;
-
-        #endregion
-
-        #region 属性
-
-        /// <summary>
-        /// 几何容差
-        /// </summary>
-        public double Tolerance
-        {
-            get { return _tolerance; }
-        }
-
-        /// <summary>
-        /// 里程去重容差
-        /// 两个交点距离小于此值则视为同一点，保留一个
-        /// </summary>
+        public bool RemoveZeroElevation { get; set; }
+        public bool EnableContourInterpolation { get; set; }
+        public double ContourInterval { get; set; }
         public double MileageTolerance { get; set; }
 
-        /// <summary>
-        /// 是否移除高程为0的点
-        /// </summary>
-        public bool RemoveZeroElevation { get; set; }
-
-        /// <summary>
-        /// 最大支持交点数（防止内存溢出）
-        /// </summary>
-        public int MaxIntersectionCount { get; set; }
-
-        #endregion
-
-        #region 构造函数
-
-        /// <summary>
-        /// 构造函数
-        /// </summary>
         public IntersectionCalculator()
         {
-            _tolerance = Utils.Tolerance.Intersection;
-            MileageTolerance = Utils.Tolerance.MileageEqual;
-            RemoveZeroElevation = true;
-            MaxIntersectionCount = 10000; // 最多支持10000个交点
+            RemoveZeroElevation = false;
+            EnableContourInterpolation = false;
+            ContourInterval = 0;
+            MileageTolerance = 0.01;
         }
 
-        #endregion
-
-        #region 公共方法
-
-        /// <summary>
-        /// 计算剖面线与所有等高线的交点
-        /// 支持折线剖面
-        /// </summary>
-        /// <param name="sectionData">剖面数据（包含剖面线段和初始数据）</param>
-        /// <param name="contours">等高线列表</param>
-        /// <returns>交点列表（按里程排序）</returns>
         public List<SectionPoint> Calculate(SectionData sectionData, List<ContourInfo> contours)
         {
-            if (sectionData == null)
-                throw new ArgumentNullException(nameof(sectionData));
-            if (contours == null)
-                throw new ArgumentNullException(nameof(contours));
+            if (sectionData == null || contours == null)
+                return new List<SectionPoint>();
+
+            if (contours.Count == 0 || sectionData.SegmentCount == 0)
+                return new List<SectionPoint>();
 
             List<SectionPoint> allPoints = new List<SectionPoint>();
 
-            // 如果没有等高线，直接返回空
-            if (contours.Count == 0 || sectionData.SegmentCount == 0)
+            Database db = null;
+            foreach (var c in contours)
+            {
+                if (!c.EntityId.IsValid) continue;
+                try
+                {
+                    if (c.EntityId.Database != null)
+                    {
+                        db = c.EntityId.Database;
+                        break;
+                    }
+                }
+                catch { /* 该 ObjectId 不属于可访问数据库，继续找下一条 */ }
+            }
+
+            if (db == null)
                 return allPoints;
 
-            // 逐段计算交点
-            int totalIntersections = 0;
-
-            for (int segIndex = 0; segIndex < sectionData.Segments.Count; segIndex++)
+            using (Transaction tr = db.TransactionManager.StartTransaction())
             {
-                SectionSegment seg = sectionData.Segments[segIndex];
-
-                // 用这段的边界框快速筛选等高线
-                Extents3d segBounds = GetSegmentBounds(seg);
-
-                // 遍历等高线
-                foreach (ContourInfo contour in contours)
+                try
                 {
-                    // 跳过无效的等高线
-                    if (!contour.IsValid)
-                        continue;
-
-                    // 边界框预检测：如果不相交则跳过
-                    if (!segBounds.MinPoint.IsEqualTo(segBounds.MaxPoint) && !contour.Bounds.MinPoint.IsEqualTo(contour.Bounds.MaxPoint))
+                    // V3.8.0：一次性构建整条剖面线脊线 Polyline，交点里程按弧长累计。
+                    // 直线剖面线下脊线退化为两顶点直线，求交与里程与旧实现（Distance2d + 段起点）数学等价。
+                    Polyline spinePline = null;
+                    try
                     {
-                        if (!Utils.GeometryHelper.ExtentsIntersect2d(
-                            segBounds, contour.Bounds, _tolerance))
+                        spinePline = BuildSpinePolyline(sectionData.ProfileVertices);
+                        double planeZ = AverageZ(sectionData.ProfileVertices);
+
+                        foreach (var contour in contours)
                         {
-                            continue;
-                        }
-                    }
+                            if (!contour.EntityId.IsValid || contour.EntityId.IsErased)
+                                continue;
 
-                    // 计算交点
-                    List<Point3d> intersectPts = GetIntersectionPoints(
-                        seg.StartPoint, seg.EndPoint, contour.Geometry);
+                            Entity ent = tr.GetObject(contour.EntityId, OpenMode.ForRead) as Entity;
+                            Curve contourCurve = ent as Curve;
+                            if (contourCurve == null)
+                                continue;
 
-                    if (intersectPts != null && intersectPts.Count > 0)
-                    {
-                        foreach (Point3d pt in intersectPts)
-                        {
-                            // 计算段内距离
-                            double segDist = Utils.GeometryHelper.Distance2d(seg.StartPoint, pt);
+                            double elevation = contour.Elevation.GetValueOrDefault(0);
 
-                            // 计算总里程
-                            double totalMileage = seg.StartMileage + segDist;
+                            // 每条等高线先把脊线放回 planeZ 平面再求交（重试路径可能改过高程）。
+                            spinePline.Elevation = planeZ;
+                            Point3dCollection intersectPts = new Point3dCollection();
+                            contourCurve.IntersectWith(spinePline, Intersect.OnBothOperands, intersectPts, IntPtr.Zero, IntPtr.Zero);
 
-                            // 创建交点对象
-                            SectionPoint sp = new SectionPoint();
-                            sp.Position = new Point3d(pt.X, pt.Y, contour.Elevation.Value);
-                            sp.Distance = totalMileage;
-                            sp.Elevation = contour.Elevation.Value;
-                            sp.ContourLayer = contour.LayerName;
-                            sp.ElevationSource = contour.ElevationSource;
-
-                            allPoints.Add(sp);
-                            totalIntersections++;
-
-                            // 安全检查：超过最大数则停止
-                            if (totalIntersections >= MaxIntersectionCount)
+                            // 2D 等高线位于 Z=0（或与剖面线同高）时按 planeZ 求交；
+                            // 若为空且等高线本身带非零高程（3D 等高线），再抬到该高程平面重试一次。
+                            if (intersectPts.Count == 0 &&
+                                Math.Abs(elevation - planeZ) > Utils.Tolerance.Global)
                             {
-                                Utils.Logger.Warning($"交点数达到上限 {MaxIntersectionCount}，停止计算。");
-                                goto FinishCalculation;
+                                spinePline.Elevation = elevation;
+                                intersectPts.Clear();
+                                contourCurve.IntersectWith(spinePline, Intersect.OnBothOperands, intersectPts, IntPtr.Zero, IntPtr.Zero);
                             }
+
+                            foreach (Point3d pt in intersectPts)
+                            {
+                                // 里程：交点投影到脊线的累计弧长（弧线=真实弧长；直线=弦长，向后兼容）。
+                                double m = sectionData.Spine != null
+                                    ? sectionData.Spine.ArcLengthAt(pt)
+                                    : Utils.GeometryHelper.Distance2d(sectionData.ProfileVertices[0], pt);
+
+                                SectionPoint sp = new SectionPoint();
+                                sp.Position = new Point3d(pt.X, pt.Y, elevation);
+                                sp.Distance = m;
+                                sp.Elevation = elevation;
+                                sp.ContourLayer = contour.LayerName;
+                                sp.ElevationSource = contour.ElevationSource;
+                                sp.ContourHandle = contour.EntityId.Handle.ToString();
+                                sp.ColorIndex = contour.ColorIndex;
+
+                                allPoints.Add(sp);
+
+                                if (allPoints.Count >= MaxIntersectionCount)
+                                    break;
+                            }
+
+                            if (allPoints.Count >= MaxIntersectionCount)
+                                break;
                         }
                     }
+                    catch (System.Exception ex)
+                    {
+                        Utils.Logger.Debug($"交点计算出错：{ex.Message}");
+                    }
+                    finally
+                    {
+                        if (spinePline != null)
+                            spinePline.Dispose();
+                    }
+
+                    tr.Commit();
+                }
+                catch (System.Exception ex)
+                {
+                    Utils.Logger.Error($"交点计算出错：{ex.Message}", ex);
+                    tr.Abort();
                 }
             }
 
-            FinishCalculation:
-
-            // 按里程排序
             allPoints.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-            // 去重
-            int removedDup = RemoveDuplicates(allPoints);
+            RemoveDuplicates(allPoints);
 
-            // 移除0高程点
-            int removedZero = 0;
+            if (EnableContourInterpolation)
+            {
+                if (ContourInterval <= 0)
+                    ContourInterval = DetectContourInterval(allPoints);
+                allPoints = InterpolateContours(allPoints);
+            }
+
             if (RemoveZeroElevation)
             {
-                removedZero = allPoints.RemoveAll(p =>
-                    Math.Abs(p.Elevation) < Utils.Tolerance.ElevationEqual);
+                allPoints.RemoveAll(p => Math.Abs(p.Elevation) < Utils.Tolerance.ElevationEqual);
             }
-
-            // 重新编号
-            for (int i = 0; i < allPoints.Count; i++)
-            {
-                allPoints[i].Index = i + 1;
-            }
-
-            Utils.Logger.Info(
-                $"交点计算完成：共{allPoints.Count}个有效交点" +
-                $"（原始{totalIntersections}个，去重{removedDup}个，移除0高程{removedZero}个）");
 
             return allPoints;
         }
 
         /// <summary>
-        /// 对交点列表按里程排序
+        /// 去重时同时比较里程与高程。原实现只看里程，陡崖处两条不同高程的等高线
+        /// 落在同一里程会被合并，剖面直接丢失一层地形。
         /// </summary>
-        public void SortByMileage(List<SectionPoint> points)
+        private int RemoveDuplicates(List<SectionPoint> points)
         {
-            if (points == null || points.Count <= 1) return;
-            points.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-        }
-
-        /// <summary>
-        /// 去除重复交点（距离太近的）
-        /// </summary>
-        /// <returns>移除的数量</returns>
-        public int RemoveDuplicates(List<SectionPoint> points)
-        {
-            if (points == null || points.Count <= 1) return 0;
-
-            List<SectionPoint> unique = new List<SectionPoint>(points.Count);
-            unique.Add(points[0]);
-
-            for (int i = 1; i < points.Count; i++)
+            int removed = 0;
+            for (int i = points.Count - 1; i > 0; i--)
             {
-                SectionPoint last = unique[unique.Count - 1];
-                if (points[i].Distance - last.Distance > MileageTolerance)
+                bool sameMileage = Math.Abs(points[i].Distance - points[i - 1].Distance) < MileageTolerance;
+                bool sameElevation = Math.Abs(points[i].Elevation - points[i - 1].Elevation) < Utils.Tolerance.ElevationEqual;
+                if (sameMileage && sameElevation)
                 {
-                    unique.Add(points[i]);
-                }
-                else
-                {
-                    // 距离太近，保留高程较高的（或保留第一个）
-                    // 这里选择保留第一个，因为按里程排序后先遇到的更接近起点
+                    points.RemoveAt(i);
+                    removed++;
                 }
             }
-
-            int removed = points.Count - unique.Count;
-            points.Clear();
-            points.AddRange(unique);
             return removed;
         }
 
-        /// <summary>
-        /// 计算多段线剖面的累计里程
-        /// 将顶点列表转换为带累计里程的线段列表
-        /// </summary>
-        public static List<SectionSegment> BuildSegments(List<Point3d> vertices)
+        private double DetectContourInterval(List<SectionPoint> points)
         {
-            List<SectionSegment> segments = new List<SectionSegment>();
-
-            if (vertices == null || vertices.Count < 2)
-                return segments;
-
-            double mileage = 0;
-            for (int i = 0; i < vertices.Count - 1; i++)
+            if (points.Count < 2) return 10;
+            var elevations = points.Select(p => p.Elevation).Distinct().OrderBy(e => e).ToList();
+            if (elevations.Count < 2) return 10;
+            double minDiff = double.MaxValue;
+            for (int i = 1; i < elevations.Count; i++)
             {
-                SectionSegment seg = new SectionSegment(vertices[i], vertices[i + 1]);
-                seg.SegmentIndex = i;
-                seg.StartMileage = mileage;
-                segments.Add(seg);
-                mileage += seg.Length;
+                double diff = elevations[i] - elevations[i - 1];
+                if (diff > 0 && diff < minDiff) minDiff = diff;
             }
-
-            return segments;
-        }
-
-        #endregion
-
-        #region 私有方法
-
-        /// <summary>
-        /// 获取线段的边界框
-        /// </summary>
-        private Extents3d GetSegmentBounds(SectionSegment seg)
-        {
-            double minX = Math.Min(seg.StartPoint.X, seg.EndPoint.X);
-            double maxX = Math.Max(seg.StartPoint.X, seg.EndPoint.X);
-            double minY = Math.Min(seg.StartPoint.Y, seg.EndPoint.Y);
-            double maxY = Math.Max(seg.StartPoint.Y, seg.EndPoint.Y);
-
-            // 扩展一点容差
-            double buf = _tolerance * 10;
-
-            return new Extents3d(
-                new Point3d(minX - buf, minY - buf, 0),
-                new Point3d(maxX + buf, maxY + buf, 0)
-            );
+            // 检测到接近 0 的间距时禁用内插，避免生成海量点
+            return minDiff > Utils.Tolerance.ElevationEqual ? minDiff : 0;
         }
 
         /// <summary>
-        /// 计算一条线段与一条曲线的所有交点（2D）
-        /// 使用AutoCAD原生的IntersectWith方法
+        /// 等高线内插：在相邻交点之间，按等高距的整数倍高程补点。
+        /// 这是 EnableContourInterpolation / ContourInterval 两个属性原本声明却从未接线的功能。
+        /// 内插点 ElevationSource = 3（插值），并按里程线性插值平面坐标。
         /// </summary>
-        /// <param name="lineStart">线段起点</param>
-        /// <param name="lineEnd">线段终点</param>
-        /// <param name="curve">曲线（等高线）</param>
-        /// <returns>交点列表</returns>
-        private List<Point3d> GetIntersectionPoints(Point3d lineStart, Point3d lineEnd, Curve curve)
+        private List<SectionPoint> InterpolateContours(List<SectionPoint> points)
         {
-            List<Point3d> result = new List<Point3d>();
+            if (!EnableContourInterpolation || ContourInterval <= 0 || points.Count < 2)
+                return points;
 
-            if (curve == null) return result;
+            var result = new List<SectionPoint>();
+            result.Add(points[0]);
 
-            try
+            for (int i = 1; i < points.Count; i++)
             {
-                // 创建一条临时的Line用于求交（Z=0平面）
-                Point3d flatStart = new Point3d(lineStart.X, lineStart.Y, 0);
-                Point3d flatEnd = new Point3d(lineEnd.X, lineEnd.Y, 0);
+                SectionPoint a = points[i - 1];
+                SectionPoint b = points[i];
+                double dElev = b.Elevation - a.Elevation;
+                double dDist = b.Distance - a.Distance;
 
-                using (Line tempLine = new Line(flatStart, flatEnd))
+                if (Math.Abs(dElev) > ContourInterval && dDist > 0)
                 {
-                    // 将等高线投影到Z=0平面（2D求交）
-                    // 因为剖面线和等高线可能不在同一高程平面
-                    Curve flatCurve = null;
-                    try
+                    double lo = Math.Min(a.Elevation, b.Elevation);
+                    double hi = Math.Max(a.Elevation, b.Elevation);
+                    double first = Math.Ceiling((lo + Utils.Tolerance.ElevationEqual) / ContourInterval) * ContourInterval;
+
+                    for (double e = first; e < hi - Utils.Tolerance.ElevationEqual; e += ContourInterval)
                     {
-                        // 获取投影到XY平面的曲线
-                        flatCurve = curve.GetOrthoProjectedCurve(
-                            new Plane(Point3d.Origin, Vector3d.ZAxis));
+                        double t = (e - a.Elevation) / dElev;
+                        if (t <= 0 || t >= 1) continue;
 
-                        if (flatCurve == null)
-                        {
-                            // 如果投影失败，尝试直接使用原曲线（有些曲线本身就在XY平面）
-                            flatCurve = curve;
-                        }
+                        SectionPoint sp = new SectionPoint();
+                        sp.Distance = a.Distance + dDist * t;
+                        sp.Elevation = e;
+                        sp.Position = new Point3d(
+                            a.Position.X + (b.Position.X - a.Position.X) * t,
+                            a.Position.Y + (b.Position.Y - a.Position.Y) * t,
+                            e);
+                        sp.ElevationSource = 3;
+                        sp.ContourLayer = a.ContourLayer;
+                        sp.ContourHandle = a.ContourHandle;
+                        sp.ColorIndex = a.ColorIndex;
+                        result.Add(sp);
 
-                        // 使用IntersectWith求交点
-                        Point3dCollection intPoints = new Point3dCollection();
-
-                        tempLine.IntersectWith(
-                            flatCurve,
-                            Intersect.OnBothOperands,
-                            intPoints,
-                            IntPtr.Zero,
-                            IntPtr.Zero);
-
-                        // 将交点添加到结果
-                        foreach (Point3d pt in intPoints)
-                        {
-                            result.Add(pt);
-                        }
-                    }
-                    finally
-                    {
-                        // 释放临时投影曲线（如果是新建的）
-                        if (flatCurve != null && flatCurve != curve && !flatCurve.IsDisposed)
-                        {
-                            flatCurve.Dispose();
-                        }
+                        if (result.Count >= MaxIntersectionCount) break;
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                // 求交失败，记录日志但不中断
-                Utils.Logger.Debug($"求交失败：{ex.Message}");
+
+                result.Add(b);
+                if (result.Count >= MaxIntersectionCount) break;
             }
 
             return result;
         }
 
-        #endregion
+        /// <summary>
+        /// 用剖面线顶点构建一条（未加入数据库的）脊线 Polyline，供 IntersectWith 整条求交。
+        /// 顶点已是弧长采样后的脊线点，段间为直线短弦，近似原曲线几何。
+        /// </summary>
+        private static Polyline BuildSpinePolyline(List<Point3d> vertices)
+        {
+            Polyline pl = new Polyline();
+            pl.SetDatabaseDefaults();
+            if (vertices != null)
+            {
+                for (int i = 0; i < vertices.Count; i++)
+                {
+                    pl.AddVertexAt(i, new Point2d(vertices[i].X, vertices[i].Y), 0, 0, 0);
+                }
+            }
+            return pl;
+        }
+
+        /// <summary>剖面线顶点 Z 的平均值，作为整条脊线的求交平面高程（平面剖面线恒为 0）。</summary>
+        private static double AverageZ(List<Point3d> vertices)
+        {
+            if (vertices == null || vertices.Count == 0) return 0;
+            double sum = 0;
+            foreach (var v in vertices) sum += v.Z;
+            return sum / vertices.Count;
+        }
     }
 }

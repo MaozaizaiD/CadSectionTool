@@ -199,11 +199,15 @@ namespace CadSectionTool.Core
         /// <returns>剖面顶点列表，用户取消或选择无效返回null</returns>
         public List<Point3d> SelectExisting()
         {
-            // 提示选择实体
-            PromptEntityOptions peo = new PromptEntityOptions("\n请选择作为剖面线的直线或多段线: ");
-            peo.SetRejectMessage("\n请选择直线(Line)或多段线(Polyline)！");
+            // 提示选择实体（V3.8.0：放开圆弧/圆/椭圆/样条，里程按弧长累计）
+            PromptEntityOptions peo = new PromptEntityOptions("\n请选择作为剖面线的直线/多段线/圆弧/圆/椭圆/样条: ");
+            peo.SetRejectMessage("\n请选择直线(Line)、多段线(Polyline)、圆弧(Arc)、圆(Circle)、椭圆(Ellipse)或样条(Spline)！");
             peo.AddAllowedClass(typeof(Line), true);
             peo.AddAllowedClass(typeof(Polyline), true);
+            peo.AddAllowedClass(typeof(Arc), true);
+            peo.AddAllowedClass(typeof(Circle), true);
+            peo.AddAllowedClass(typeof(Ellipse), true);
+            peo.AddAllowedClass(typeof(Spline), true);
             peo.AllowNone = false;
 
             PromptEntityResult per = _editor.GetEntity(peo);
@@ -215,34 +219,22 @@ namespace CadSectionTool.Core
 
             List<Point3d> vertices = new List<Point3d>();
 
-            // 从数据库中读取实体，提取顶点
+            // 从数据库中读取实体，按弧长抽稀为脊线顶点（V3.8.0：曲线同样支持）
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try
                 {
                     Entity ent = tr.GetObject(per.ObjectId, OpenMode.ForRead) as Entity;
 
-                    if (ent is Line line)
+                    if (ent is Curve curve)
                     {
-                        // 直线：两个端点
-                        vertices.Add(line.StartPoint);
-                        vertices.Add(line.EndPoint);
-                    }
-                    else if (ent is Polyline pline)
-                    {
-                        // 多段线：提取所有顶点
-                        for (int i = 0; i < pline.NumberOfVertices; i++)
-                        {
-                            Point3d pt = pline.GetPoint3dAt(i);
-                            vertices.Add(pt);
-                        }
-
-                        // 如果是闭合的，且最后一点和第一点重合，不额外添加
-                        // （闭合多段线的NumberOfVertices已包含闭合点，通常不需要处理）
+                        // 直线/多段线(含弧段)/圆弧/圆/椭圆/样条 统一按弧长采样为脊线顶点。
+                        // 这样多段线里的弧段不再被压成弦，里程按真实弧长累计。
+                        vertices = SampleCurve(curve);
                     }
                     else
                     {
-                        Utils.ErrorHandler.ShowWarning("选择的实体不是直线或多段线。");
+                        Utils.ErrorHandler.ShowWarning("选择的实体不是可采样的曲线（线/多段线/弧/圆/椭圆/样条）。");
                         return null;
                     }
 
@@ -307,7 +299,22 @@ namespace CadSectionTool.Core
                     Polyline pline = new Polyline();
                     pline.SetDatabaseDefaults();
                     pline.ColorIndex = colorIndex;
-                    pline.Linetype = "DASHED"; // 虚线
+
+                    // 尝试加载虚线线型，如果不存在则使用Continuous
+                    LinetypeTable ltTable = tr.GetObject(_db.LinetypeTableId, OpenMode.ForRead) as LinetypeTable;
+                    if (ltTable.Has("DASHED"))
+                    {
+                        pline.Linetype = "DASHED";
+                    }
+                    else if (ltTable.Has("DASHED2"))
+                    {
+                        pline.Linetype = "DASHED2";
+                    }
+                    else
+                    {
+                        // 使用Continuous线型，但设置线型比例为特殊显示
+                        pline.Linetype = "Continuous";
+                    }
 
                     for (int i = 0; i < vertices.Count; i++)
                     {
@@ -381,6 +388,83 @@ namespace CadSectionTool.Core
         }
 
         /// <summary>
+        /// 在剖面线端点添加标注文字（起点/终点或编号）
+        /// </summary>
+        /// <param name="vertices">剖面线顶点列表</param>
+        /// <param name="labelPrefix">标注前缀（如"A-"）</param>
+        /// <returns>创建的标注实体ID列表</returns>
+        public List<ObjectId> AddProfileLineLabels(List<Point3d> vertices, string labelPrefix = "A")
+        {
+            List<ObjectId> entityIds = new List<ObjectId>();
+
+            if (vertices == null || vertices.Count < 2)
+                return entityIds;
+
+            using (Transaction tr = _db.TransactionManager.StartTransaction())
+            {
+                try
+                {
+                    BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
+                    BlockTableRecord modelSpace = tr.GetObject(
+                        bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite) as BlockTableRecord;
+
+                    double textHeight = CalculateMarkerSize(vertices[0]) * 1.5;
+
+                    for (int i = 0; i < vertices.Count; i++)
+                    {
+                        string label;
+                        if (i == 0)
+                        {
+                            label = $"{labelPrefix}-起点";
+                        }
+                        else if (i == vertices.Count - 1)
+                        {
+                            label = $"{labelPrefix}-终点";
+                        }
+                        else
+                        {
+                            label = $"{labelPrefix}-{i + 1}";
+                        }
+
+                        Point3d textPos = vertices[i] + new Vector3d(textHeight * 1.5, textHeight * 1.5, 0);
+
+                        DBText text = new DBText();
+                        text.SetDatabaseDefaults();
+                        text.TextString = label;
+                        text.Position = textPos;
+                        text.Height = textHeight;
+                        text.ColorIndex = 1;
+                        text.HorizontalMode = TextHorizontalMode.TextLeft;
+                        text.VerticalMode = TextVerticalMode.TextBottom;
+                        text.AlignmentPoint = textPos;
+
+                        ObjectId textId = modelSpace.AppendEntity(text);
+                        tr.AddNewlyCreatedDBObject(text, true);
+                        entityIds.Add(textId);
+
+                        Circle marker = new Circle(vertices[i], Vector3d.ZAxis, textHeight * 0.3);
+                        marker.SetDatabaseDefaults();
+                        marker.ColorIndex = 1;
+
+                        ObjectId markerId = modelSpace.AppendEntity(marker);
+                        tr.AddNewlyCreatedDBObject(marker, true);
+                        entityIds.Add(markerId);
+                    }
+
+                    tr.Commit();
+                }
+                catch (Exception ex)
+                {
+                    Utils.ErrorHandler.HandleException(ex, "添加剖面线标注");
+                    tr.Abort();
+                }
+            }
+
+            Utils.Logger.Info($"已添加剖面线标注，共 {vertices.Count} 个端点。");
+            return entityIds;
+        }
+
+        /// <summary>
         /// 显示剖面线选择模式菜单
         /// 用户选择剖面线定义方式
         /// </summary>
@@ -391,9 +475,9 @@ namespace CadSectionTool.Core
                 "\n请选择剖面线定义方式 [两点(2P)/多点(MP)/选择已有(S)] <两点>: ");
             pko.AllowNone = true;
 
-            pko.Keywords.Add("两点");
-            pko.Keywords.Add("多点");
-            pko.Keywords.Add("选择");
+            pko.Keywords.Add("2P", "两点(2P)", "两点(2P)");
+            pko.Keywords.Add("MP", "多点(MP)", "多点(MP)");
+            pko.Keywords.Add("S", "选择已有(S)", "选择已有(S)");
 
             PromptResult pr = _editor.GetKeywords(pko);
 
@@ -402,9 +486,9 @@ namespace CadSectionTool.Core
                 case PromptStatus.OK:
                     switch (pr.StringResult)
                     {
-                        case "两点": return 1;
-                        case "多点": return 2;
-                        case "选择": return 3;
+                        case "2P": return 1;
+                        case "MP": return 2;
+                        case "S": return 3;
                         default: return 1;
                     }
                 case PromptStatus.None:
@@ -438,6 +522,57 @@ namespace CadSectionTool.Core
                 // 失败则返回默认值
                 return 10.0;
             }
+        }
+
+        /// <summary>
+        /// 把任意曲线按弧长均匀抽稀为脊线顶点（V3.8.0）。直线/多段线(含弧段)/圆弧/圆/椭圆/样条通用。
+        /// 步长 = max(0.25 图面单位, 全长/1000)，段数上限 5000；退化或异常时退回首尾顶点。
+        /// 抽稀后的顶点交给 SectionData 构建 ProfileSpine，交点里程即按真实弧长累计。
+        /// </summary>
+        public static List<Point3d> SampleCurve(Curve c)
+        {
+            List<Point3d> pts = new List<Point3d>();
+            try
+            {
+                double start = c.StartParam;
+                double end = c.EndParam;
+                double len = c.GetDistanceAtParameter(end); // 曲线总长（含弧段）
+                if (len <= 0 || double.IsInfinity(len) || double.IsNaN(len))
+                {
+                    pts.Add(c.GetPointAtParameter(start));
+                    pts.Add(c.GetPointAtParameter(end));
+                    return pts;
+                }
+
+                double step = Math.Max(0.25, len / 1000.0);
+                int n = (int)Math.Ceiling(len / step);
+                n = Math.Max(2, Math.Min(n, 5000));
+
+                for (int i = 0; i <= n; i++)
+                {
+                    double t = start + (end - start) * ((double)i / n);
+                    pts.Add(c.GetPointAtParameter(t));
+                }
+            }
+            catch (System.Exception ex)
+            {
+                // 采样异常（极少见，如曲线参数非法）：退回首尾顶点，保证调用方拿到一条退化脊线。
+                Utils.Logger.Debug($"剖面线弧长采样异常，退回首尾顶点：{ex.Message}");
+                if (pts.Count < 2)
+                {
+                    try
+                    {
+                        pts.Clear();
+                        pts.Add(c.StartPoint);
+                        pts.Add(c.EndPoint);
+                    }
+                    catch (System.Exception ex2)
+                    {
+                        Utils.Logger.Debug($"首尾顶点读取亦失败：{ex2.Message}");
+                    }
+                }
+            }
+            return pts;
         }
 
         #endregion

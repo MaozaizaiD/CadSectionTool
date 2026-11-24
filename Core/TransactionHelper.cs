@@ -46,34 +46,26 @@ namespace CadSectionTool.Core
                 return false;
             }
 
-            Transaction tr = null;
-            try
+            using (Transaction tr = db.TransactionManager.StartTransaction())
             {
-                // 开启事务
-                tr = db.TransactionManager.StartTransaction();
-
-                // 执行用户操作
-                bool shouldCommit = action(tr, db);
-
-                if (shouldCommit)
+                try
                 {
-                    // 提交事务
-                    tr.Commit();
-                    Utils.Logger.Debug("事务提交成功。");
-                    return true;
+                    bool shouldCommit = action(tr, db);
+
+                    if (shouldCommit)
+                    {
+                        tr.Commit();
+                        Utils.Logger.Debug("事务提交成功。");
+                        return true;
+                    }
+                    else
+                    {
+                        tr.Abort();
+                        Utils.Logger.Debug("事务已主动回滚。");
+                        return false;
+                    }
                 }
-                else
-                {
-                    // 用户主动回滚
-                    tr.Abort();
-                    Utils.Logger.Debug("事务已主动回滚。");
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                // 异常时回滚
-                if (tr != null && !tr.IsDisposed)
+                catch (Exception ex)
                 {
                     try
                     {
@@ -84,18 +76,9 @@ namespace CadSectionTool.Core
                     {
                         Utils.Logger.Error($"事务回滚失败：{abortEx.Message}");
                     }
-                }
 
-                // 记录错误日志
-                Utils.Logger.Error($"事务执行异常：{ex.Message}", ex);
-                return false;
-            }
-            finally
-            {
-                // 确保事务对象被释放
-                if (tr != null && !tr.IsDisposed)
-                {
-                    tr.Dispose();
+                    Utils.Logger.Error($"事务执行异常：{ex.Message}", ex);
+                    return false;
                 }
             }
         }

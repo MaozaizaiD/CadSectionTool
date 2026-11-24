@@ -1,0 +1,143 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AutoCAD 2025/2026 的托管程序集已改为 .NET 8（本机 AutoCAD 2026\acmgd.dll 的
+       TargetFrameworkAttribute 为 .NETCoreApp,Version=v8.0）。
+       旧的 .NET Framework 4.8 产物只能给 2016~2024 用，在 2026 里无法加载。
+       本项目与主 CadSectionTool.csproj 共用同一份源码，产出第二个 DLL。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>Library</OutputType>
+    <AssemblyName>CadSectionTool</AssemblyName>
+    <RootNamespace>CadSectionTool</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\Net8Release\</OutputPath>
+    <!-- CA1416 是"平台兼容性"提示：TFM 已是 -windows，所有 WinForms 调用本就只在 Windows 上，
+         属于整库误报；MSB3277 是 AutoCAD 2026 引用的 WindowsBase 8.0 与 net8 ref pack
+         里 4.0 的引用统一提示，运行时由 .NET 8 统一解析，不影响加载。两者都降为消息。 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="acmgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD 2026\acmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD 2026\acdbmgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="accoremgd">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD 2026\accoremgd.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="AcWindows">
+      <HintPath>C:\Program Files\Autodesk\AutoCAD 2026\AcWindows.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Core\ContourInfo.cs" />
+    <Compile Include="Core\ContourScanner.cs" />
+    <Compile Include="Core\ElevationResolver.cs" />
+    <Compile Include="Core\IntersectionCalculator.cs" />
+    <Compile Include="Core\SectionData.cs" />
+    <Compile Include="Core\ProfileSpine.cs" />
+    <Compile Include="Core\TransactionHelper.cs" />
+    <Compile Include="Models\ProfileStyleSettings.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Services\DataExportService.cs" />
+    <Compile Include="Services\SettingsService.cs" />
+    <Compile Include="Services\ProfileTemplateService.cs" />
+    <Compile Include="Services\CsvImportService.cs" />
+    <Compile Include="Services\SampleCsvService.cs" />
+    <Compile Include="Services\GeologyCsvService.cs" />
+    <Compile Include="UI\AcadDialogHelper.cs" />
+    <Compile Include="UI\MainPaletteForm.cs" />
+    <Compile Include="UI\GeologyManagerForm.cs" />
+    <Compile Include="UI\MainPaletteHost.cs" />
+    <Compile Include="UI\PreviewForm.cs" />
+    <Compile Include="UI\ProfileDataEditorForm.cs" />
+    <Compile Include="UI\SettingsForm.V32.cs" />
+    <Compile Include="UI\SettingsForm.Annotation.cs" />
+    <Compile Include="UI\SettingsForm.Layout.cs" />
+    <Compile Include="UI\SettingsForm.cs" />
+    <Compile Include="Utils\CustomExceptions.cs" />
+    <Compile Include="Utils\ErrorHandler.cs" />
+    <Compile Include="Utils\GeometryHelper.cs" />
+    <Compile Include="Utils\LayerPatternMatcher.cs" />
+    <Compile Include="Utils\UiInteractionRules.cs" />
+    <Compile Include="Utils\Logger.cs" />
+    <Compile Include="Utils\Tolerance.cs" />
+    <Compile Include="Core\Commands.cs" />
+    <Compile Include="Core\Controls\ProfileToolControl.cs" />
+    <Compile Include="Commands\SectionToolCommand.cs" />
+    <Compile Include="Commands\QPCommands_Simple.cs" />
+    <Compile Include="Services\BatchProcessor.cs" />
+    <Compile Include="Services\LinetypeService.cs" />
+    <Compile Include="Services\TextAlignmentTool.cs" />
+    <Compile Include="UI\BatchForm.cs" />
+    <Compile Include="UI\BatchProgressForm.cs" />
+    <Compile Include="UI\EditDataForm.cs" />
+    <Compile Include="Core\ProfileLineManager.cs" />
+    <Compile Include="Core\DrawingUnitScale.cs" />
+    <Compile Include="Core\ElevationSource.cs" />
+    <Compile Include="Core\PlanarGeometry.cs" />
+    <Compile Include="Core\QpCollectionScanner.cs" />
+    <Compile Include="Core\CorridorCull.cs" />
+    <Compile Include="Core\ProfilePreflight.cs" />
+    <Compile Include="Core\SampleModel.cs" />
+    <Compile Include="Core\SampleStore.cs" />
+    <Compile Include="Core\ApparentDip.cs" />
+    <Compile Include="Core\BoreholeModel.cs" />
+    <Compile Include="Core\StratigraphyModel.cs" />
+    <Compile Include="Core\GeologyStore.cs" />
+    <Compile Include="Core\GeologyPlot.cs" />
+    <Compile Include="Core\TerrainProfile.cs" />
+    <Compile Include="Core\CecsChecklist.cs" />
+    <Compile Include="Core\ProgressContract.cs" />
+    <Compile Include="Core\SheetTools.cs" />
+    <Compile Include="Core\SectionBackSolver.cs" />
+    <Compile Include="Core\QpRuntimeProgress.cs" />
+    <Compile Include="Core\QpPreflightGate.cs" />
+    <Compile Include="UI\PreflightReportForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Core\LayerSelectionPolicy.cs" />
+    <Compile Include="Core\PointLabelPolicy.cs" />
+    <Compile Include="Core\ZeroElevationChoice.cs" />
+    <Compile Include="Core\ZeroElevationProfile.cs" />
+    <Compile Include="Core\ZeroElevationPreview.cs" />
+    <Compile Include="Core\PaletteHostPolicy.cs" />
+    <Compile Include="Core\PanelLayoutEngine.cs" />
+    <Compile Include="Core\QuickTuningPolicy.cs" />
+    <Compile Include="Core\ProfileLineGeometry.cs" />
+    <Compile Include="Core\LabelLeader.cs" />
+    <Compile Include="Core\PhaseTiming.cs" />
+    <Compile Include="Core\UiOptionCoverage.cs" />
+    <Compile Include="Core\ElevationRangeForLog.cs" />
+    <Compile Include="Core\SectionSession.cs" />
+    <Compile Include="Core\StepState.cs" />
+    <Compile Include="Core\LightPreflight.cs" />
+    <Compile Include="Core\CommandCatalog.cs" />
+    <Compile Include="Core\GridPlan.cs" />
+    <Compile Include="Core\ScaleSpec.cs" />
+    <Compile Include="Core\ScaleBarGeometry.cs" />
+    <Compile Include="Core\ScaleAdvisory.cs" />
+    <Compile Include="Core\AnnotationLayout.cs" />
+    <Compile Include="Core\PointSemanticReevaluation.cs" />
+    <Compile Include="Core\CollectionChoiceSnapshot.cs" />
+    <Compile Include="UI\CollectionOptionsForm.cs" />
+    <Compile Include="Core\BoreholeAttributePolicy.cs" />
+    <Compile Include="Core\PointClassSummary.cs" />
+    <Compile Include="Core\RulerRange.cs" />
+    <Compile Include="Core\LabelLane.cs" />
+    <Compile Include="Core\VbaInterpreter.cs" />
+    <Compile Include="Core\RulerTickPolicy.cs" />
+    <Compile Include="Core\VbaProfileGenerator.cs" />
+  </ItemGroup>
+</Project>

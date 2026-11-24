@@ -18,6 +18,14 @@ namespace CadSectionTool.UI
         private SectionData _currentData;    // 当前编辑数据
         private BindingList<SectionPoint> _bindingList;
 
+        // V3.7.1：只记录「高程确实被改动过」的点。全表无条件重算会把采集侧
+        // DXD_LAYER / DZ_LAYER / PM_LAYER 等来源取证标记全部覆盖成手工编辑标记。
+        private readonly HashSet<SectionPoint> _elevationEdited = new HashSet<SectionPoint>();
+
+        private const int ElevationColumnIndex = 2;
+        private const int LabelSourceColumnIndex = 8;
+        private const int HasValueColumnIndex = 9;
+
         #endregion
 
         #region 属性
@@ -34,6 +42,9 @@ namespace CadSectionTool.UI
         /// 用户是否点击了确认
         /// </summary>
         public bool Confirmed { get; private set; }
+
+        /// <summary>V3.7.1：本次会话重算过语义的交点数，供主面板编辑回执使用。</summary>
+        public int ReevaluatedPointCount { get; private set; }
 
         #endregion
 
@@ -57,6 +68,8 @@ namespace CadSectionTool.UI
 
             // 初始化UI
             InitUI();
+            AcadDialogHelper.EnableFontScaling(this);
+            AcadDialogHelper.EnableEscapeToClose(this);
             BindData();
         }
 
@@ -140,7 +153,7 @@ namespace CadSectionTool.UI
             // X坐标
             dgvPoints.Columns.Add(new DataGridViewTextBoxColumn
             {
-                DataPropertyName = "Position.X",
+                // 标准 WinForms 绑定不支持 "Position.X" 嵌套属性路径，改由 CellFormatting 提供。
                 HeaderText = "X坐标",
                 Width = 100,
                 ReadOnly = true,
@@ -174,6 +187,46 @@ namespace CadSectionTool.UI
                 ReadOnly = true
             });
 
+            // 点类型：绑定字符串属性，覆盖全部 5 个枚举值（含钻孔点）。
+            var typeCol = new DataGridViewComboBoxColumn
+            {
+                DataPropertyName = "PointClassText",
+                HeaderText = "点类型",
+                Width = 80
+            };
+            typeCol.Items.AddRange(CadSectionTool.Utils.UiInteractionRules.PointClassLabels);
+            dgvPoints.Columns.Add(typeCol);
+
+            // 点标识
+            dgvPoints.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                DataPropertyName = "PointLabel",
+                HeaderText = "点标识",
+                Width = 80
+            });
+
+            // V3.6.1：把「这个点的高程是从哪来的 / 是不是 0 值点」直接摆到点表里，
+            // 用户不必看图面上有没有 pmN 去反推。
+            // V3.7.1：这两列仍只读（语义由规则算，不允许手改），但值改由
+            // CellFormatting 从 SectionPoint 实时取，编辑高程后能立刻看到新语义。
+            dgvPoints.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colLabelSource",
+                DataPropertyName = "LabelSource",
+                HeaderText = "高程来源",
+                Width = 110,
+                ReadOnly = true
+            });
+
+            dgvPoints.Columns.Add(new DataGridViewCheckBoxColumn
+            {
+                Name = "colHasElevationValue",
+                DataPropertyName = "HasElevationValue",
+                HeaderText = "有高程值",
+                Width = 80,
+                ReadOnly = true
+            });
+
             // 注释
             dgvPoints.Columns.Add(new DataGridViewTextBoxColumn
             {
@@ -191,21 +244,39 @@ namespace CadSectionTool.UI
             };
             dgvPoints.Columns.Add(keyCol);
 
-            // 处理Y坐标显示（因为Position是嵌套对象）
+            // SetupGridColumns 会被 BindData/RefreshGrid/重置反复调用；
+            // 先反订阅再订阅，保证处理器数恒为 1。
+            dgvPoints.CellFormatting -= DgvPoints_CellFormatting;
             dgvPoints.CellFormatting += DgvPoints_CellFormatting;
         }
 
         private void DgvPoints_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
-            // Y坐标列（索引4）
-            if (e.ColumnIndex == 4 && e.RowIndex >= 0)
+            if (e.RowIndex < 0) return;
+            SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
+            if (pt == null) return;
+            // X坐标列（索引3）与 Y坐标列（索引4）都是嵌套属性，统一在这里格式化。
+            if (e.ColumnIndex == 3)
             {
-                SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
-                if (pt != null)
-                {
-                    e.Value = pt.Position.Y.ToString("F2");
-                    e.FormattingApplied = true;
-                }
+                e.Value = pt.Position.X.ToString("F2");
+                e.FormattingApplied = true;
+            }
+            else if (e.ColumnIndex == 4)
+            {
+                e.Value = pt.Position.Y.ToString("F2");
+                e.FormattingApplied = true;
+            }
+            // V3.7.1：SectionPoint 未实现 INotifyPropertyChanged，绑定列不会自动重读。
+            // 由本事件显式提供最新值，重算后 Invalidate() 即可刷新，不必重建 DataSource。
+            else if (e.ColumnIndex == LabelSourceColumnIndex)
+            {
+                e.Value = pt.LabelSource ?? "";
+                e.FormattingApplied = true;
+            }
+            else if (e.ColumnIndex == HasValueColumnIndex)
+            {
+                e.Value = pt.HasElevationValue;
+                e.FormattingApplied = true;
             }
         }
 
@@ -213,11 +284,28 @@ namespace CadSectionTool.UI
         {
             if (_currentData != null)
             {
+                // V3.7.1：与主面板「统计」按钮用同一个 PointClassSummary 口径，
+                // 编辑高程后 0 值点数与 pm 标注数即时变化，不再两处数字不一致。
+                var facets = new List<CadSectionTool.Core.PointClassSummary.Facet>();
+                foreach (SectionPoint p in _currentData.Points)
+                {
+                    facets.Add(new CadSectionTool.Core.PointClassSummary.Facet
+                    {
+                        PointClass = (int)p.PointClass,
+                        HasElevationValue = p.HasElevationValue,
+                        LabelSource = p.LabelSource ?? "",
+                        PointLabel = p.PointLabel ?? ""
+                    });
+                }
+                CadSectionTool.Core.PointClassSummary.Counts c =
+                    CadSectionTool.Core.PointClassSummary.Count(facets);
+
                 lblStats.Text = $"共 {_currentData.PointCount} 个交点 | " +
                                 $"最小高程: {_currentData.MinElevation:F2} | " +
                                 $"最大高程: {_currentData.MaxElevation:F2} | " +
                                 $"平均高程: {_currentData.AverageElevation:F2} | " +
-                                $"总长度: {_currentData.TotalLength:F2}";
+                                $"总长度: {_currentData.TotalLength:F2} | " +
+                                $"0 值 {c.ZeroElevation} / pm {c.PmLabels}";
             }
         }
 
@@ -244,35 +332,93 @@ namespace CadSectionTool.UI
 
         private void btnAdd_Click(object sender, EventArgs e)
         {
-            // 添加交点（在选中行上方插入）
-            if (dgvPoints.SelectedRows.Count == 0)
+            // 在选中行上方插入交点
+            int insertIndex = 0;
+            if (dgvPoints.SelectedRows.Count > 0)
             {
-                MessageBox.Show("请先选择一行，再插入交点。", "提示",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                insertIndex = dgvPoints.SelectedRows[0].Index;
+            }
+            else if (_bindingList.Count > 0)
+            {
+                insertIndex = _bindingList.Count;
             }
 
-            int selectedIndex = dgvPoints.SelectedRows[0].Index;
-
-            // 使用简单的输入框（实际项目中可做更复杂的对话框）
             using (AddPointForm dlg = new AddPointForm())
             {
-                if (dlg.ShowDialog(this) == DialogResult.OK)
+                if (_currentData.Points.Count > 0)
+                {
+                    dlg.PointDistance = _currentData.Points[Math.Min(insertIndex, _currentData.Points.Count - 1)].Distance;
+                }
+                if (AcadDialogHelper.ShowModal(dlg) == DialogResult.OK)
                 {
                     SectionPoint newPt = new SectionPoint();
                     newPt.Distance = dlg.PointDistance;
                     newPt.Elevation = dlg.PointElevation;
                     newPt.Annotation = dlg.PointAnnotation;
-                    newPt.ElevationSource = 2; // 手动输入
+                    newPt.ElevationSource = 2;
+                    // V3.7.1：手工录入点必须带上语义，否则主面板会显示「有高程值·无来源」。
+                    MarkElevationEdited(newPt);
 
-                    // 插入到列表中
-                    _bindingList.Insert(selectedIndex, newPt);
-
-                    // 重新排序并更新序号
+                    _bindingList.Insert(insertIndex, newPt);
                     _currentData.SortPoints();
                     RefreshGrid();
                 }
             }
+        }
+
+        private void btnAppend_Click(object sender, EventArgs e)
+        {
+            // 在末尾添加交点
+            using (AddPointForm dlg = new AddPointForm())
+            {
+                if (_currentData.Points.Count > 0)
+                {
+                    var last = _currentData.Points[_currentData.Points.Count - 1];
+                    dlg.PointDistance = last.Distance + 10;
+                    dlg.PointElevation = last.Elevation;
+                }
+                if (AcadDialogHelper.ShowModal(dlg) == DialogResult.OK)
+                {
+                    SectionPoint newPt = new SectionPoint();
+                    newPt.Distance = dlg.PointDistance;
+                    newPt.Elevation = dlg.PointElevation;
+                    newPt.Annotation = dlg.PointAnnotation;
+                    newPt.ElevationSource = 2;
+                    MarkElevationEdited(newPt);
+
+                    _bindingList.Add(newPt);
+                    _currentData.SortPoints();
+                    RefreshGrid();
+                }
+            }
+        }
+
+        private void btnSort_Click(object sender, EventArgs e)
+        {
+            // 按里程排序并去重
+            _currentData.SortPoints();
+            
+            List<SectionPoint> duplicates = new List<SectionPoint>();
+            for (int i = 1; i < _currentData.Points.Count; i++)
+            {
+                if (Math.Abs(_currentData.Points[i].Distance - _currentData.Points[i - 1].Distance) < 0.001)
+                {
+                    duplicates.Add(_currentData.Points[i]);
+                }
+            }
+            
+            if (duplicates.Count > 0)
+            {
+                foreach (var pt in duplicates)
+                {
+                    _bindingList.Remove(pt);
+                }
+                MessageBox.Show($"已删除 {duplicates.Count} 个重复点", "提示",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            
+            RefreshGrid();
+            UpdateStats();
         }
 
         private void btnDelete_Click(object sender, EventArgs e)
@@ -300,6 +446,8 @@ namespace CadSectionTool.UI
                 foreach (SectionPoint pt in toDelete)
                 {
                     _bindingList.Remove(pt);
+                    // V3.7.1：删掉的点不再参与确定时的兜底重算。
+                    _elevationEdited.Remove(pt);
                 }
 
                 // 更新序号
@@ -320,6 +468,8 @@ namespace CadSectionTool.UI
             {
                 // 恢复原始数据
                 _currentData = _originalData.Clone();
+                _elevationEdited.Clear();
+                ReevaluatedPointCount = 0;
                 BindData();
             }
         }
@@ -381,7 +531,7 @@ namespace CadSectionTool.UI
 
             using (BatchAdjustForm dlg = new BatchAdjustForm())
             {
-                if (dlg.ShowDialog(this) == DialogResult.OK)
+                if (AcadDialogHelper.ShowModal(dlg) == DialogResult.OK)
                 {
                     foreach (DataGridViewRow row in dgvPoints.SelectedRows)
                     {
@@ -407,6 +557,8 @@ namespace CadSectionTool.UI
                                 pt.Elevation = dlg.Value;
                                 break;
                         }
+                        // V3.7.1：批量调整高程后，语义必须跟着数值走。
+                        MarkElevationEdited(pt);
                     }
 
                     RefreshGrid();
@@ -424,7 +576,8 @@ namespace CadSectionTool.UI
 
         private void btnOK_Click(object sender, EventArgs e)
         {
-            // 保存修改
+            // V3.7.1：确定前兜底重算一次，保证任何编辑路径都不漏语义联动。
+            ApplyPendingReevaluation();
             Confirmed = true;
             this.DialogResult = DialogResult.OK;
             this.Close();
@@ -432,8 +585,47 @@ namespace CadSectionTool.UI
 
         private void dgvPoints_CellEndEdit(object sender, DataGridViewCellEventArgs e)
         {
-            // 单元格编辑结束后，更新统计
+            // V3.7.1：高程列改过就必须重算该点的语义，否则成图器仍按旧值写 pm 文字。
+            if (e.RowIndex >= 0 && e.ColumnIndex == ElevationColumnIndex &&
+                e.RowIndex < dgvPoints.Rows.Count)
+            {
+                SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
+                if (pt != null) MarkElevationEdited(pt);
+            }
+            // 语义两列由 CellFormatting 实时取值，重绘即可看到结果，无需重建绑定。
+            dgvPoints.Invalidate();
             UpdateStats();
+        }
+
+        /// <summary>
+        /// V3.7.1：把「高程数值」映射回「高程语义」的唯一落点。
+        /// 不改 PointClass（用户可编辑的分类），也不碰未被改动的点的来源标记。
+        /// </summary>
+        private void ReevaluateOne(SectionPoint pt)
+        {
+            bool has;
+            string source;
+            CadSectionTool.Core.PointSemanticReevaluation.Reevaluate(
+                pt.Elevation,
+                CadSectionTool.Services.SettingsService.Instance.Current.ZeroElevationMode,
+                out has, out source);
+            pt.HasElevationValue = has;
+            pt.LabelSource = source;
+            if (CadSectionTool.Core.PointSemanticReevaluation.ShouldClearPmLabel(has, pt.PointLabel))
+                pt.PointLabel = "";
+        }
+
+        private void MarkElevationEdited(SectionPoint pt)
+        {
+            if (pt == null) return;
+            if (_elevationEdited.Add(pt)) ReevaluatedPointCount++;
+            ReevaluateOne(pt);
+        }
+
+        /// <summary>确定时的幂等兜底：重算结果不变，只防止某条编辑路径漏标记。</summary>
+        private void ApplyPendingReevaluation()
+        {
+            foreach (SectionPoint pt in _elevationEdited) ReevaluateOne(pt);
         }
 
         #endregion
@@ -456,14 +648,15 @@ namespace CadSectionTool.UI
         private System.ComponentModel.IContainer components = null;
         private DataGridView dgvPoints;
         private Button btnAdd;
+        private Button btnAppend;
         private Button btnDelete;
         private Button btnReset;
         private Button btnValidate;
         private Button btnBatch;
+        private Button btnSort;
         private Label lblStats;
         private Button btnOK;
         private Button btnCancel;
-        private TableLayoutPanel tableLayoutPanel1;
         private FlowLayoutPanel flowLayoutPanel1;
         private Panel panelBottom;
 
@@ -480,10 +673,12 @@ namespace CadSectionTool.UI
         {
             this.dgvPoints = new System.Windows.Forms.DataGridView();
             this.btnAdd = new System.Windows.Forms.Button();
+            this.btnAppend = new System.Windows.Forms.Button();
             this.btnDelete = new System.Windows.Forms.Button();
             this.btnReset = new System.Windows.Forms.Button();
             this.btnValidate = new System.Windows.Forms.Button();
             this.btnBatch = new System.Windows.Forms.Button();
+            this.btnSort = new System.Windows.Forms.Button();
             this.lblStats = new System.Windows.Forms.Label();
             this.btnOK = new System.Windows.Forms.Button();
             this.btnCancel = new System.Windows.Forms.Button();
@@ -505,6 +700,8 @@ namespace CadSectionTool.UI
             this.dgvPoints.Name = "dgvPoints";
             this.dgvPoints.RowHeadersVisible = false;
             this.dgvPoints.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
+            // V3.28.1 全界面真实窗体渲染核查：表格底色与其余界面统一为窗口底色。
+            this.dgvPoints.BackgroundColor = System.Drawing.SystemColors.Window;
             this.dgvPoints.Size = new System.Drawing.Size(850, 420);
             this.dgvPoints.TabIndex = 0;
             this.dgvPoints.CellEndEdit += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgvPoints_CellEndEdit);
@@ -512,7 +709,9 @@ namespace CadSectionTool.UI
             // flowLayoutPanel1
             //
             this.flowLayoutPanel1.Controls.Add(this.btnAdd);
+            this.flowLayoutPanel1.Controls.Add(this.btnAppend);
             this.flowLayoutPanel1.Controls.Add(this.btnDelete);
+            this.flowLayoutPanel1.Controls.Add(this.btnSort);
             this.flowLayoutPanel1.Controls.Add(this.btnBatch);
             this.flowLayoutPanel1.Controls.Add(this.btnValidate);
             this.flowLayoutPanel1.Controls.Add(this.btnReset);
@@ -533,42 +732,62 @@ namespace CadSectionTool.UI
             this.btnAdd.UseVisualStyleBackColor = true;
             this.btnAdd.Click += new System.EventHandler(this.btnAdd_Click);
             //
+            // btnAppend
+            //
+            this.btnAppend.Location = new System.Drawing.Point(94, 8);
+            this.btnAppend.Name = "btnAppend";
+            this.btnAppend.Size = new System.Drawing.Size(80, 25);
+            this.btnAppend.TabIndex = 1;
+            this.btnAppend.Text = "末尾添加";
+            this.btnAppend.UseVisualStyleBackColor = true;
+            this.btnAppend.Click += new System.EventHandler(this.btnAppend_Click);
+            //
             // btnDelete
             //
-            this.btnDelete.Location = new System.Drawing.Point(94, 8);
+            this.btnDelete.Location = new System.Drawing.Point(180, 8);
             this.btnDelete.Name = "btnDelete";
             this.btnDelete.Size = new System.Drawing.Size(80, 25);
-            this.btnDelete.TabIndex = 1;
+            this.btnDelete.TabIndex = 2;
             this.btnDelete.Text = "删除选中";
             this.btnDelete.UseVisualStyleBackColor = true;
             this.btnDelete.Click += new System.EventHandler(this.btnDelete_Click);
             //
+            // btnSort
+            //
+            this.btnSort.Location = new System.Drawing.Point(266, 8);
+            this.btnSort.Name = "btnSort";
+            this.btnSort.Size = new System.Drawing.Size(100, 25);
+            this.btnSort.TabIndex = 3;
+            this.btnSort.Text = "按里程排序";
+            this.btnSort.UseVisualStyleBackColor = true;
+            this.btnSort.Click += new System.EventHandler(this.btnSort_Click);
+            //
             // btnBatch
             //
-            this.btnBatch.Location = new System.Drawing.Point(180, 8);
+            this.btnBatch.Location = new System.Drawing.Point(372, 8);
             this.btnBatch.Name = "btnBatch";
             this.btnBatch.Size = new System.Drawing.Size(100, 25);
-            this.btnBatch.TabIndex = 2;
+            this.btnBatch.TabIndex = 4;
             this.btnBatch.Text = "批量调整高程";
             this.btnBatch.UseVisualStyleBackColor = true;
             this.btnBatch.Click += new System.EventHandler(this.btnBatch_Click);
             //
             // btnValidate
             //
-            this.btnValidate.Location = new System.Drawing.Point(286, 8);
+            this.btnValidate.Location = new System.Drawing.Point(478, 8);
             this.btnValidate.Name = "btnValidate";
             this.btnValidate.Size = new System.Drawing.Size(80, 25);
-            this.btnValidate.TabIndex = 3;
+            this.btnValidate.TabIndex = 5;
             this.btnValidate.Text = "数据验证";
             this.btnValidate.UseVisualStyleBackColor = true;
             this.btnValidate.Click += new System.EventHandler(this.btnValidate_Click);
             //
             // btnReset
             //
-            this.btnReset.Location = new System.Drawing.Point(372, 8);
+            this.btnReset.Location = new System.Drawing.Point(564, 8);
             this.btnReset.Name = "btnReset";
             this.btnReset.Size = new System.Drawing.Size(80, 25);
-            this.btnReset.TabIndex = 4;
+            this.btnReset.TabIndex = 6;
             this.btnReset.Text = "重置数据";
             this.btnReset.UseVisualStyleBackColor = true;
             this.btnReset.Click += new System.EventHandler(this.btnReset_Click);
@@ -580,7 +799,8 @@ namespace CadSectionTool.UI
             this.lblStats.Location = new System.Drawing.Point(0, 40);
             this.lblStats.Name = "lblStats";
             this.lblStats.Padding = new System.Windows.Forms.Padding(8, 4, 8, 4);
-            this.lblStats.Size = new System.Drawing.Size(850, 25);
+            this.lblStats.Size = new System.Drawing.Size(850, 32);
+            this.lblStats.AutoEllipsis = true;
             this.lblStats.TabIndex = 2;
             this.lblStats.Text = "统计信息";
             this.lblStats.BackColor = System.Drawing.SystemColors.Info;
@@ -645,9 +865,9 @@ namespace CadSectionTool.UI
     /// </summary>
     public class AddPointForm : Form
     {
-        public double PointDistance { get; private set; }
-        public double PointElevation { get; private set; }
-        public string PointAnnotation { get; private set; }
+        public double PointDistance { get; set; }
+        public double PointElevation { get; set; }
+        public string PointAnnotation { get; set; }
 
         private TextBox txtDistance;
         private TextBox txtElevation;
@@ -683,7 +903,7 @@ namespace CadSectionTool.UI
             this.Controls.Add(txtAnnotation);
 
             // 按钮
-            btnOK = new Button { Text = "确定", Location = new System.Drawing.Point(90, 100), Size = new System.Drawing.Size(75, 25), DialogResult = DialogResult.OK };
+            btnOK = new Button { Text = "确定", Location = new System.Drawing.Point(90, 100), Size = new System.Drawing.Size(75, 25) };
             btnCancel = new Button { Text = "取消", Location = new System.Drawing.Point(175, 100), Size = new System.Drawing.Size(75, 25), DialogResult = DialogResult.Cancel };
             this.Controls.Add(btnOK);
             this.Controls.Add(btnCancel);
@@ -694,17 +914,18 @@ namespace CadSectionTool.UI
             btnOK.Click += (s, e) =>
             {
                 double d, el;
-                if (!double.TryParse(txtDistance.Text, out d) ||
-                    !double.TryParse(txtElevation.Text, out el))
+                if (!CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtDistance.Text, out d) ||
+                    !CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtElevation.Text, out el))
                 {
                     MessageBox.Show("请输入有效的数字。", "输入错误",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    this.DialogResult = DialogResult.None;
                     return;
                 }
                 PointDistance = d;
                 PointElevation = el;
                 PointAnnotation = txtAnnotation.Text;
+                this.DialogResult = DialogResult.OK;
+                this.Close();
             };
         }
     }
@@ -763,7 +984,7 @@ namespace CadSectionTool.UI
             this.Controls.Add(txtValue);
 
             // 按钮
-            btnOK = new Button { Text = "确定", Location = new System.Drawing.Point(80, 70), Size = new System.Drawing.Size(75, 25), DialogResult = DialogResult.OK };
+            btnOK = new Button { Text = "确定", Location = new System.Drawing.Point(80, 70), Size = new System.Drawing.Size(75, 25) };
             btnCancel = new Button { Text = "取消", Location = new System.Drawing.Point(160, 70), Size = new System.Drawing.Size(70, 25), DialogResult = DialogResult.Cancel };
             this.Controls.Add(btnOK);
             this.Controls.Add(btnCancel);
@@ -774,11 +995,10 @@ namespace CadSectionTool.UI
             btnOK.Click += (s, e) =>
             {
                 double val;
-                if (!double.TryParse(txtValue.Text, out val))
+                if (!CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtValue.Text, out val))
                 {
                     MessageBox.Show("请输入有效的数字。", "输入错误",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    this.DialogResult = DialogResult.None;
                     return;
                 }
 
@@ -791,6 +1011,8 @@ namespace CadSectionTool.UI
                     case 3: Operation = BatchOperation.Divide; break;
                     case 4: Operation = BatchOperation.Set; break;
                 }
+                this.DialogResult = DialogResult.OK;
+                this.Close();
             };
         }
     }

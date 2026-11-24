@@ -1,0 +1,1052 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+using Autodesk.AutoCAD.Geometry;
+using CadSectionTool.Core;
+using CadSectionTool.Services;
+
+namespace CadSectionTool.UI
+{
+    /// <summary>
+    /// V3.26.0 · 地质工具箱（唯一入口）：产状/视倾角 · 钻孔/分层 · 样品/品位 · 显示/外推/图例。
+    ///
+    /// 三条产品口径（对应真机反馈）：
+    /// ① 钻孔默认就在剖面线上——主定位键是「里程」，X/Y 完全是选填项，不填不报错；
+    /// ② 钻孔分层可在表格里直接增删改，不再只能靠 CSV 导入；
+    /// ③ 样品属于地质内容，并入本工具箱，主面板不再有独立「样品」按钮。
+    ///
+    /// 所有「高程」列都允许留空：留空时由 TerrainProfile 按里程吸附地形线，
+    /// 从根上避免手填高程与图面窗口不一致导致符号被裁切（视倾角看不见的历史问题）。
+    /// 四张表格是各自数据的唯一写入口，确定时一次性 CommitTables 落到会话态。
+    /// </summary>
+    public sealed class GeologyManagerForm : Form
+    {
+        private readonly TabControl _tabs;
+        private readonly DataGridView _gridAttitude;
+        private readonly DataGridView _gridCollar;
+        private readonly DataGridView _gridInterval;
+        private readonly DataGridView _gridSample;
+        private readonly DataTable _tableAttitude;
+        private readonly DataTable _tableCollar;
+        private readonly DataTable _tableInterval;
+        private readonly DataTable _tableSample;
+
+        private readonly CheckBox _chkAttitude;
+        private readonly CheckBox _chkBorehole;
+        private readonly CheckBox _chkStrata;
+        private readonly CheckBox _chkSamples;
+        private readonly CheckBox _chkDetailedBorehole;
+        private readonly TextBox _txtAzimuth;
+        private readonly TextBox _txtStrataDipAz;
+        private readonly TextBox _txtStrataTrueDip;
+        private readonly TextBox _txtOffsetTol;
+        private readonly TextBox _txtSymbolPixels;
+        private readonly ComboBox _cmbLegendPos;
+        private readonly TextBox _txtPreview;
+        private readonly Label _lblSectionInfo;
+        private readonly Label _lblBoreholeInfo;
+        private readonly Label _lblSampleInfo;
+
+        /// <summary>防止「重算视倾角写回计算列」再次触发 CellValueChanged 形成递归。</summary>
+        private bool _recalcGuard;
+        /// <summary>载入/回填表格期间屏蔽 CellValueChanged，避免级联与递归。</summary>
+        private bool _loading;
+        /// <summary>分层表格「上下分层自动续接」级联期间屏蔽二次 CellValueChanged。</summary>
+        private bool _ivCascade;
+        /// <summary>「清空测斜」按钮置位：CommitTables 时不保留旧测斜序列。</summary>
+        private bool _clearSurvey;
+
+        public GeologyManagerForm()
+        {
+            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（V3.28.1）";
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ClientSize = new Size(980, 680);
+
+            _tabs = new TabControl { Location = new Point(10, 10), Size = new Size(960, 600) };
+            Controls.Add(_tabs);
+
+            // ---------------- 页 1：产状 / 视倾角 ----------------
+            var tabAtt = new TabPage("产状 / 视倾角");
+            _tableAttitude = new DataTable();
+            _tableAttitude.Columns.Add("编号", typeof(string));
+            _tableAttitude.Columns.Add("里程", typeof(string));
+            _tableAttitude.Columns.Add("高程(留空吸附)", typeof(string));
+            _tableAttitude.Columns.Add("倾向方位角", typeof(string));
+            _tableAttitude.Columns.Add("真倾角", typeof(string));
+            _tableAttitude.Columns.Add("岩性", typeof(string));
+            _tableAttitude.Columns.Add("视倾角", typeof(string));
+            _gridAttitude = MakeGrid(10, 12, 930, 388);
+            _gridAttitude.DataSource = _tableAttitude;
+            _gridAttitude.CellValueChanged += (s, e) => RecalcApparentDip();
+            tabAtt.Controls.Add(_gridAttitude);
+            foreach (DataGridViewColumn c in _gridAttitude.Columns)
+                if (c.Name == "视倾角")
+                { c.ReadOnly = true; c.DefaultCellStyle.BackColor = Color.FromArgb(240, 244, 248); }
+
+            _lblSectionInfo = new Label
+            {
+                Location = new Point(12, 406), Size = new Size(930, 22),
+                ForeColor = Color.DarkSlateGray
+            };
+            tabAtt.Controls.Add(_lblSectionInfo);
+            tabAtt.Controls.Add(new Label
+            {
+                Location = new Point(12, 430), Size = new Size(930, 42),
+                ForeColor = Color.DimGray,
+                Text = "高程留空 = 按该里程自动吸附地形线（推荐）。手填高程若落在图面标尺窗口之外，" +
+                       "符号会被裁切，本工具箱会在「显示」页给出明确提示。\r\n" +
+                       "视倾角 α' 由 tan α' = tan α · cos θ 换算，θ = 剖线方位 − 岩层倾向；图面画迹线 + 倾向齿 + 角度标注。"
+            });
+            tabAtt.Controls.Add(MakeButton(12, 480, 100, "新增行", (s, e) => _tableAttitude.Rows.Add("", "", "", "", "", "", "")));
+            tabAtt.Controls.Add(MakeButton(120, 480, 100, "删除选中", (s, e) => DeleteRow(_gridAttitude, _tableAttitude)));
+            tabAtt.Controls.Add(MakeButton(228, 480, 120, "导入产状CSV", (s, e) => ImportCsv(GeologyCsvKind.Attitude)));
+            tabAtt.Controls.Add(MakeButton(356, 480, 110, "重算视倾角", (s, e) => RecalcApparentDip()));
+            tabAtt.Controls.Add(MakeButton(474, 480, 140, "导出全部成果表", (s, e) => ExportAll()));
+            _tabs.TabPages.Add(tabAtt);
+
+            // ---------------- 页 2：钻孔 / 分层 ----------------
+            var tabBh = new TabPage("钻孔 / 分层");
+            _tableCollar = new DataTable();
+            _tableCollar.Columns.Add("孔号", typeof(string));
+            _tableCollar.Columns.Add("里程", typeof(string));
+            _tableCollar.Columns.Add("孔口高程(留空吸附)", typeof(string));
+            _tableCollar.Columns.Add("方位角", typeof(string));
+            _tableCollar.Columns.Add("倾角", typeof(string));
+            _tableCollar.Columns.Add("孔深", typeof(string));
+            _tableCollar.Columns.Add("X(东)选填", typeof(string));
+            _tableCollar.Columns.Add("Y(北)选填", typeof(string));
+            _gridCollar = MakeGrid(10, 10, 930, 184);
+            _gridCollar.DataSource = _tableCollar;
+            tabBh.Controls.Add(_gridCollar);
+
+            tabBh.Controls.Add(new Label
+            {
+                Location = new Point(12, 198), Size = new Size(930, 38),
+                ForeColor = Color.DimGray,
+                Text = "钻孔默认在剖面线上：只填「孔号 + 里程 + 孔深」即可出图，X/Y 可整列留空；" +
+                       "孔口高程留空自动吸附地形线。\r\n" +
+                       "角度口径：方位角自正北顺时针 0~360°；倾角自水平面向下，90°=铅直孔（留空默认 90）。" +
+                       "测斜序列请用「导入测斜CSV」按孔号归并。"
+            });
+
+            _tableInterval = new DataTable();
+            _tableInterval.Columns.Add("孔号", typeof(string));
+            _tableInterval.Columns.Add("自(m)", typeof(string));
+            _tableInterval.Columns.Add("至(m)", typeof(string));
+            _tableInterval.Columns.Add("岩性代号", typeof(string));
+            _tableInterval.Columns.Add("岩性名称", typeof(string));
+            _tableInterval.Columns.Add("品位", typeof(string));
+            _tableInterval.Columns.Add("层厚(m)", typeof(string));
+            _gridInterval = MakeGrid(10, 240, 930, 208);
+            // V3.28.0 · 「层厚(m)」为只读派生列，实时显示每分层厚度，提交时自动归并连续并对应总孔深。
+            // 关键修复（V3.28.1）：DataGridView 自动生成的列要等控件获得句柄（窗体显示/ShowDialog）才加入
+            // Columns 集合，而本窗体在构造函数末尾即执行 LoadFromStore，彼时按名取列必为 null -> NullReferenceException。
+            // 因此改为手动建列（AutoGenerateColumns=false），列对象在构造函数阶段即存在，按名取列与设只读/灰底均可靠。
+            _gridInterval.AutoGenerateColumns = false;
+            string[] ivColNames = { "孔号", "自(m)", "至(m)", "岩性代号", "岩性名称", "品位", "层厚(m)" };
+            foreach (var ivName in ivColNames)
+            {
+                var ivCol = new DataGridViewTextBoxColumn
+                {
+                    Name = ivName,
+                    HeaderText = ivName,
+                    DataPropertyName = ivName
+                };
+                if (ivName == "层厚(m)")
+                {
+                    ivCol.ReadOnly = true;
+                    ivCol.DefaultCellStyle.BackColor = Color.FromArgb(240, 244, 248);
+                }
+                _gridInterval.Columns.Add(ivCol);
+            }
+            _gridInterval.DataSource = _tableInterval;
+            _gridInterval.CellValueChanged += (s, e) => OnIntervalCellChanged(s, e);
+            tabBh.Controls.Add(_gridInterval);
+
+            tabBh.Controls.Add(MakeButton(12, 456, 100, "新增孔", (s, e) => _tableCollar.Rows.Add("", "", "", "", "90", "", "", "")));
+            tabBh.Controls.Add(MakeButton(120, 456, 100, "删除孔", (s, e) => DeleteRow(_gridCollar, _tableCollar)));
+            tabBh.Controls.Add(MakeButton(228, 456, 120, "导入孔口CSV", (s, e) => ImportCsv(GeologyCsvKind.Collar)));
+            tabBh.Controls.Add(MakeButton(356, 456, 120, "导入测斜CSV", (s, e) => ImportCsv(GeologyCsvKind.Survey)));
+            tabBh.Controls.Add(MakeButton(12, 490, 100, "新增分层", (s, e) =>
+            {
+                // V3.28.0 · 预填「孔号 + 自」= 上一行「孔号 + 至」，实现上下分层自动填写。
+                string prefillHole = "", prefillFrom = "";
+                if (_tableInterval.Rows.Count > 0)
+                {
+                    var last = _tableInterval.Rows[_tableInterval.Rows.Count - 1];
+                    if (last.RowState != DataRowState.Deleted)
+                    {
+                        prefillHole = S(last["孔号"]);
+                        prefillFrom = S(last["至(m)"]);
+                    }
+                }
+                _tableInterval.Rows.Add(prefillHole, prefillFrom, "", "", "", "", "");
+            }));
+            tabBh.Controls.Add(MakeButton(120, 490, 100, "删除分层", (s, e) => DeleteRow(_gridInterval, _tableInterval)));
+            tabBh.Controls.Add(MakeButton(228, 490, 120, "导入分层CSV", (s, e) => ImportIntervalTable()));
+            tabBh.Controls.Add(MakeButton(356, 490, 120, "导出分层CSV", (s, e) => ExportIntervalTable()));
+            tabBh.Controls.Add(MakeButton(484, 490, 120, "清空测斜/分层", (s, e) => ClearBoreholeDetails()));
+            _lblBoreholeInfo = new Label
+            {
+                Location = new Point(12, 528), Size = new Size(930, 22),
+                ForeColor = Color.DarkSlateGray
+            };
+            tabBh.Controls.Add(_lblBoreholeInfo);
+            _tabs.TabPages.Add(tabBh);
+
+            // ---------------- 页 3：样品 / 品位 ----------------
+            var tabSample = new TabPage("样品 / 品位");
+            _tableSample = new DataTable();
+            _tableSample.Columns.Add("孔号", typeof(string));
+            _tableSample.Columns.Add("里程", typeof(string));
+            _tableSample.Columns.Add("高程(留空吸附)", typeof(string));
+            _tableSample.Columns.Add("品位", typeof(string));
+            _tableSample.Columns.Add("岩性", typeof(string));
+            _tableSample.Columns.Add("备注", typeof(string));
+            _gridSample = MakeGrid(10, 12, 930, 376);
+            _gridSample.DataSource = _tableSample;
+            tabSample.Controls.Add(_gridSample);
+            tabSample.Controls.Add(new Label
+            {
+                Location = new Point(12, 396), Size = new Size(930, 40),
+                ForeColor = Color.DimGray,
+                Text = "样品属于地质内容，与产状/钻孔共用同一张图的图层顺序、标签避让与图例。\r\n" +
+                       "高程留空自动吸附地形线；品位按低=绿 / 中=黄 / 高=红着色，相邻样品之间画分段平均品位色带。"
+            });
+            _lblSampleInfo = new Label
+            {
+                Location = new Point(12, 440), Size = new Size(930, 22),
+                ForeColor = Color.DarkSlateGray
+            };
+            tabSample.Controls.Add(_lblSampleInfo);
+            tabSample.Controls.Add(MakeButton(12, 470, 100, "新增行", (s, e) => _tableSample.Rows.Add("", "", "", "", "", "")));
+            tabSample.Controls.Add(MakeButton(120, 470, 100, "删除选中", (s, e) => DeleteRow(_gridSample, _tableSample)));
+            tabSample.Controls.Add(MakeButton(228, 470, 120, "导入样品CSV", (s, e) => ImportSampleCsv()));
+            tabSample.Controls.Add(MakeButton(356, 470, 150, "导出样品/分段品位", (s, e) => ExportSampleCsv()));
+            tabSample.Controls.Add(new Label
+            {
+                Location = new Point(516, 474), Size = new Size(420, 22),
+                ForeColor = Color.DimGray,
+                Text = "图面显示开关统一在「显示 / 外推 / 图例」页设置"
+            });
+            _tabs.TabPages.Add(tabSample);
+
+            // ---------------- 页 4：显示 / 外推 / 图例 ----------------
+            var tabShow = new TabPage("显示 / 外推 / 图例");
+            _chkAttitude = new CheckBox
+            { Text = "显示产状符号与视倾角标注", Location = new Point(14, 14), Size = new Size(300, 24) };
+            _chkBorehole = new CheckBox
+            { Text = "显示钻孔轨迹、孔深刻度与分层色带", Location = new Point(320, 14), Size = new Size(330, 24) };
+            _chkStrata = new CheckBox
+            { Text = "显示分层外推界线与岩性图例", Location = new Point(660, 14), Size = new Size(286, 24) };
+            _chkSamples = new CheckBox
+            { Text = "显示样品标记与分段平均品位色带", Location = new Point(14, 42), Size = new Size(320, 24) };
+            _chkDetailedBorehole = new CheckBox
+            {
+                Text = "钻孔详细标注（孔深刻度数字 + 分层代号/品位）",
+                Location = new Point(344, 42), Size = new Size(360, 24)
+            };
+            tabShow.Controls.Add(_chkAttitude);
+            tabShow.Controls.Add(_chkBorehole);
+            tabShow.Controls.Add(_chkStrata);
+            tabShow.Controls.Add(_chkSamples);
+            tabShow.Controls.Add(_chkDetailedBorehole);
+
+            tabShow.Controls.Add(MakeLabel(14, 78, 170, "剖线方位角(°)："));
+            _txtAzimuth = MakeText(186, 74, 100);
+            tabShow.Controls.Add(_txtAzimuth);
+            tabShow.Controls.Add(new Label
+            {
+                Location = new Point(296, 76), Size = new Size(600, 22), ForeColor = Color.DimGray,
+                Text = "留空 = 由剖面线首末点自动反算（0°北 / 90°东）"
+            });
+
+            tabShow.Controls.Add(MakeLabel(14, 110, 170, "外推倾向方位角(°)："));
+            _txtStrataDipAz = MakeText(186, 106, 100);
+            tabShow.Controls.Add(_txtStrataDipAz);
+            tabShow.Controls.Add(MakeLabel(306, 110, 130, "外推真倾角(°)："));
+            _txtStrataTrueDip = MakeText(440, 106, 100);
+            tabShow.Controls.Add(_txtStrataTrueDip);
+            tabShow.Controls.Add(new Label
+            {
+                Location = new Point(14, 138), Size = new Size(900, 22), ForeColor = Color.DimGray,
+                Text = "钻孔分层界线的外推产状；两项留空(0/0)时自动取第一条产状记录，仍无则按水平层处理。"
+            });
+
+            tabShow.Controls.Add(MakeLabel(14, 170, 170, "偏距告警阈值(m)："));
+            _txtOffsetTol = MakeText(186, 166, 100);
+            tabShow.Controls.Add(_txtOffsetTol);
+            tabShow.Controls.Add(MakeLabel(306, 170, 130, "产状符号像素："));
+            _txtSymbolPixels = MakeText(440, 166, 100);
+            tabShow.Controls.Add(_txtSymbolPixels);
+            tabShow.Controls.Add(MakeLabel(556, 170, 110, "图例位置："));
+            _cmbLegendPos = new ComboBox
+            {
+                Location = new Point(670, 166), Size = new Size(230, 24),
+                DropDownStyle = ComboBoxStyle.DropDownList
+            };
+            _cmbLegendPos.Items.AddRange(new object[]
+            { "右上（避开图名）", "左上", "不显示图例" });
+            tabShow.Controls.Add(_cmbLegendPos);
+            tabShow.Controls.Add(new Label
+            {
+                Location = new Point(14, 198), Size = new Size(900, 22), ForeColor = Color.DimGray,
+                Text = "符号像素控制产状符号在图面上的大小（16~80，默认 34）；预览与 CAD 出图按同一档位换算。"
+            });
+
+            _txtPreview = new TextBox
+            {
+                Location = new Point(14, 226), Size = new Size(910, 282),
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                BackColor = Color.FromArgb(250, 250, 252),
+                Font = new Font("Consolas", 9F)
+            };
+            tabShow.Controls.Add(_txtPreview);
+            tabShow.Controls.Add(MakeButton(14, 516, 140, "刷新图例与告警", (s, e) => RefreshLegend()));
+            tabShow.Controls.Add(MakeButton(162, 516, 160, "导出全部成果表", (s, e) => ExportAll()));
+            _tabs.TabPages.Add(tabShow);
+
+            var btnOk = MakeButton(770, 622, 90, "确定", (s, e) => BtnOk_Click());
+            var btnCancel = MakeButton(870, 622, 90, "取消", (s, e) => { DialogResult = DialogResult.Cancel; });
+            Controls.Add(btnOk);
+            Controls.Add(btnCancel);
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+
+            LoadFromStore();
+        }
+
+        // ---------------- 控件工厂 ----------------
+
+        private static DataGridView MakeGrid(int x, int y, int w, int h)
+        {
+            return new DataGridView
+            {
+                Location = new Point(x, y), Size = new Size(w, h),
+                AllowUserToAddRows = true, AllowUserToDeleteRows = true,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                RowHeadersVisible = false,
+                // V3.28.1 全界面真实窗体渲染核查：无数据时默认 Control 灰底会留出一大片
+                // 「像没画完」的灰块；与主工作台表格统一为窗口底色。
+                BackgroundColor = System.Drawing.SystemColors.Window
+            };
+        }
+
+        private static Button MakeButton(int x, int y, int w, string text, EventHandler handler)
+        {
+            var b = new Button { Text = text, Location = new Point(x, y), Size = new Size(w, 26) };
+            b.Click += handler;
+            return b;
+        }
+
+        private static Label MakeLabel(int x, int y, int w, string text)
+        {
+            return new Label { Text = text, Location = new Point(x, y), Size = new Size(w, 22) };
+        }
+
+        private static TextBox MakeText(int x, int y, int w)
+        {
+            return new TextBox { Location = new Point(x, y), Size = new Size(w, 24) };
+        }
+
+        private static void DeleteRow(DataGridView grid, DataTable table)
+        {
+            if (grid.CurrentRow != null && !grid.CurrentRow.IsNewRow && grid.CurrentRow.Index >= 0 &&
+                grid.CurrentRow.Index < table.Rows.Count)
+                table.Rows.RemoveAt(grid.CurrentRow.Index);
+        }
+
+        // ---------------- 载入 / 回写 ----------------
+
+        private void LoadFromStore()
+        {
+            _loading = true;
+            try
+            {
+            _tableAttitude.Rows.Clear();
+            foreach (var a in GeologyStore.Attitudes)
+                _tableAttitude.Rows.Add(a.Id ?? "", F(a.Mileage),
+                    a.AutoElevation ? "" : F(a.Elevation),
+                    F(a.DipAzimuth), F(a.TrueDip), a.Lithology ?? "", "");
+
+            _tableCollar.Rows.Clear();
+            foreach (var b in GeologyStore.Boreholes)
+                _tableCollar.Rows.Add(b.HoleId ?? "",
+                    b.CollarMileage.HasValue ? F(b.CollarMileage.Value) : "",
+                    b.AutoCollarElevation ? "" : F(b.CollarZ),
+                    b.CollarAzimuth.HasValue ? F(b.CollarAzimuth.Value) : "",
+                    b.CollarInclination.HasValue ? F(b.CollarInclination.Value) : "",
+                    F(b.TotalDepth),
+                    b.HasWorldXY ? F(b.CollarX) : "",
+                    b.HasWorldXY ? F(b.CollarY) : "");
+
+            _tableInterval.Rows.Clear();
+            foreach (var b in GeologyStore.Boreholes)
+                foreach (var iv in b.Intervals)
+                    _tableInterval.Rows.Add(b.HoleId ?? "", F(iv.FromDepth), F(iv.ToDepth),
+                        iv.Code ?? "", iv.Name ?? "",
+                        iv.Grade.HasValue ? SampleProjection.FormatGrade(iv.Grade, 3) : "", "");
+
+            _tableSample.Rows.Clear();
+            foreach (var s in SampleStore.Samples)
+                _tableSample.Rows.Add(s.HoleId ?? "",
+                    s.Mileage.HasValue ? F(s.Mileage.Value) : "",
+                    s.AutoElevation ? "" : F(s.Elevation),
+                    SampleProjection.FormatGrade(s.Grade, 3),
+                    s.Lithology ?? "", s.Comment ?? "");
+
+            _chkAttitude.Checked = GeologyStore.ShowAttitudes;
+            _chkBorehole.Checked = GeologyStore.ShowBoreholes;
+            _chkStrata.Checked = GeologyStore.ShowStrata;
+            _chkSamples.Checked = SampleStore.ShowMarkers;
+            _chkDetailedBorehole.Checked = GeologyStore.DetailedBorehole;
+            _txtAzimuth.Text = GeologyStore.SectionAzimuth.HasValue
+                ? F(GeologyStore.SectionAzimuth.Value) : "";
+            _txtStrataDipAz.Text = F(GeologyStore.StrataDipAzimuth);
+            _txtStrataTrueDip.Text = F(GeologyStore.StrataTrueDip);
+            _txtOffsetTol.Text = F(GeologyStore.OffsetTolerance);
+            _txtSymbolPixels.Text = F0(GeologyStore.SymbolPixels);
+            int lp = GeologyStore.LegendPosition == GeologyLegendPosition.TopRight ? 0
+                : (GeologyStore.LegendPosition == GeologyLegendPosition.TopLeft ? 1 : 2);
+            _cmbLegendPos.SelectedIndex = lp;
+
+            double auto = GeologyStore.ResolveSectionAzimuth(GeologyStore.ProfileVertices);
+            _lblSectionInfo.Text = "当前剖线方位角 " + auto.ToString("F2", CultureInfo.InvariantCulture) +
+                "°（里程增大方向）｜地形基准 " + (GeologyStore.Terrain == null ? 0 : GeologyStore.Terrain.Count) +
+                " 点｜tan α' = tan α · cos θ，θ = 剖线方位 − 岩层倾向";
+            RefreshCounts();
+            RecalcApparentDip();
+            RefreshLegend();
+            }
+            finally
+            {
+                _loading = false;
+                RecalcIntervalThickness();
+            }
+        }
+
+        private void RefreshCounts()
+        {
+            int survey = 0, intervals = _tableInterval.Rows.Count;
+            foreach (var b in GeologyStore.Boreholes) survey += b.Survey == null ? 0 : b.Survey.Count;
+
+            // V3.28.0 · 总孔深 vs 分层累加 实时对照：提示用户数据是否对应总孔深。
+            var totalByHole = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (DataRow row in _tableCollar.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string h = S(row["孔号"]); if (h.Length == 0) continue;
+                double d; if (TryDouble(S(row["孔深"]), out d)) totalByHole[h] = d;
+            }
+            var sumByHole = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (DataRow row in _tableInterval.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string h = S(row["孔号"]); if (h.Length == 0) continue;
+                double f, t;
+                if (TryDouble(S(row["自(m)"]), out f) && TryDouble(S(row["至(m)"]), out t) && t > f)
+                    sumByHole[h] = (sumByHole.ContainsKey(h) ? sumByHole[h] : 0) + (t - f);
+            }
+            var depthInfo = new List<string>();
+            foreach (var kv in totalByHole)
+            {
+                double sum = sumByHole.ContainsKey(kv.Key) ? sumByHole[kv.Key] : 0;
+                if (Math.Abs(sum - kv.Value) > 1e-6)
+                    depthInfo.Add(kv.Key + " 总孔深" + kv.Value.ToString("F1", CultureInfo.InvariantCulture) +
+                        "/分层累加" + sum.ToString("F1", CultureInfo.InvariantCulture));
+            }
+
+            _lblBoreholeInfo.Text = "孔口 " + _tableCollar.Rows.Count + " 行，分层 " + intervals +
+                " 段（表格可直接编辑；提交时自动归并为连续并对应总孔深）" +
+                (depthInfo.Count > 0 ? " ｜ 提示：" + string.Join("，", depthInfo.ToArray()) : "");
+            _lblSampleInfo.Text = "样品 " + _tableSample.Rows.Count +
+                " 件；显示开关在「显示 / 外推 / 图例」页。";
+        }
+
+        /// <summary>
+        /// V3.28.0 · 实时计算每一分层的层厚（至−自）填入只读「层厚(m)」列；
+        /// 自/至任一改动都重算。设置单元格时只在值变化时写入，避免触发递归。
+        /// </summary>
+        private void RecalcIntervalThickness()
+        {
+            if (_loading) return;
+            foreach (DataRow row in _tableInterval.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                double from, to;
+                string val;
+                if (TryDouble(S(row["自(m)"]), out from) && TryDouble(S(row["至(m)"]), out to) && to > from)
+                    val = (to - from).ToString("F1", CultureInfo.InvariantCulture);
+                else
+                    val = "";
+                if (S(row["层厚(m)"]) != val) row["层厚(m)"] = val;
+            }
+        }
+
+        /// <summary>
+        /// V3.28.0 · 分层表格级联：改「至」→下一行「自」续接；改「自」→上一行「至」续接（同孔才联动）。
+        /// 同时重算层厚。借此实现「上下分层自动填写」。
+        /// </summary>
+        private void OnIntervalCellChanged(object sender, DataGridViewCellEventArgs e)
+        {
+            if (_loading || _ivCascade) return;
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            var grid = sender as DataGridView;
+            if (grid == null) return;
+            string col = grid.Columns[e.ColumnIndex].Name;
+            if (col != "自(m)" && col != "至(m)")
+            {
+                RecalcIntervalThickness();
+                return;
+            }
+            if (e.RowIndex >= _tableInterval.Rows.Count) return; // 新行占位，不在 DataTable 内
+            _ivCascade = true;
+            try
+            {
+                if (col == "至(m)")
+                {
+                    double to;
+                    if (TryDouble(S(_tableInterval.Rows[e.RowIndex]["至(m)"]), out to) &&
+                        e.RowIndex + 1 < _tableInterval.Rows.Count)
+                    {
+                        var next = _tableInterval.Rows[e.RowIndex + 1];
+                        if (next.RowState != DataRowState.Deleted &&
+                            S(next["孔号"]) == S(_tableInterval.Rows[e.RowIndex]["孔号"]))
+                        {
+                            double nf; bool hasNext = TryDouble(S(next["自(m)"]), out nf);
+                            if (!hasNext || Math.Abs(nf - to) > 1e-6)
+                                next["自(m)"] = F(to);
+                        }
+                    }
+                }
+                else if (col == "自(m)")
+                {
+                    double from;
+                    if (TryDouble(S(_tableInterval.Rows[e.RowIndex]["自(m)"]), out from) && e.RowIndex - 1 >= 0)
+                    {
+                        var prev = _tableInterval.Rows[e.RowIndex - 1];
+                        if (prev.RowState != DataRowState.Deleted &&
+                            S(prev["孔号"]) == S(_tableInterval.Rows[e.RowIndex]["孔号"]))
+                        {
+                            double pt; bool hasPrev = TryDouble(S(prev["至(m)"]), out pt);
+                            if (!hasPrev || Math.Abs(pt - from) > 1e-6)
+                                prev["至(m)"] = F(from);
+                        }
+                    }
+                }
+            }
+            finally { _ivCascade = false; }
+            RecalcIntervalThickness();
+        }
+
+        private void RecalcApparentDip()
+        {
+            if (_recalcGuard) return;
+            _recalcGuard = true;
+            try
+            {
+                double az = ParseSectionAzimuth();
+                foreach (DataRow row in _tableAttitude.Rows)
+                {
+                    if (row.RowState == DataRowState.Deleted) continue;
+                    double mileage, dipAz, trueDip;
+                    // V3.26.0 · 高程可空，不再参与视倾角计算。
+                    if (!TryD(row["里程"], out mileage) ||
+                        !TryD(row["倾向方位角"], out dipAz) || !TryD(row["真倾角"], out trueDip))
+                    { row["视倾角"] = ""; continue; }
+                    var r = ApparentDip.Resolve(dipAz, trueDip, az);
+                    row["视倾角"] = ApparentDip.Format(r, 2);
+                }
+            }
+            finally { _recalcGuard = false; }
+        }
+
+        private double ParseSectionAzimuth()
+        {
+            double v;
+            if (double.TryParse(_txtAzimuth.Text.Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out v))
+                return ApparentDip.NormalizeAzimuth(v);
+            return GeologyStore.ResolveSectionAzimuth(GeologyStore.ProfileVertices);
+        }
+
+        /// <summary>四张表格是唯一写入口：确定时一次性解析落到会话态。</summary>
+        private void CommitTables()
+        {
+            var errors = new List<string>();
+
+            // --- 产状 ---
+            var attitudes = new List<AttitudeRecord>();
+            foreach (DataRow row in _tableAttitude.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string id = S(row["编号"]), lith = S(row["岩性"]);
+                string sm = S(row["里程"]), se = S(row["高程(留空吸附)"]);
+                string sa = S(row["倾向方位角"]), sd = S(row["真倾角"]);
+                if (sm.Length == 0 && se.Length == 0 && sa.Length == 0 && sd.Length == 0 && id.Length == 0) continue;
+                double m, a, d;
+                if (!TryDouble(sm, out m) || !TryDouble(sa, out a) || !TryDouble(sd, out d))
+                { errors.Add("产状 " + (id.Length > 0 ? id : "?") + "：里程/倾向/真倾角非数值"); continue; }
+                double e;
+                bool autoE = !TryDouble(se, out e);
+                attitudes.Add(new AttitudeRecord
+                {
+                    Id = id, Mileage = m, Elevation = autoE ? 0 : e,
+                    AutoElevation = autoE, DipAzimuth = a, TrueDip = d, Lithology = lith
+                });
+            }
+            GeologyStore.Attitudes = attitudes;
+
+            // --- 钻孔孔口（保留已导入的测斜） ---
+            var oldSurvey = new Dictionary<string, List<SurveyStation>>(StringComparer.OrdinalIgnoreCase);
+            if (!_clearSurvey)
+                foreach (var b in GeologyStore.Boreholes)
+                    if (b != null && b.Survey != null && b.Survey.Count > 0)
+                        oldSurvey[b.HoleId ?? ""] = new List<SurveyStation>(b.Survey);
+
+            var boreholes = new List<Borehole>();
+            var index = new Dictionary<string, Borehole>(StringComparer.OrdinalIgnoreCase);
+            foreach (DataRow row in _tableCollar.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string hole = S(row["孔号"]);
+                string sMile = S(row["里程"]), sX = S(row["X(东)选填"]), sY = S(row["Y(北)选填"]);
+                string sZ = S(row["孔口高程(留空吸附)"]), sAz = S(row["方位角"]);
+                string sInc = S(row["倾角"]), sDepth = S(row["孔深"]);
+                if (hole.Length == 0 && sMile.Length == 0 && sX.Length == 0 && sY.Length == 0) continue;
+                if (hole.Length == 0) { errors.Add("钻孔：孔号为空，已忽略该行"); continue; }
+
+                double? mile = NullableDouble(sMile);
+                double x = 0, y = 0;
+                bool hasXY = TryDouble(sX, out x) && TryDouble(sY, out y);
+                if (!mile.HasValue && !hasXY)
+                { errors.Add("钻孔 " + hole + "：里程与 X/Y 均未填"); continue; }
+                double z;
+                bool autoZ = !TryDouble(sZ, out z);
+
+                var bh = new Borehole
+                {
+                    HoleId = hole,
+                    CollarMileage = mile,
+                    HasWorldXY = hasXY,
+                    CollarX = hasXY ? x : 0, CollarY = hasXY ? y : 0,
+                    CollarZ = autoZ ? 0 : z,
+                    AutoCollarElevation = autoZ,
+                    TotalDepth = DefaultDouble(sDepth, 0),
+                    CollarAzimuth = NullableDouble(sAz),
+                    CollarInclination = NullableDouble(sInc)
+                };
+                List<SurveyStation> sv;
+                if (oldSurvey.TryGetValue(hole, out sv)) bh.Survey = sv;
+                boreholes.Add(bh);
+                index[hole] = bh;
+            }
+
+            // --- 分层表按孔号归并（先收集原始分段，再统一归并）---
+            var rawIntervals = new Dictionary<string, List<LithologyInterval>>(StringComparer.OrdinalIgnoreCase);
+            foreach (DataRow row in _tableInterval.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string hole = S(row["孔号"]), sa = S(row["自(m)"]), sb = S(row["至(m)"]);
+                string code = S(row["岩性代号"]), name = S(row["岩性名称"]), sg = S(row["品位"]);
+                if (hole.Length == 0 && sa.Length == 0 && sb.Length == 0) continue;
+                double from, to;
+                if (!TryDouble(sa, out from) || !TryDouble(sb, out to) || to <= from)
+                { errors.Add("分层 " + (hole.Length > 0 ? hole : "?") + "：自/至非数值或区间倒置"); continue; }
+                Borehole bh;
+                if (!index.TryGetValue(hole, out bh))
+                {
+                    bh = new Borehole { HoleId = hole, CollarMileage = 0 };
+                    boreholes.Add(bh);
+                    index[hole] = bh;
+                }
+                if (!rawIntervals.ContainsKey(hole)) rawIntervals[hole] = new List<LithologyInterval>();
+                rawIntervals[hole].Add(new LithologyInterval
+                {
+                    FromDepth = from, ToDepth = to,
+                    Code = code, Name = name, Grade = NullableDouble(sg)
+                });
+            }
+            // V3.28.0 · 归并：连续 + 末段对应总孔深（上下分层自动续接、对应总孔深）。
+            var normNotes = new List<string>();
+            foreach (var kv in index)
+            {
+                var bh = kv.Value;
+                List<LithologyInterval> raw;
+                if (!rawIntervals.TryGetValue(kv.Key, out raw)) raw = new List<LithologyInterval>();
+                bh.Intervals = raw;
+                List<string> n;
+                bh.Intervals = BoreholeGeometry.NormalizeIntervals(bh, out n);
+                if (n.Count > 0) normNotes.AddRange(n);
+            }
+            GeologyStore.Boreholes = boreholes;
+            _clearSurvey = false;
+
+            // --- 样品 ---
+            var samples = new List<SamplePoint>();
+            foreach (DataRow row in _tableSample.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                string hole = S(row["孔号"]), sm = S(row["里程"]);
+                string se = S(row["高程(留空吸附)"]), sg = S(row["品位"]);
+                string lith = S(row["岩性"]), comm = S(row["备注"]);
+                if (hole.Length == 0 && sm.Length == 0 && se.Length == 0 && sg.Length == 0) continue;
+                double m;
+                if (!TryDouble(sm, out m))
+                { errors.Add("样品 " + (hole.Length > 0 ? hole : "?") + "：里程非数值"); continue; }
+                double e;
+                bool autoE = !TryDouble(se, out e);
+                samples.Add(new SamplePoint
+                {
+                    HoleId = hole, Mileage = m, Elevation = autoE ? 0 : e,
+                    AutoElevation = autoE, Grade = NullableDouble(sg),
+                    Lithology = lith, Comment = comm
+                });
+            }
+            SampleStore.Samples = samples;
+
+            // --- 显示与口径（唯一写入口） ---
+            GeologyStore.ShowAttitudes = _chkAttitude.Checked;
+            GeologyStore.ShowBoreholes = _chkBorehole.Checked;
+            GeologyStore.ShowStrata = _chkStrata.Checked;
+            SampleStore.ShowMarkers = _chkSamples.Checked;
+            double az;
+            GeologyStore.SectionAzimuth = TryDouble(_txtAzimuth.Text.Trim(), out az)
+                ? (double?)ApparentDip.NormalizeAzimuth(az) : null;
+            GeologyStore.StrataDipAzimuth = DefaultDouble(_txtStrataDipAz.Text, 0);
+            GeologyStore.StrataTrueDip = DefaultDouble(_txtStrataTrueDip.Text, 0);
+            double tol = DefaultDouble(_txtOffsetTol.Text, 5);
+            GeologyStore.OffsetTolerance = tol < 0 ? 0 : tol;
+            double px = DefaultDouble(_txtSymbolPixels.Text, 34);
+            GeologyStore.SymbolPixels = ApparentDip.Clamp(px, 16, 80);
+            GeologyStore.LegendPosition = _cmbLegendPos.SelectedIndex == 1
+                ? GeologyLegendPosition.TopLeft
+                : (_cmbLegendPos.SelectedIndex == 2 ? GeologyLegendPosition.None
+                    : GeologyLegendPosition.TopRight);
+            GeologyStore.DetailedBorehole = _chkDetailedBorehole.Checked;
+
+            if (errors.Count > 0 || normNotes.Count > 0)
+            {
+                var sb = new StringBuilder();
+                if (errors.Count > 0)
+                    sb.AppendLine("以下行无法解析，已忽略：").AppendLine(string.Join("\r\n", errors.ToArray()));
+                if (normNotes.Count > 0)
+                    sb.AppendLine("分层已自动归并（连续 + 对应总孔深）：").AppendLine(string.Join("\r\n", normNotes.ToArray()));
+                MessageBox.Show(this, sb.ToString(),
+                    errors.Count > 0 ? "解析警告" : "提交结果",
+                    MessageBoxButtons.OK, errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            }
+        }
+
+        // ---------------- 导入 / 导出 ----------------
+
+        private void ImportCsv(GeologyCsvKind kind)
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Filter = "CSV文件 (*.csv)|*.csv|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*";
+                dlg.Title = "导入 " + KindName(kind) + " CSV";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                GeologyCsvReport report;
+                string message;
+                if (!GeologyCsvService.TryLoad(dlg.FileName, kind, out report, out message))
+                {
+                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                CommitTables();
+                GeologyCsvService.Apply(report);
+                LoadFromStore();
+                if (report.Skipped > 0 || report.Errors.Count > 0)
+                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private static string KindName(GeologyCsvKind kind)
+        {
+            switch (kind)
+            {
+                case GeologyCsvKind.Attitude: return "产状";
+                case GeologyCsvKind.Collar: return "孔口";
+                case GeologyCsvKind.Survey: return "测斜";
+                default: return "分层";
+            }
+        }
+
+        /// <summary>分层 CSV 直接进表格，不绕过唯一写入口。</summary>
+        private void ImportIntervalTable()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Filter = "CSV文件 (*.csv)|*.csv|所有文件 (*.*)|*.*";
+                dlg.Title = "导入分层 CSV";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                GeologyCsvReport report;
+                string message;
+                if (!GeologyCsvService.TryLoad(dlg.FileName, GeologyCsvKind.Interval, out report, out message))
+                {
+                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                _loading = true;
+                try
+                {
+                foreach (var row in report.IntervalRows)
+                {
+                    var iv = row.Item2;
+                    _tableInterval.Rows.Add(row.Item1 ?? "", F(iv.FromDepth), F(iv.ToDepth),
+                        iv.Code ?? "", iv.Name ?? "",
+                        iv.Grade.HasValue ? SampleProjection.FormatGrade(iv.Grade, 3) : "", "");
+                }
+                }
+                finally { _loading = false; RecalcIntervalThickness(); }
+                RefreshCounts();
+                if (report.Skipped > 0 || report.Errors.Count > 0)
+                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void ExportIntervalTable()
+        {
+            var rows = new List<Tuple<string, LithologyInterval>>();
+            foreach (DataRow row in _tableInterval.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                double from, to;
+                if (!TryDouble(S(row["自(m)"]), out from) || !TryDouble(S(row["至(m)"]), out to)) continue;
+                rows.Add(new Tuple<string, LithologyInterval>(S(row["孔号"]),
+                    new LithologyInterval
+                    {
+                        FromDepth = from, ToDepth = to,
+                        Code = S(row["岩性代号"]), Name = S(row["岩性名称"]),
+                        Grade = NullableDouble(S(row["品位"]))
+                    }));
+            }
+            SaveText("分层表.csv", "导出分层表", GeologyCsvService.ToIntervalCsv(rows));
+        }
+
+        private void ImportSampleCsv()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Filter = "CSV文件 (*.csv)|*.csv|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*";
+                dlg.Title = "导入样品 CSV";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                SampleCsvReport report;
+                string message;
+                if (!SampleCsvService.TryLoad(dlg.FileName, out report, out message))
+                {
+                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                foreach (var r in report.Rows)
+                    _tableSample.Rows.Add(r.HoleId ?? "",
+                        r.Mileage.HasValue ? F(r.Mileage.Value) : "",
+                        r.AutoElevation ? "" : F(r.Elevation),
+                        SampleProjection.FormatGrade(r.Grade, 3), r.Lithology ?? "", r.Comment ?? "");
+                RefreshCounts();
+                if (report.Skipped > 0 || report.Errors.Count > 0)
+                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void ExportSampleCsv()
+        {
+            CommitTables();
+            if (SampleStore.Samples.Count == 0)
+            {
+                MessageBox.Show(this, "没有可导出的样品。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
+            var spine = new ProfileSpine(new List<Point3d>(verts));
+            SaveText("样品品位导出.csv", "导出样品 / 分段平均品位",
+                SampleCsvService.ToCsv(SampleStore.Samples, spine));
+        }
+
+        private void SaveText(string defaultName, string title, string content)
+        {
+            using (var dlg = new SaveFileDialog())
+            {
+                dlg.Filter = "CSV文件 (*.csv)|*.csv|所有文件 (*.*)|*.*";
+                dlg.FileName = defaultName;
+                dlg.Title = title;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    File.WriteAllText(dlg.FileName, content, new UTF8Encoding(true));
+                    MessageBox.Show(this, "已导出：" + dlg.FileName, "导出成功",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "导出失败：" + ex.Message, "错误",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void ClearBoreholeDetails()
+        {
+            _tableInterval.Rows.Clear();
+            _clearSurvey = true;
+            foreach (var b in GeologyStore.Boreholes) b.Survey = new List<SurveyStation>();
+            RefreshCounts();
+            RefreshLegend();
+        }
+
+        private void ExportAll()
+        {
+            CommitTables();
+            var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
+            var snap = GeologyStore.Snapshot(verts);
+            var plot = BuildPlot();
+            SaveText("地质成果表_产状_钻孔_分层_样品.csv", "导出地质成果表",
+                GeologyCsvService.ToCsv(snap, plot));
+        }
+
+        // ---------------- 图例 / 告警预览 ----------------
+
+        private void RefreshLegend()
+        {
+            var plot = BuildPlot();
+            var sb = new StringBuilder();
+            sb.AppendLine(plot.Summary());
+            sb.AppendLine("绘制指令：线 " + plot.Lines.Count + " 条，点 " + plot.Dots.Count +
+                " 个，标注 " + plot.Labels.Count + " 个（图层顺序与标签避让已编译）");
+            sb.AppendLine();
+            sb.AppendLine("代号".PadRight(18) + "岩性名称".PadRight(22) + "颜色索引");
+            foreach (var it in plot.Legend)
+                sb.AppendLine((it.Code ?? "").PadRight(18) + (it.Name ?? "").PadRight(22) + it.ColorIndex);
+            if (plot.Legend.Count == 0)
+                sb.AppendLine("（暂无岩性代号：填写产状「岩性」或分层「岩性代号」后生成）");
+
+            // V3.28.0 · 钻孔柱状分层表：孔口标高（未填时吸附地形线）+ 逐层厚度，满足「每个分层标注层厚及表格」。
+            if (plot.Boreholes.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("【钻孔柱状分层表】孔口标高（未填自动吸附地形线）与逐层厚度");
+                foreach (var pbh in plot.Boreholes)
+                {
+                    double collarE = pbh.Track.Count > 0 ? pbh.Track[0].Elevation : 0;
+                    double total = pbh.Track.Count > 0 ? pbh.Track[pbh.Track.Count - 1].Depth : 0;
+                    sb.AppendLine("  " + (pbh.HoleId ?? "") + " 孔口标高 " + collarE.ToString("F1", CultureInfo.InvariantCulture) +
+                        "m ｜ 总孔深 " + total.ToString("F1", CultureInfo.InvariantCulture) + "m ｜ " + pbh.Intervals.Count + " 层");
+                    foreach (var iv in pbh.Intervals)
+                    {
+                        double th = iv.ToDepth - iv.FromDepth;
+                        string g = iv.Grade.HasValue ? (" 品位" + iv.Grade.Value.ToString("F2", CultureInfo.InvariantCulture)) : "";
+                        sb.AppendLine("    " + iv.FromDepth.ToString("F1", CultureInfo.InvariantCulture) + "~" +
+                            iv.ToDepth.ToString("F1", CultureInfo.InvariantCulture) + "m 厚" +
+                            th.ToString("F1", CultureInfo.InvariantCulture) + "m " + (iv.Code ?? "") +
+                            (iv.Name != null && iv.Name.Length > 0 ? ("(" + iv.Name + ")") : "") + g);
+                    }
+                }
+            }
+            if (plot.Warnings.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("【图面可见性告警】以下对象落在当前窗口之外，出图时不可见：");
+                foreach (var w in plot.Warnings) sb.AppendLine("  · " + w);
+            }
+            else
+            {
+                sb.AppendLine();
+                sb.AppendLine("【图面可见性】所有对象均在窗口内。");
+            }
+            _txtPreview.Text = sb.ToString();
+        }
+
+        /// <summary>用当前会话状态编译绘图指令（与预览/成图器同一真源）。</summary>
+        private GeologyPlotResult BuildPlot()
+        {
+            var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
+            var spine = new ProfileSpine(new List<Point3d>(verts));
+            double sMax = spine.TotalLength > 0 ? spine.TotalLength : 100.0;
+            var terrain = GeologyStore.Terrain ?? new List<TerrainNode>();
+            double minE, maxE;
+            if (!TerrainProfile.Extent(terrain, out minE, out maxE)) { minE = 0; maxE = 100; }
+            foreach (var a in GeologyStore.Attitudes) Track(ref minE, ref maxE, a.Elevation);
+            foreach (var b in GeologyStore.Boreholes)
+            { Track(ref minE, ref maxE, b.CollarZ - b.TotalDepth); Track(ref minE, ref maxE, b.CollarZ); }
+            foreach (var s in SampleStore.Samples) Track(ref minE, ref maxE, s.Elevation);
+            double pad = Math.Max((maxE - minE) * 0.15, 1.0);
+            minE -= pad; maxE += pad;
+            var snap = GeologyStore.Snapshot(verts);
+            var ctx = new GeologyPlotContext
+            {
+                SMin = 0, SMax = sMax, MinE = minE, MaxE = maxE,
+                SymbolMeters = 0, Spine = spine, SectionLength = sMax,
+                LegendPosition = snap.LegendPosition,
+                DetailedBorehole = snap.DetailedBorehole
+            };
+            return GeologyPlot.Build(snap, ctx);
+        }
+
+        private static void Track(ref double minE, ref double maxE, double v)
+        {
+            if (v < minE) minE = v;
+            if (v > maxE) maxE = v;
+        }
+
+        private void BtnOk_Click()
+        {
+            CommitTables();
+            var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
+            var snap = GeologyStore.Snapshot(verts);
+            _lblSectionInfo.Text = "当前剖线方位角 " +
+                snap.SectionAzimuth.ToString("F2", CultureInfo.InvariantCulture) + "°｜已应用";
+            RefreshLegend();
+            DialogResult = DialogResult.OK;
+        }
+
+        // ---------------- 解析小工具 ----------------
+
+        private static string S(object o) { return (o as string ?? "").Trim(); }
+
+        private static bool TryD(object o, out double v)
+        {
+            return double.TryParse((o as string ?? ""), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v);
+        }
+
+        private static bool TryDouble(string raw, out double v)
+        {
+            return double.TryParse((raw ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v);
+        }
+
+        private static double? NullableDouble(string raw)
+        {
+            double v;
+            return TryDouble(raw, out v) ? (double?)v : null;
+        }
+
+        private static double DefaultDouble(string raw, double def)
+        {
+            double v;
+            return TryDouble(raw, out v) ? v : def;
+        }
+
+        private static string F(double v)
+        {
+            return v.ToString("F3", CultureInfo.InvariantCulture);
+        }
+
+        private static string F0(double v)
+        {
+            return v.ToString("F0", CultureInfo.InvariantCulture);
+        }
+    }
+}

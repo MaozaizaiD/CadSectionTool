@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -15,10 +15,15 @@
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>default</LangVersion>
   </PropertyGroup>
-  <!-- AutoCAD 2016 路径 - .NET Framework 兼容 -->
+  <!-- 编译引用优先取最低的 AutoCAD 版本（向后兼容：低版本引用编出的 DLL 能在高版本加载）。
+       每个条件都带 '$(AcadDir)' == ''，避免后来的条件覆盖已探测到的低版本；
+       同时允许命令行用 /p:AcadDir=... 显式指定。 -->
   <PropertyGroup>
-    <AcadDir Condition="Exists('C:\Program Files\Autodesk\AutoCAD 2016\acmgd.dll')">C:\Program Files\Autodesk\AutoCAD 2016</AcadDir>
-    <AcadDir Condition="Exists('C:\Program Files\Autodesk\AutoCAD 2020\acmgd.dll')">C:\Program Files\Autodesk\AutoCAD 2020</AcadDir>
+    <AcadDir Condition=" '$(AcadDir)' == '' And Exists('C:\Program Files\Autodesk\AutoCAD 2016\acmgd.dll') ">C:\Program Files\Autodesk\AutoCAD 2016</AcadDir>
+    <AcadDir Condition=" '$(AcadDir)' == '' And Exists('C:\Program Files\Autodesk\AutoCAD 2020\acmgd.dll') ">C:\Program Files\Autodesk\AutoCAD 2020</AcadDir>
+    <AcadDir Condition=" '$(AcadDir)' == '' And Exists('C:\Program Files\Autodesk\AutoCAD 2024\acmgd.dll') ">C:\Program Files\Autodesk\AutoCAD 2024</AcadDir>
+    <AcadDir Condition=" '$(AcadDir)' == '' And Exists('C:\Program Files\Autodesk\AutoCAD 2025\acmgd.dll') ">C:\Program Files\Autodesk\AutoCAD 2025</AcadDir>
+    <AcadDir Condition=" '$(AcadDir)' == '' And Exists('C:\Program Files\Autodesk\AutoCAD 2026\acmgd.dll') ">C:\Program Files\Autodesk\AutoCAD 2026</AcadDir>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
     <DebugSymbols>true</DebugSymbols>
@@ -44,6 +49,7 @@
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="acmgd">
       <HintPath>$(AcadDir)\acmgd.dll</HintPath>
@@ -63,48 +69,116 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Core\Commands.cs" />
-    <Compile Include="Core\Controls\ProfileToolControl.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="Commands\SectionToolCommand.cs" />
-    <Compile Include="Services\BatchProcessor.cs" />
-    <Compile Include="Services\LinetypeService.cs" />
-    <Compile Include="UI\BatchForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="UI\BatchProgressForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
+    <Compile Include="UI\AcadDialogHelper.cs" />
     <Compile Include="UI\PreviewForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\ProfileDataEditorForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\SettingsForm.V32.cs" />
+    <Compile Include="UI\SettingsForm.Annotation.cs" />
+    <Compile Include="UI\SettingsForm.Layout.cs" />
     <Compile Include="UI\SettingsForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\MainPaletteHost.cs" />
     <Compile Include="UI\MainPaletteForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\GeologyManagerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Services\SettingsService.cs" />
+    <Compile Include="Services\ProfileTemplateService.cs" />
+    <Compile Include="Services\CsvImportService.cs" />
+    <Compile Include="Services\SampleCsvService.cs" />
+    <Compile Include="Services\GeologyCsvService.cs" />
     <Compile Include="Services\DataExportService.cs" />
-    <Compile Include="Services\TextAlignmentTool.cs" />
     <Compile Include="Core\TransactionHelper.cs" />
     <Compile Include="Core\SectionData.cs" />
-    <Compile Include="Core\ProfileLineManager.cs" />
+    <Compile Include="Core\ProfileSpine.cs" />
     <Compile Include="Core\ContourScanner.cs" />
+    <Compile Include="Core\ContourInfo.cs" />
     <Compile Include="Core\IntersectionCalculator.cs" />
     <Compile Include="Core\ElevationResolver.cs" />
-    <Compile Include="Core\ProfileGenerator.cs" />
     <Compile Include="Models\ProfileStyleSettings.cs" />
     <Compile Include="Utils\ErrorHandler.cs" />
     <Compile Include="Utils\Tolerance.cs" />
     <Compile Include="Utils\Logger.cs" />
     <Compile Include="Utils\GeometryHelper.cs" />
+    <Compile Include="Utils\LayerPatternMatcher.cs" />
+    <Compile Include="Utils\UiInteractionRules.cs" />
     <Compile Include="Utils\CustomExceptions.cs" />
+    <Compile Include="Core\Commands.cs" />
+    <Compile Include="Core\Controls\ProfileToolControl.cs" />
+    <Compile Include="Commands\SectionToolCommand.cs" />
+    <Compile Include="Commands\QPCommands_Simple.cs" />
+    <Compile Include="Services\BatchProcessor.cs" />
+    <Compile Include="Services\LinetypeService.cs" />
+    <Compile Include="Services\TextAlignmentTool.cs" />
+    <Compile Include="UI\BatchForm.cs" />
+    <Compile Include="UI\BatchProgressForm.cs" />
+    <Compile Include="UI\EditDataForm.cs" />
+    <Compile Include="Core\ProfileLineManager.cs" />
+    <Compile Include="Core\DrawingUnitScale.cs" />
+    <Compile Include="Core\ElevationSource.cs" />
+    <Compile Include="Core\PlanarGeometry.cs" />
+    <Compile Include="Core\QpCollectionScanner.cs" />
+    <Compile Include="Core\CorridorCull.cs" />
+    <Compile Include="Core\ProfilePreflight.cs" />
+    <Compile Include="Core\SampleModel.cs" />
+    <Compile Include="Core\SampleStore.cs" />
+    <Compile Include="Core\ApparentDip.cs" />
+    <Compile Include="Core\BoreholeModel.cs" />
+    <Compile Include="Core\StratigraphyModel.cs" />
+    <Compile Include="Core\GeologyStore.cs" />
+    <Compile Include="Core\GeologyPlot.cs" />
+    <Compile Include="Core\TerrainProfile.cs" />
+    <Compile Include="Core\CecsChecklist.cs" />
+    <Compile Include="Core\ProgressContract.cs" />
+    <Compile Include="Core\SheetTools.cs" />
+    <Compile Include="Core\SectionBackSolver.cs" />
+    <Compile Include="Core\QpRuntimeProgress.cs" />
+    <Compile Include="Core\QpPreflightGate.cs" />
+    <Compile Include="UI\PreflightReportForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Core\LayerSelectionPolicy.cs" />
+    <Compile Include="Core\PointLabelPolicy.cs" />
+    <Compile Include="Core\ZeroElevationChoice.cs" />
+    <Compile Include="Core\ZeroElevationProfile.cs" />
+    <Compile Include="Core\ZeroElevationPreview.cs" />
+    <Compile Include="Core\PaletteHostPolicy.cs" />
+    <Compile Include="Core\PanelLayoutEngine.cs" />
+    <Compile Include="Core\QuickTuningPolicy.cs" />
+    <Compile Include="Core\ProfileLineGeometry.cs" />
+    <Compile Include="Core\LabelLeader.cs" />
+    <Compile Include="Core\PhaseTiming.cs" />
+    <Compile Include="Core\UiOptionCoverage.cs" />
+    <Compile Include="Core\ElevationRangeForLog.cs" />
+    <Compile Include="Core\SectionSession.cs" />
+    <Compile Include="Core\StepState.cs" />
+    <Compile Include="Core\LightPreflight.cs" />
+    <Compile Include="Core\CommandCatalog.cs" />
+    <Compile Include="Core\GridPlan.cs" />
+    <Compile Include="Core\ScaleSpec.cs" />
+    <Compile Include="Core\ScaleBarGeometry.cs" />
+    <Compile Include="Core\ScaleAdvisory.cs" />
+    <Compile Include="Core\AnnotationLayout.cs" />
+    <Compile Include="Core\PointSemanticReevaluation.cs" />
+    <Compile Include="Core\CollectionChoiceSnapshot.cs" />
+    <Compile Include="UI\CollectionOptionsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Core\BoreholeAttributePolicy.cs" />
+    <Compile Include="Core\PointClassSummary.cs" />
+    <Compile Include="Core\RulerRange.cs" />
+    <Compile Include="Core\LabelLane.cs" />
+    <Compile Include="Core\VbaInterpreter.cs" />
+    <Compile Include="Core\RulerTickPolicy.cs" />
+    <Compile Include="Core\VbaProfileGenerator.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="CHANGELOG.md" />

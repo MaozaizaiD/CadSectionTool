@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
-using CadSectionTool.Core;
 using CadSectionTool.Models;
-using System.Reflection;
 
 namespace CadSectionTool.Core
 {
@@ -57,6 +56,22 @@ namespace CadSectionTool.Core
         {
             get { return _data; }
             set { _data = value; }
+        }
+
+        /// <summary>
+        /// 剖面图总宽度（图面单位）
+        /// </summary>
+        public double TotalWidth
+        {
+            get { return _totalWidth; }
+        }
+
+        /// <summary>
+        /// 剖面图总高度（图面单位）
+        /// </summary>
+        public double TotalHeight
+        {
+            get { return _totalHeight; }
         }
 
         #endregion
@@ -124,6 +139,12 @@ namespace CadSectionTool.Core
                 // 步骤4：绘制地形剖面线
                 entityCount += DrawProfileLine(tr);
 
+                // 步骤4.1：绘制剖面线下填充（在剖面线之后、坐标轴之前）
+                if (_settings.ShowFill)
+                {
+                    entityCount += DrawProfileFill(tr);
+                }
+
                 // 步骤5：绘制刻度和标注
                 entityCount += DrawTickMarks(tr);
                 entityCount += DrawTickLabels(tr);
@@ -137,13 +158,22 @@ namespace CadSectionTool.Core
                     entityCount += DrawKeyPointLabels(tr);
                 }
 
-                // 步骤8：绘制比例尺
+                // 步骤8：绘制高程标注（在剖面线上方标注关键高程）
+                if (_settings.ShowKeyPointNumbers)
+                {
+                    entityCount += DrawElevationAnnotations(tr);
+                }
+
+                // 步骤9：绘制里程标注（在剖面图上方）
+                entityCount += DrawDistanceAnnotations(tr);
+
+                // 步骤10：绘制比例尺（比例框）
                 if (_settings.ShowScaleBar)
                 {
                     entityCount += DrawScaleBar(tr);
                 }
 
-                // 步骤9：绘制方向标注
+                // 步骤11：绘制方向标注
                 if (_settings.ShowDirection)
                 {
                     entityCount += DrawDirectionLabel(tr);
@@ -244,7 +274,7 @@ namespace CadSectionTool.Core
                     pline.LinetypeId = liId;
                 }
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
             for (int i = 0; i < _data.Points.Count; i++)
             {
@@ -255,6 +285,67 @@ namespace CadSectionTool.Core
 
             AddEntity(tr, pline, _settings.ProfileLineLayer);
             count++;
+
+            return count;
+        }
+
+        /// <summary>
+        /// 绘制剖面线下填充（将地形线与X轴之间的区域填充）
+        /// </summary>
+        private int DrawProfileFill(Transaction tr)
+        {
+            int count = 0;
+
+            if (_data.PointCount < 2)
+                return count;
+
+            try
+            {
+                Polyline fillPoly = new Polyline();
+                fillPoly.SetDatabaseDefaults();
+                fillPoly.Closed = true;
+
+                for (int i = 0; i < _data.Points.Count; i++)
+                {
+                    SectionPoint pt = _data.Points[i];
+                    Point3d worldPt = ProfileToWorld(pt.Distance, pt.Elevation);
+                    fillPoly.AddVertexAt(i, new Point2d(worldPt.X, worldPt.Y), 0, 0, 0);
+                }
+
+                int idx = _data.Points.Count;
+                for (int i = _data.Points.Count - 1; i >= 0; i--)
+                {
+                    SectionPoint pt = _data.Points[i];
+                    Point3d worldPt = GetXAxisPoint(pt.Distance);
+                    fillPoly.AddVertexAt(idx++, new Point2d(worldPt.X, worldPt.Y), 0, 0, 0);
+                }
+
+                fillPoly.ColorIndex = _settings.ProfileLineColor;
+                fillPoly.Layer = _settings.ProfileLineLayer;
+
+                AddEntity(tr, fillPoly, _settings.ProfileLineLayer);
+                count++;
+
+                using (Hatch hatch = new Hatch())
+                {
+                    hatch.SetDatabaseDefaults();
+                    hatch.SetHatchPattern(HatchPatternType.PreDefined, "SOLID");
+                    hatch.ColorIndex = _settings.ProfileLineColor;
+                    hatch.Layer = _settings.ProfileLineLayer;
+
+                    ObjectIdCollection ids = new ObjectIdCollection();
+                    ids.Add(fillPoly.ObjectId);
+                    hatch.AppendLoop(HatchLoopTypes.Default, ids);
+                    hatch.EvaluateHatch(true);
+
+                    AddEntity(tr, hatch, _settings.ProfileLineLayer);
+                    count++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Warning($"绘制剖面填充时出现警告：{ex.Message}");
+            }
 
             return count;
         }
@@ -553,24 +644,156 @@ namespace CadSectionTool.Core
         }
 
         /// <summary>
-        /// 绘制比例尺
+        /// 绘制高程标注（在剖面线上方标注关键高程）
+        /// </summary>
+        private int DrawElevationAnnotations(Transaction tr)
+        {
+            int count = 0;
+            double textHeight = _settings.TickLabelHeight * 0.8;
+            double offset = textHeight * 2;
+
+            for (int i = 0; i < _data.Points.Count; i++)
+            {
+                SectionPoint pt = _data.Points[i];
+
+                if (!pt.IsKeyPoint && i % Math.Max(1, _data.PointCount / 15) != 0)
+                    continue;
+
+                Point3d worldPt = ProfileToWorld(pt.Distance, pt.Elevation);
+
+                string label = pt.Elevation.ToString($"F{_settings.ElevationPrecision}");
+                DBText elevText = CreateText(tr, label,
+                    new Point3d(worldPt.X, worldPt.Y + offset, 0),
+                    textHeight,
+                    TextHorizontalMode.TextCenter,
+                    TextVerticalMode.TextBottom);
+                elevText.ColorIndex = _settings.TextColor;
+                AddEntity(tr, elevText, _settings.TextLayer);
+                count++;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 绘制里程标注（在剖面图上方）
+        /// </summary>
+        private int DrawDistanceAnnotations(Transaction tr)
+        {
+            int count = 0;
+            double textHeight = _settings.TickLabelHeight * 0.8;
+            double topOffset = (_data.MaxElevation - _data.MinElevation) * 
+                ((double)_settings.MapScale / _settings.VerticalScale) * 0.05 + textHeight * 0.5;
+
+            double xStep = CalculateNiceStep(_data.TotalLength, 8);
+            double xVal = 0;
+            while (xVal <= _data.TotalLength + xStep * 0.01)
+            {
+                Point3d pt = ProfileToWorld(xVal, _data.MaxElevation);
+                string label = $"DK{xVal.ToString($"F{_settings.DistancePrecision}")}";
+
+                DBText distText = CreateText(tr, label,
+                    new Point3d(pt.X, pt.Y + topOffset, 0),
+                    textHeight,
+                    TextHorizontalMode.TextCenter,
+                    TextVerticalMode.TextBottom);
+                distText.ColorIndex = _settings.TextColor;
+                AddEntity(tr, distText, _settings.TextLayer);
+                count++;
+
+                Line tick = new Line(
+                    new Point3d(pt.X, pt.Y, 0),
+                    new Point3d(pt.X, pt.Y + topOffset * 0.5, 0));
+                tick.ColorIndex = _settings.AxisColor;
+                AddEntity(tr, tick, _settings.AxisLayer);
+                count++;
+
+                xVal += xStep;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 绘制比例尺（比例框）
         /// </summary>
         private int DrawScaleBar(Transaction tr)
         {
             int count = 0;
 
-            double barY = _insertionPoint.Y + _settings.BottomMargin * 0.4;
-            double barX = _insertionPoint.X + _totalWidth - _settings.RightMargin - 150;
+            double barY = _insertionPoint.Y + _settings.BottomMargin * 0.3;
+            double barX = _insertionPoint.X + _totalWidth - _settings.RightMargin - 180;
+            double barWidth = 150;
+            double barHeight = _settings.AnnotationHeight * 2.5;
 
-            string scaleText = $"水平 1:{_settings.HorizontalScale}  垂直 1:{_settings.VerticalScale}";
+            // 绘制比例框边框
+            Point3d tl = new Point3d(barX - barWidth, barY + barHeight, 0);
+            Point3d trPt = new Point3d(barX, barY + barHeight, 0);
+            Point3d bl = new Point3d(barX - barWidth, barY, 0);
+            Point3d br = new Point3d(barX, barY, 0);
 
-            DBText scaleLabel = CreateText(tr, scaleText,
-                new Point3d(barX, barY, 0),
-                _settings.AnnotationHeight,
-                TextHorizontalMode.TextRight,
-                TextVerticalMode.TextBottom);
-            scaleLabel.ColorIndex = _settings.TextColor;
-            AddEntity(tr, scaleLabel, _settings.TextLayer);
+            Line lineTop = new Line(tl, trPt);
+            Line lineBottom = new Line(bl, br);
+            Line lineLeft = new Line(tl, bl);
+            Line lineRight = new Line(trPt, br);
+            lineTop.ColorIndex = _settings.AxisColor;
+            lineBottom.ColorIndex = _settings.AxisColor;
+            lineLeft.ColorIndex = _settings.AxisColor;
+            lineRight.ColorIndex = _settings.AxisColor;
+            AddEntity(tr, lineTop, _settings.AxisLayer);
+            AddEntity(tr, lineBottom, _settings.AxisLayer);
+            AddEntity(tr, lineLeft, _settings.AxisLayer);
+            AddEntity(tr, lineRight, _settings.AxisLayer);
+            count += 4;
+
+            // 绘制水平比例尺条
+            double hBarY = barY + barHeight * 0.6;
+            double hBarHeight = barHeight * 0.15;
+            Polyline hBar = new Polyline();
+            hBar.AddVertexAt(0, new Point2d(barX - barWidth, hBarY), 0, 0, 0);
+            hBar.AddVertexAt(1, new Point2d(barX, hBarY), 0, 0, 0);
+            hBar.AddVertexAt(2, new Point2d(barX, hBarY + hBarHeight), 0, 0, 0);
+            hBar.AddVertexAt(3, new Point2d(barX - barWidth, hBarY + hBarHeight), 0, 0, 0);
+            hBar.Closed = true;
+            hBar.ColorIndex = 2; // 红色
+            AddEntity(tr, hBar, _settings.AxisLayer);
+            count++;
+
+            // 绘制垂直比例尺条
+            double vBarX = barX - barWidth * 0.15;
+            double vBarWidth = barHeight * 0.15;
+            Polyline vBar = new Polyline();
+            vBar.AddVertexAt(0, new Point2d(vBarX, barY), 0, 0, 0);
+            vBar.AddVertexAt(1, new Point2d(vBarX + vBarWidth, barY), 0, 0, 0);
+            vBar.AddVertexAt(2, new Point2d(vBarX + vBarWidth, barY + barHeight * 0.4), 0, 0, 0);
+            vBar.AddVertexAt(3, new Point2d(vBarX, barY + barHeight * 0.4), 0, 0, 0);
+            vBar.Closed = true;
+            vBar.ColorIndex = 5; // 蓝色
+            AddEntity(tr, vBar, _settings.AxisLayer);
+            count++;
+
+            // 比例尺文字
+            double textHeight = _settings.AnnotationHeight * 0.7;
+            string hScaleText = $"水平 1:{_settings.HorizontalScale}";
+            string vScaleText = $"垂直 1:{_settings.VerticalScale}";
+
+            DBText hText = CreateText(tr, hScaleText,
+                new Point3d(barX - barWidth / 2, hBarY - textHeight, 0),
+                textHeight,
+                TextHorizontalMode.TextCenter,
+                TextVerticalMode.TextTop);
+            hText.ColorIndex = _settings.TextColor;
+            AddEntity(tr, hText, _settings.TextLayer);
+            count++;
+
+            DBText vText = CreateText(tr, vScaleText,
+                new Point3d(barX - barWidth * 0.05, barY + barHeight * 0.2, 0),
+                textHeight,
+                TextHorizontalMode.TextLeft,
+                TextVerticalMode.TextVerticalMid);
+            vText.Rotation = Math.PI / 2;
+            vText.ColorIndex = _settings.TextColor;
+            AddEntity(tr, vText, _settings.TextLayer);
             count++;
 
             return count;
@@ -667,7 +890,7 @@ namespace CadSectionTool.Core
                     }
                 }
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
             return text;
         }
@@ -686,7 +909,7 @@ namespace CadSectionTool.Core
                     if (tst.Has("Standard")) return tst["Standard"];
                 }
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
             return ObjectId.Null;
         }
 
@@ -714,7 +937,7 @@ namespace CadSectionTool.Core
                 id = GetLinetypeId(tr, "Continuous");
                 if (id != ObjectId.Null) return id;
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
             // Final fallback: null
             return ObjectId.Null;
@@ -756,7 +979,7 @@ namespace CadSectionTool.Core
                             foreach (var f in candidateFiles)
                             {
                                 try { m.Invoke(_db, new object[] { f, linetypeName }); }
-                                catch { }
+                                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
                             }
                         }
                         else if (parms.Length == 1 && parms[0].ParameterType == typeof(ObjectId))
@@ -764,7 +987,7 @@ namespace CadSectionTool.Core
                             // skip
                         }
                     }
-                    catch { }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
                     // After attempting this method, check if loaded
                     try
@@ -772,7 +995,7 @@ namespace CadSectionTool.Core
                         lt = tr.GetObject(_db.LinetypeTableId, OpenMode.ForRead) as LinetypeTable;
                         if (lt != null && lt.Has(linetypeName)) return;
                     }
-                    catch { }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
                 }
 
                 // As a last attempt, try Database.LoadLineTypeFile via reflection specifically (different name variants)
@@ -789,28 +1012,28 @@ namespace CadSectionTool.Core
                             // some variants may accept a full filename
                             foreach (var f in candidateFiles)
                             {
-                                try { mi.Invoke(_db, new object[] { f }); } catch { }
+                                try { mi.Invoke(_db, new object[] { f }); } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
                             }
                         }
                         else if (parms.Length == 2 && parms[0].ParameterType == typeof(string) && parms[1].ParameterType == typeof(string))
                         {
                             foreach (var f in candidateFiles)
                             {
-                                try { mi.Invoke(_db, new object[] { f, linetypeName }); } catch { }
+                                try { mi.Invoke(_db, new object[] { f, linetypeName }); } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
                             }
                         }
                     }
-                    catch { }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
 
                     try
                     {
                         lt = tr.GetObject(_db.LinetypeTableId, OpenMode.ForRead) as LinetypeTable;
                         if (lt != null && lt.Has(linetypeName)) return;
                     }
-                    catch { }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
                 }
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
         }
 
         /// <summary>

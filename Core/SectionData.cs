@@ -55,6 +55,60 @@ namespace CadSectionTool.Core
         public bool IsKeyPoint { get; set; }
 
         /// <summary>
+        /// 点类型（地形点/地质点/平峒点/无效点）
+        /// </summary>
+        public PointClassType PointClass { get; set; }
+
+        /// <summary>
+        /// V3.5.0：这个点有没有真实高程值（Z 是否明显偏离 UCS 原点）。
+        /// 由采集侧的 PointLabelPolicy.HasElevationValue 给出，
+        /// 成图器据此决定是否允许写 pm 标注，不再靠 label 字符串猜语义。
+        /// 默认 true：手工构造 / CSV 导入的点同样是"有高程值"的地形点。
+        /// </summary>
+        public bool HasElevationValue { get; set; } = true;
+
+        /// <summary>V3.5.0：标注来源标记（DXD / DZ / PM / IN），供逐实体验证与导出使用。</summary>
+        public string LabelSource { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 供 DataGridViewComboBoxColumn 绑定的可读写字符串。
+        /// 直接把枚举绑到只有中文字符串的 ComboBox 列会触发 DataError 并显示空白。
+        /// </summary>
+        public string PointClassText
+        {
+            get
+            {
+                int idx = Utils.UiInteractionRules.ClassToComboIndex((int)PointClass);
+                return Utils.UiInteractionRules.PointClassLabels[idx];
+            }
+            set
+            {
+                int idx = Array.IndexOf(Utils.UiInteractionRules.PointClassLabels, value);
+                PointClass = (PointClassType)Utils.UiInteractionRules.ComboIndexToClass(idx);
+            }
+        }
+
+        /// <summary>
+        /// 点的标识/名称（如地质点编号、平峒编号等）
+        /// </summary>
+        public string PointLabel { get; set; }
+
+        /// <summary>
+        /// 平峒方向（左或右）
+        /// </summary>
+        public AditDirection AditDir { get; set; }
+
+        /// <summary>
+        /// 对应的等高线实体Handle（用于高亮定位）
+        /// </summary>
+        public string ContourHandle { get; set; }
+
+        /// <summary>
+        /// 等高线颜色索引（用于绘制地质点时使用原始颜色）
+        /// </summary>
+        public int ColorIndex { get; set; }
+
+        /// <summary>
         /// 构造函数
         /// </summary>
         public SectionPoint()
@@ -67,6 +121,10 @@ namespace CadSectionTool.Core
             ContourLayer = string.Empty;
             ElevationSource = 0;
             IsKeyPoint = false;
+            PointClass = PointClassType.Terrain;
+            PointLabel = string.Empty;
+            AditDir = AditDirection.Left;
+            ContourHandle = string.Empty;
         }
 
         /// <summary>
@@ -95,7 +153,14 @@ namespace CadSectionTool.Core
                 Annotation = this.Annotation,
                 ContourLayer = this.ContourLayer,
                 ElevationSource = this.ElevationSource,
-                IsKeyPoint = this.IsKeyPoint
+                IsKeyPoint = this.IsKeyPoint,
+                PointClass = this.PointClass,
+                PointLabel = this.PointLabel,
+                AditDir = this.AditDir,
+                ContourHandle = this.ContourHandle,
+                ColorIndex = this.ColorIndex,
+                HasElevationValue = this.HasElevationValue,
+                LabelSource = this.LabelSource
             };
         }
 
@@ -182,6 +247,7 @@ namespace CadSectionTool.Core
         private List<SectionPoint> _points;
         private List<SectionSegment> _segments;
         private List<Point3d> _profileVertices;
+        private ProfileSpine _spine;
 
         #endregion
 
@@ -206,6 +272,15 @@ namespace CadSectionTool.Core
         public List<SectionSegment> Segments
         {
             get { return _segments; }
+        }
+
+        /// <summary>
+        /// 里程脊线：把剖面线抽成按弧长累计的折线，交点里程与里程→坐标反查共用。
+        /// V3.8.0 引入；直线剖面线下退化为两顶点弦线，行为与原先一致。
+        /// </summary>
+        public ProfileSpine Spine
+        {
+            get { return _spine; }
         }
 
         /// <summary>
@@ -277,6 +352,12 @@ namespace CadSectionTool.Core
         /// </summary>
         public string ProfileName { get; set; }
 
+        /// <summary>采集时被冻结/关闭而跳过的图层；体检单据此告诉用户"点为什么少"。</summary>
+        public List<string> SkippedLayers { get; set; }
+
+        /// <summary>采集时的 UCS 原点 Z，体检单据此判断高程基准是否偏移。</summary>
+        public double UcsOriginZ { get; set; }
+
         /// <summary>
         /// 交点数量
         /// </summary>
@@ -307,6 +388,8 @@ namespace CadSectionTool.Core
             _profileVertices = new List<Point3d>();
             ProfileName = "A-A'剖面图";
             TotalLength = 0;
+            SkippedLayers = new List<string>();
+            UcsOriginZ = 0;
         }
 
         /// <summary>
@@ -367,7 +450,16 @@ namespace CadSectionTool.Core
         /// </summary>
         public void SortPoints()
         {
-            _points.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            // V3.1.1（I019）：只按里程排序时，同里程点的先后顺序由 List.Sort 的不稳定实现决定，
+            // 同一张图两次运行可能得到不同连线，表现是剖面自交。这里补两级确定性键：
+            // 里程 → 高程 → 实体 Handle，保证点序可复现，且不改变无重复里程数据的顺序。
+            _points.Sort((a, b) =>
+            {
+                if (a == null || b == null) return 0;
+                if (Math.Abs(a.Distance - b.Distance) > 1e-9) return a.Distance.CompareTo(b.Distance);
+                if (Math.Abs(a.Elevation - b.Elevation) > 1e-9) return a.Elevation.CompareTo(b.Elevation);
+                return string.CompareOrdinal(a.ContourHandle ?? "", b.ContourHandle ?? "");
+            });
         }
 
         /// <summary>
@@ -415,15 +507,24 @@ namespace CadSectionTool.Core
         {
             if (_points.Count <= 1) return 0;
 
+            // 该方法依赖按里程有序；Points 属性暴露的是内部列表，调用方可能未排序。
+            SortPoints();
+
             List<SectionPoint> unique = new List<SectionPoint>();
             unique.Add(_points[0]);
 
             for (int i = 1; i < _points.Count; i++)
             {
-                if (_points[i].Distance - unique[unique.Count - 1].Distance > tolerance)
-                {
-                    unique.Add(_points[i]);
-                }
+                SectionPoint prev = unique[unique.Count - 1];
+                SectionPoint cur = _points[i];
+                bool tooClose = cur.Distance - prev.Distance <= tolerance;
+                // 陡崖处两条不同高程的等高线可能落在同一里程，不能当成重复点删掉。
+                bool sameElevation = Math.Abs(cur.Elevation - prev.Elevation) < Utils.Tolerance.ElevationEqual;
+
+                if (tooClose && sameElevation)
+                    continue;
+
+                unique.Add(cur);
             }
 
             int removed = _points.Count - unique.Count;
@@ -440,6 +541,8 @@ namespace CadSectionTool.Core
             SectionData clone = new SectionData();
             clone.ProfileName = this.ProfileName;
             clone.ProfileVertices = new List<Point3d>(this._profileVertices);
+            clone.SkippedLayers = new List<string>(this.SkippedLayers ?? new List<string>());
+            clone.UcsOriginZ = this.UcsOriginZ;
 
             foreach (var p in this._points)
             {
@@ -496,10 +599,14 @@ namespace CadSectionTool.Core
         private void RebuildSegments()
         {
             _segments.Clear();
+            _spine = null;
             TotalLength = 0;
 
             if (_profileVertices == null || _profileVertices.Count < 2)
                 return;
+
+            // V3.8.0：构建里程脊线，里程按弧长累计（直线下降级为弦长，行为不变）。
+            _spine = new ProfileSpine(new List<Point3d>(_profileVertices));
 
             double mileage = 0;
             for (int i = 0; i < _profileVertices.Count - 1; i++)
@@ -508,13 +615,15 @@ namespace CadSectionTool.Core
                     _profileVertices[i],
                     _profileVertices[i + 1]
                 );
+                // 用脊线弧长增量覆盖段长，使 StartMileage / EndMileage 与弧长里程严格一致。
+                seg.Length = _spine.SegmentLength(i);
                 seg.SegmentIndex = i;
                 seg.StartMileage = mileage;
                 _segments.Add(seg);
                 mileage += seg.Length;
             }
 
-            TotalLength = mileage;
+            TotalLength = mileage; // == _spine.TotalLength
         }
 
         /// <summary>
@@ -529,5 +638,89 @@ namespace CadSectionTool.Core
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// 交点类型枚举
+    /// </summary>
+    public enum PointClassType
+    {
+        /// <summary>
+        /// 地形点（DXD）- 普通等高线交点
+        /// </summary>
+        Terrain = 0,
+
+        /// <summary>
+        /// 地质点（DZD）- 地质界线交点
+        /// </summary>
+        Geology = 1,
+
+        /// <summary>
+        /// 平峒点（PMD）- 平峒/坑道交点
+        /// </summary>
+        Adit = 2,
+
+        /// <summary>
+        /// 钻孔点（ZKD）- 钻孔位置
+        /// </summary>
+        Borehole = 4,
+
+        /// <summary>
+        /// 无效点（INO）- 忽略
+        /// </summary>
+        Invalid = 3
+    }
+
+    /// <summary>
+    /// 平峒方向
+    /// </summary>
+    public enum AditDirection
+    {
+        Left = 0,
+        Right = 1
+    }
+
+    /// <summary>
+    /// 高程获取模式
+    /// </summary>
+    public enum ElevationMode
+    {
+        /// <summary>
+        /// 按图层分别设置
+        /// </summary>
+        ByLayer = 0,
+
+        /// <summary>
+        /// 按Z值自动
+        /// </summary>
+        ByZValue = 1
+    }
+
+    /// <summary>
+    /// 0高程处理方式
+    /// </summary>
+    public enum ZeroElevationMode
+    {
+        /// <summary>
+        /// 忽略
+        /// </summary>
+        Ignore = 0,
+
+        /// <summary>
+        /// 全部作为地质点
+        /// </summary>
+        AllGeology = 1,
+
+        /// <summary>
+        /// 全部作为地形点
+        /// </summary>
+        AllTerrain = 2,
+
+        /// <summary>
+        /// V3.5.0：全部作为平峒点（PM）。恢复原 VBA ufmPM.frm 的 optZAllPM。
+        /// 只有"没有高程值"（Z≈UCS 原点）的点才会走到这个分支，
+        /// 因此 PM 标注不会再落到有高程值的等高线上。
+        /// </summary>
+        AllAdit = 3
     }
 }

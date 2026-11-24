@@ -19,6 +19,11 @@ namespace CadSectionTool.UI
         private ProfileStyleSettings _settings;
         private List<string> _allLayers;
         private Document _doc;
+        // 事件订阅只做一次；LoadSettings 会被重置/导入反复调用。
+        private bool _eventsBound = false;
+        // V3.20.4：每个页签在首次显示前量一次内容外接框，切页时按内容伸缩窗体。
+        private CadSectionTool.Core.UiSize[] _preferredTabSizes;
+        private bool _adaptiveReady = false;
 
         #endregion
 
@@ -27,11 +32,37 @@ namespace CadSectionTool.UI
         public SettingsForm(Document doc)
         {
             _doc = doc;
-            _settings = SettingsService.Instance.Current;
+            // 草稿副本：取消时直接丢弃，绝不污染全局单例。
+            _settings = SettingsService.Instance.Current.Clone();
 
             InitializeComponent();
             InitUI();
+            BuildV32Tab();   // V3.2 分部类：图式 / 采集分组
+            BuildAnnotationTab(); // V3.16.0 分部类：图名与比例尺注记布局
+            BuildLayoutTab();     // V3.20.6 分部类：界面布局可调项（用户自己调表格/日志尺寸）
             LoadSettings();
+            // V3.16.1：主工作台新增同一个总开关，切回设置窗时把它的最新值同步进来，
+            // 避免「设置窗草稿还是旧值，点确定把主面板刚勾的开关又改回去」。
+            this.Activated += SettingsForm_Activated;
+            // V3.20.4：设置窗不再固定 760×640 撑满屏幕；按当前页签实际内容伸缩。
+            this.Shown += SettingsForm_Shown;
+            this.tabControl.SelectedIndexChanged += TabControl_SelectedIndexChanged;
+        }
+
+        /// <summary>只同步注记总勾选，不重载整页，保留用户在本页尚未保存的其它输入。</summary>
+        private void SettingsForm_Activated(object sender, EventArgs e)
+        {
+            if (chkAnnotationEnabled == null) return;
+            bool on = SettingsService.Instance.Current.AnnotationEnabled;
+            _settings.AnnotationEnabled = on;
+            if (chkAnnotationEnabled.Checked == on) return;
+            _loadingAnnotation = true;
+            try
+            {
+                chkAnnotationEnabled.Checked = on;
+                SyncAnnotationControls();
+            }
+            finally { _loadingAnnotation = false; }
         }
 
         #endregion
@@ -45,21 +76,99 @@ namespace CadSectionTool.UI
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
-            this.ClientSize = new System.Drawing.Size(520, 500);
+            // V3.16.1：图名与比例尺页两列布局需要更宽的可视区，
+            // 原来 520 宽会把 GroupBox 标题、Label、ComboBox 文案整片截断。
+            // V3.18.0：TabPage 内多行说明与底部按钮需要更多净高，
+            // 原 540 高把「图名与比例尺」页的恢复默认按钮整块裁掉。
+            this.ClientSize = new System.Drawing.Size(760, 640);
+            // V3.19.0：可调整大小的设置窗补最小尺寸，四个页签内容不再被压掉。
+            // V3.20.4：最小尺寸必须小于「比例尺」页的自适应尺寸，否则窗体收不回来。
+            this.MinimumSize = new System.Drawing.Size(460, 220);
             this.Font = new System.Drawing.Font("微软雅黑", 9F);
+            AcadDialogHelper.ConfigureKeys(this, btnOK, btnCancel);
+            AcadDialogHelper.EnableFontScaling(this);
+            AcadDialogHelper.EnableEscapeToClose(this);
+        }
+
+        /// <summary>
+        /// V3.20.4 真机反馈「『更多设置』后的窗口占比太大」：原窗固定 760×640，
+        /// 默认「比例尺」页只有 3 个输入框 + 1 行提示，下面约 400px 全是空白。
+        /// 本方法在首次显示（AutoScale 完成）后量出每个页签的内容外接框并缓存，
+        /// 之后切页只按该页需要的最小尺寸伸缩，内容多的页仍完整、内容少的页不再空一大片。
+        /// </summary>
+        private void SettingsForm_Shown(object sender, EventArgs e)
+        {
+            CapturePreferredTabSizes();
+            ApplyAdaptiveSize();
+        }
+
+        private void TabControl_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_adaptiveReady) ApplyAdaptiveSize();
+        }
+
+        private void CapturePreferredTabSizes()
+        {
+            int n = tabControl.TabPages.Count;
+            _preferredTabSizes = new CadSectionTool.Core.UiSize[n];
+            for (int i = 0; i < n; i++)
+            {
+                int right = 0, bottom = 0;
+                bool filled = false;
+                MeasurePageContent(tabControl.TabPages[i], 0, 0, ref right, ref bottom, ref filled);
+                _preferredTabSizes[i] = CadSectionTool.Core.SettingsWindowPolicy
+                    .PreferredTabSize(right, bottom, filled);
+            }
+            _adaptiveReady = true;
+        }
+
+        /// <summary>递归量内容外接框；Dock=Fill 的分组填满页面、不参与测量，改由策略给保底尺寸。</summary>
+        private static void MeasurePageContent(Control parent, int offX, int offY,
+            ref int right, ref int bottom, ref bool filled)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c.Dock != DockStyle.None) { filled = true; continue; }
+                int r = offX + c.Right;
+                int b = offY + c.Bottom;
+                if (r > right) right = r;
+                if (b > bottom) bottom = b;
+                if (c.Controls.Count > 0)
+                    MeasurePageContent(c, offX + c.Left, offY + c.Top,
+                        ref right, ref bottom, ref filled);
+            }
+        }
+
+        private void ApplyAdaptiveSize()
+        {
+            int idx = tabControl.SelectedIndex;
+            if (!_adaptiveReady || _preferredTabSizes == null ||
+                idx < 0 || idx >= _preferredTabSizes.Length) return;
+            CadSectionTool.Core.UiSize tab = _preferredTabSizes[idx];
+            tabControl.Size = new System.Drawing.Size(tab.Width, tab.Height);
+            // V3.28.1：按钮经 AutoScale 放大后实际高度不再是设计基准 28px，
+            // 按真实高度算客户区，杜绝底部「确定 / 取消」跨出客户区被裁。
+            int actualButtonHeight = Math.Max(btnOK.Height, btnCancel.Height);
+            CadSectionTool.Core.UiSize client =
+                CadSectionTool.Core.SettingsWindowPolicy.ClientSizeFor(tab, actualButtonHeight);
+            this.ClientSize = new System.Drawing.Size(client.Width, client.Height);
+
+            int buttonY = tabControl.Bottom + CadSectionTool.Core.SettingsWindowPolicy.ButtonGap;
+            btnCancel.Location = new System.Drawing.Point(
+                client.Width - btnOK.Width - btnCancel.Width - 20, buttonY);
+            btnOK.Location = new System.Drawing.Point(
+                client.Width - btnOK.Width - 12, buttonY);
         }
 
         private void LoadSettings()
         {
-            // 比例尺
-            txtMapScale.Text = _settings.MapScale.ToString();
-            txtHScale.Text = _settings.HorizontalScale.ToString();
-            txtVScale.Text = _settings.VerticalScale.ToString();
-
             // 精度
             numDistPrec.Value = _settings.DistancePrecision;
             numElevPrec.Value = _settings.ElevationPrecision;
             numCoordPrec.Value = _settings.CoordinatePrecision;
+
+            // V3.21.0：零高程多级回退开关（F2）。下拉项 0=关闭 / 1=启用，与 ZeroElevationStrategy 同义。
+            cboZeroStrategy.SelectedIndex = (_settings.ZeroElevationStrategy == 1) ? 1 : 0;
 
             // 图层
             txtProfileLayer.Text = _settings.ProfileLineLayer;
@@ -77,41 +186,104 @@ namespace CadSectionTool.UI
             // 标题
             txtTitle.Text = _settings.DefaultTitle;
 
-            // 订阅控件变更以实时更新预览
-            txtMapScale.TextChanged += (s, e) => { if (int.TryParse(txtMapScale.Text, out int v)) { _settings.MapScale = v; SettingsService.Instance.NotifySettingsUpdated(); } };
-            txtHScale.TextChanged += (s, e) => { if (int.TryParse(txtHScale.Text, out int v)) { _settings.HorizontalScale = v; SettingsService.Instance.NotifySettingsUpdated(); } };
-            txtVScale.TextChanged += (s, e) => { if (int.TryParse(txtVScale.Text, out int v)) { _settings.VerticalScale = v; SettingsService.Instance.NotifySettingsUpdated(); } };
+            // A1 · 采集参数（原诊断面板同名参数）
+            chkBufferPercent.Checked = _settings.BufferAsPercent;
+            double bufferValue = _settings.BufferAsPercent
+                ? _settings.BufferPercent : _settings.ScanBufferUnits;
+            numBuffer.Value = (decimal)Math.Max(0.0, Math.Min(100000.0,
+                double.IsNaN(bufferValue) || double.IsInfinity(bufferValue) ? 0.0 : bufferValue));
+            numSamplePoints.Value = Math.Max(numSamplePoints.Minimum,
+                Math.Min(numSamplePoints.Maximum, (decimal)_settings.SamplePointsPerCurve));
+            txtTextStyle.Text = _settings.TextStyleName ?? "";
+            txtProfileLinetype.Text = _settings.ProfileLineLinetype ?? "";
 
-            numDistPrec.ValueChanged += (s, e) => { _settings.DistancePrecision = (int)numDistPrec.Value; SettingsService.Instance.NotifySettingsUpdated(); };
-            numElevPrec.ValueChanged += (s, e) => { _settings.ElevationPrecision = (int)numElevPrec.Value; SettingsService.Instance.NotifySettingsUpdated(); };
-            numCoordPrec.ValueChanged += (s, e) => { _settings.CoordinatePrecision = (int)numCoordPrec.Value; SettingsService.Instance.NotifySettingsUpdated(); };
+            LoadV32Settings();
+            LoadAnnotationSettings();
+            LoadLayoutSettings();
 
-            txtProfileLayer.TextChanged += (s, e) => { _settings.ProfileLineLayer = txtProfileLayer.Text; SettingsService.Instance.NotifySettingsUpdated(); };
-            txtAxisLayer.TextChanged += (s, e) => { _settings.AxisLayer = txtAxisLayer.Text; SettingsService.Instance.NotifySettingsUpdated(); };
-            txtGridLayer.TextChanged += (s, e) => { _settings.GridLayer = txtGridLayer.Text; SettingsService.Instance.NotifySettingsUpdated(); };
-            txtTextLayer.TextChanged += (s, e) => { _settings.TextLayer = txtTextLayer.Text; SettingsService.Instance.NotifySettingsUpdated(); };
-            txtTitleLayer.TextChanged += (s, e) => { _settings.TitleLayer = txtTitleLayer.Text; SettingsService.Instance.NotifySettingsUpdated(); };
+            if (!_eventsBound)
+            {
+                // 订阅控件变更以实时更新预览
+                numDistPrec.ValueChanged += (s, e) => { _settings.DistancePrecision = (int)numDistPrec.Value; };
+                numElevPrec.ValueChanged += (s, e) => { _settings.ElevationPrecision = (int)numElevPrec.Value; };
+                numCoordPrec.ValueChanged += (s, e) => { _settings.CoordinatePrecision = (int)numCoordPrec.Value; };
 
-            chkGrid.CheckedChanged += (s, e) => { _settings.ShowGridLines = chkGrid.Checked; SettingsService.Instance.NotifySettingsUpdated(); };
-            chkKeyPoints.CheckedChanged += (s, e) => { _settings.ShowKeyPointNumbers = chkKeyPoints.Checked; SettingsService.Instance.NotifySettingsUpdated(); };
-            chkScaleBar.CheckedChanged += (s, e) => { _settings.ShowScaleBar = chkScaleBar.Checked; SettingsService.Instance.NotifySettingsUpdated(); };
-            chkDirection.CheckedChanged += (s, e) => { _settings.ShowDirection = chkDirection.Checked; SettingsService.Instance.NotifySettingsUpdated(); };
+                cboZeroStrategy.SelectedIndexChanged += (s, e) =>
+                {
+                    if (cboZeroStrategy.SelectedIndex >= 0)
+                        _settings.ZeroElevationStrategy = cboZeroStrategy.SelectedIndex == 1 ? 1 : 0;
+                };
 
-            txtTitle.TextChanged += (s, e) => { _settings.DefaultTitle = txtTitle.Text; SettingsService.Instance.NotifySettingsUpdated(); };
+                txtProfileLayer.TextChanged += (s, e) => { _settings.ProfileLineLayer = txtProfileLayer.Text; };
+                txtAxisLayer.TextChanged += (s, e) => { _settings.AxisLayer = txtAxisLayer.Text; };
+                txtGridLayer.TextChanged += (s, e) => { _settings.GridLayer = txtGridLayer.Text; };
+                txtTextLayer.TextChanged += (s, e) => { _settings.TextLayer = txtTextLayer.Text; };
+                txtTitleLayer.TextChanged += (s, e) => { _settings.TitleLayer = txtTitleLayer.Text; };
+
+                chkGrid.CheckedChanged += (s, e) => { _settings.ShowGridLines = chkGrid.Checked; };
+                chkKeyPoints.CheckedChanged += (s, e) => { _settings.ShowKeyPointNumbers = chkKeyPoints.Checked; };
+                chkScaleBar.CheckedChanged += (s, e) => { _settings.ShowScaleBar = chkScaleBar.Checked; };
+                chkDirection.CheckedChanged += (s, e) => { _settings.ShowDirection = chkDirection.Checked; };
+
+                txtTitle.TextChanged += (s, e) => { _settings.DefaultTitle = txtTitle.Text; };
+
+                // A1 · 采集参数与草稿双向绑定，保存时由 SaveSettings 统一提交。
+                chkBufferPercent.CheckedChanged += (s, e) => { _settings.BufferAsPercent = chkBufferPercent.Checked; };
+                numBuffer.ValueChanged += (s, e) =>
+                {
+                    if (chkBufferPercent.Checked) _settings.BufferPercent = (double)numBuffer.Value;
+                    else _settings.ScanBufferUnits = (double)numBuffer.Value;
+                };
+                numSamplePoints.ValueChanged += (s, e) => { _settings.SamplePointsPerCurve = (int)numSamplePoints.Value; };
+                txtTextStyle.TextChanged += (s, e) => { _settings.TextStyleName = txtTextStyle.Text; };
+                txtProfileLinetype.TextChanged += (s, e) => { _settings.ProfileLineLinetype = txtProfileLinetype.Text; };
+                _eventsBound = true;
+            }
+
+            // 扫描配置
+            lstContourLayers.Items.Clear();
+            lstElevationLayers.Items.Clear();
+            lstContourLayers.Items.AddRange(_settings.ContourLayers.ToArray());
+            lstElevationLayers.Items.AddRange(_settings.ElevationTextLayers.ToArray());
+            txtSearchRadius.Text = _settings.ElevationTextSearchRadius.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            btnAddContour.Click += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstContourLayers.Items.Contains(txtNewLayer.Text.Trim()))
+                {
+                    lstContourLayers.Items.Add(txtNewLayer.Text.Trim());
+                    txtNewLayer.Clear();
+                }
+            };
+            btnRemoveContour.Click += (s, e) =>
+            {
+                if (lstContourLayers.SelectedIndex >= 0)
+                    lstContourLayers.Items.RemoveAt(lstContourLayers.SelectedIndex);
+            };
+            btnAddElevation.Click += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstElevationLayers.Items.Contains(txtNewLayer.Text.Trim()))
+                {
+                    lstElevationLayers.Items.Add(txtNewLayer.Text.Trim());
+                    txtNewLayer.Clear();
+                }
+            };
+            btnRemoveElevation.Click += (s, e) =>
+            {
+                if (lstElevationLayers.SelectedIndex >= 0)
+                    lstElevationLayers.Items.RemoveAt(lstElevationLayers.SelectedIndex);
+            };
         }
 
         private void SaveSettings()
         {
-            // 比例尺
-            int val;
-            if (int.TryParse(txtMapScale.Text, out val)) _settings.MapScale = val;
-            if (int.TryParse(txtHScale.Text, out val)) _settings.HorizontalScale = val;
-            if (int.TryParse(txtVScale.Text, out val)) _settings.VerticalScale = val;
-
             // 精度
             _settings.DistancePrecision = (int)numDistPrec.Value;
             _settings.ElevationPrecision = (int)numElevPrec.Value;
             _settings.CoordinatePrecision = (int)numCoordPrec.Value;
+
+            // V3.21.0：零高程多级回退开关（F2）。
+            _settings.ZeroElevationStrategy = cboZeroStrategy.SelectedIndex == 1 ? 1 : 0;
 
             // 图层
             _settings.ProfileLineLayer = txtProfileLayer.Text.Trim();
@@ -129,8 +301,33 @@ namespace CadSectionTool.UI
             // 标题
             _settings.DefaultTitle = txtTitle.Text.Trim();
 
-            // 保存到文件
+            // A1 · 采集参数（唯一可写入口）
+            _settings.BufferAsPercent = chkBufferPercent.Checked;
+            double buffer = (double)numBuffer.Value;
+            if (chkBufferPercent.Checked) _settings.BufferPercent = buffer;
+            else _settings.ScanBufferUnits = buffer;
+            _settings.SamplePointsPerCurve = (int)numSamplePoints.Value;
+            _settings.TextStyleName = txtTextStyle.Text.Trim();
+            _settings.ProfileLineLinetype = txtProfileLinetype.Text.Trim();
+
+            // 扫描配置
+            _settings.ContourLayers.Clear();
+            foreach (var item in lstContourLayers.Items)
+                _settings.ContourLayers.Add(item.ToString());
+            _settings.ElevationTextLayers.Clear();
+            foreach (var item in lstElevationLayers.Items)
+                _settings.ElevationTextLayers.Add(item.ToString());
+            if (Utils.UiInteractionRules.TryParseFinite(txtSearchRadius.Text, out double radius) && radius > 0)
+                _settings.ElevationTextSearchRadius = radius;
+
+            SaveV32Settings();
+            SaveAnnotationSettings();
+            SaveLayoutSettings();
+
+            // 只有点「确定」才把草稿提交到全局并写盘、广播刷新。
+            SettingsService.Instance.Current.CopyFrom(_settings);
             SettingsService.Instance.Save();
+            SettingsService.Instance.NotifySettingsUpdated();
         }
 
         #endregion
@@ -155,8 +352,8 @@ namespace CadSectionTool.UI
             if (MessageBox.Show("确定重置为默认设置吗？", "确认重置",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                SettingsService.Instance.Reset();
-                _settings = SettingsService.Instance.Current;
+                // 只重置草稿，不立刻改全局设置。
+                _settings = new ProfileStyleSettings();
                 LoadSettings();
             }
         }
@@ -167,11 +364,12 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
                 dlg.Title = "导入配置";
-                if (dlg.ShowDialog() == DialogResult.OK)
+                if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
-                    if (SettingsService.Instance.ImportFromFile(dlg.FileName))
+                    ProfileStyleSettings draft;
+                    if (SettingsService.Instance.TryLoadDraft(dlg.FileName, out draft))
                     {
-                        _settings = SettingsService.Instance.Current;
+                        _settings = draft;
                         LoadSettings();
                         MessageBox.Show("配置导入成功！", "提示",
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -192,7 +390,7 @@ namespace CadSectionTool.UI
                 dlg.Filter = "配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
                 dlg.Title = "导出配置";
                 dlg.FileName = "settings.json";
-                if (dlg.ShowDialog() == DialogResult.OK)
+                if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
                     SaveSettings(); // 先保存当前
                     if (SettingsService.Instance.ExportToFile(dlg.FileName))
@@ -253,17 +451,27 @@ namespace CadSectionTool.UI
         private System.ComponentModel.IContainer components = null;
 
         private TabControl tabControl;
-        private TabPage tabScale;
         private TabPage tabLayers;
         private TabPage tabPrecision;
         private TabPage tabStyle;
+        private TabPage tabScan;
+        // A1 · 原诊断面板（QPTOOL / QPDIAG）的可写参数并入设置窗，采集侧只剩这一处入口。
+        private TabPage tabCollect;
+        private CheckBox chkBufferPercent;
+        private NumericUpDown numBuffer;
+        private NumericUpDown numSamplePoints;
+        private TextBox txtTextStyle;
+        private TextBox txtProfileLinetype;
 
-        private Label lblMapScale;
-        private TextBox txtMapScale;
-        private Label lblHScale;
-        private TextBox txtHScale;
-        private Label lblVScale;
-        private TextBox txtVScale;
+        private ListBox lstContourLayers;
+        private ListBox lstElevationLayers;
+        private TextBox txtNewLayer;
+        private Button btnAddContour;
+        private Button btnRemoveContour;
+        private Button btnAddElevation;
+        private Button btnRemoveElevation;
+        private TextBox txtSearchRadius;
+        private Label lblSearchRadius;
 
         private TextBox txtProfileLayer;
         private TextBox txtAxisLayer;
@@ -281,6 +489,9 @@ namespace CadSectionTool.UI
         private CheckBox chkDirection;
         private TextBox txtTitle;
 
+        // V3.21.0：零高程多级回退开关（F2）——可见入口；默认 0（关），不改变既有 0 值四档语义。
+        private ComboBox cboZeroStrategy;
+
         private Button btnOK;
         private Button btnCancel;
         private Button btnReset;
@@ -297,17 +508,17 @@ namespace CadSectionTool.UI
         private void InitializeComponent()
         {
             this.tabControl = new System.Windows.Forms.TabControl();
-            this.tabScale = new System.Windows.Forms.TabPage();
             this.tabLayers = new System.Windows.Forms.TabPage();
             this.tabPrecision = new System.Windows.Forms.TabPage();
             this.tabStyle = new System.Windows.Forms.TabPage();
+            this.tabScan = new System.Windows.Forms.TabPage();
+            this.tabCollect = new System.Windows.Forms.TabPage();
 
-            this.lblMapScale = new System.Windows.Forms.Label();
-            this.txtMapScale = new System.Windows.Forms.TextBox();
-            this.lblHScale = new System.Windows.Forms.Label();
-            this.txtHScale = new System.Windows.Forms.TextBox();
-            this.lblVScale = new System.Windows.Forms.Label();
-            this.txtVScale = new System.Windows.Forms.TextBox();
+            this.chkBufferPercent = new System.Windows.Forms.CheckBox();
+            this.numBuffer = new System.Windows.Forms.NumericUpDown();
+            this.numSamplePoints = new System.Windows.Forms.NumericUpDown();
+            this.txtTextStyle = new System.Windows.Forms.TextBox();
+            this.txtProfileLinetype = new System.Windows.Forms.TextBox();
 
             this.txtProfileLayer = new System.Windows.Forms.TextBox();
             this.txtAxisLayer = new System.Windows.Forms.TextBox();
@@ -324,6 +535,7 @@ namespace CadSectionTool.UI
             this.chkScaleBar = new System.Windows.Forms.CheckBox();
             this.chkDirection = new System.Windows.Forms.CheckBox();
             this.txtTitle = new System.Windows.Forms.TextBox();
+            this.cboZeroStrategy = new System.Windows.Forms.ComboBox();
 
             this.btnOK = new System.Windows.Forms.Button();
             this.btnCancel = new System.Windows.Forms.Button();
@@ -338,48 +550,14 @@ namespace CadSectionTool.UI
             this.SuspendLayout();
 
             // tabControl
-            this.tabControl.Controls.Add(this.tabScale);
             this.tabControl.Controls.Add(this.tabLayers);
             this.tabControl.Controls.Add(this.tabPrecision);
             this.tabControl.Controls.Add(this.tabStyle);
+            this.tabControl.Controls.Add(this.tabScan);
+            this.tabControl.Controls.Add(this.tabCollect);
             this.tabControl.Location = new System.Drawing.Point(10, 10);
-            this.tabControl.Size = new System.Drawing.Size(500, 400);
+            this.tabControl.Size = new System.Drawing.Size(740, 570);
             this.tabControl.Name = "tabControl";
-
-            // tabScale - 比例尺
-            this.tabScale.Text = "比例尺";
-            this.tabScale.Padding = new System.Windows.Forms.Padding(10);
-
-            Label lbl1 = new Label { Text = "平面图比例尺 1:", Location = new System.Drawing.Point(20, 20), Size = new System.Drawing.Size(120, 20) };
-            txtMapScale.Location = new System.Drawing.Point(150, 18);
-            txtMapScale.Size = new System.Drawing.Size(100, 20);
-            txtMapScale.Name = "txtMapScale";
-
-            Label lbl2 = new Label { Text = "剖面横向比例尺 1:", Location = new System.Drawing.Point(20, 60), Size = new System.Drawing.Size(120, 20) };
-            txtHScale.Location = new System.Drawing.Point(150, 58);
-            txtHScale.Size = new System.Drawing.Size(100, 20);
-            txtHScale.Name = "txtHScale";
-
-            Label lbl3 = new Label { Text = "剖面纵向比例尺 1:", Location = new System.Drawing.Point(20, 100), Size = new System.Drawing.Size(120, 20) };
-            txtVScale.Location = new System.Drawing.Point(150, 98);
-            txtVScale.Size = new System.Drawing.Size(100, 20);
-            txtVScale.Name = "txtVScale";
-
-            Label lblHint = new Label
-            {
-                Text = "提示：纵向比例尺通常比横向大（如横向1:1000，纵向1:200），\n以突出地形起伏。",
-                Location = new System.Drawing.Point(20, 150),
-                Size = new System.Drawing.Size(440, 40),
-                ForeColor = System.Drawing.Color.Gray
-            };
-
-            this.tabScale.Controls.Add(lbl1);
-            this.tabScale.Controls.Add(txtMapScale);
-            this.tabScale.Controls.Add(lbl2);
-            this.tabScale.Controls.Add(txtHScale);
-            this.tabScale.Controls.Add(lbl3);
-            this.tabScale.Controls.Add(txtVScale);
-            this.tabScale.Controls.Add(lblHint);
 
             // tabLayers - 图层
             this.tabLayers.Text = "输出图层";
@@ -424,6 +602,14 @@ namespace CadSectionTool.UI
             this.tabLayers.Controls.Add(lblL5);
             this.tabLayers.Controls.Add(txtTitleLayer);
             this.tabLayers.Controls.Add(btnDetect);
+            // N9 · 明示：五项输出图层已桥接进 QP 定稿成图器，改后优先于「图式 / 采集」页的同名角色。
+            Label lblLayersN9 = new Label
+            {
+                Text = "N9：以上 5 项现在直接作用于定稿成图器；改动后优先于「图式 / 采集」页的同名图层角色。\n保持出厂名称时不改变图面，恢复出厂名称即取消覆盖。",
+                Location = new System.Drawing.Point(20, 215),
+                Size = new System.Drawing.Size(620, 72)
+            };
+            this.tabLayers.Controls.Add(lblLayersN9);
 
             // tabPrecision - 精度
             this.tabPrecision.Text = "精度设置";
@@ -459,7 +645,16 @@ namespace CadSectionTool.UI
             this.tabPrecision.Controls.Add(numElevPrec);
             this.tabPrecision.Controls.Add(lblP3);
             this.tabPrecision.Controls.Add(numCoordPrec);
+            // N9 · 明示限定范围：三项精度只影响导出，不改图面数字，避免用户误判为「改了没反应」。
+            Label lblPrecN9 = new Label
+            {
+                Text = "N9：以上 3 项仅对导出 TXT / CSV 生效，不改变图面上的数字位数。下方 4 项为图面标尺刻度本身。",
+                Location = new System.Drawing.Point(20, 140),
+                Size = new System.Drawing.Size(620, 44)
+            };
+            this.tabPrecision.Controls.Add(lblPrecN9);
 
+            // V3.21.0 · 标尺精度（作用于图面刻度，不是导出小数位）
             // tabStyle - 样式
             this.tabStyle.Text = "显示样式";
             this.tabStyle.Padding = new System.Windows.Forms.Padding(10);
@@ -469,12 +664,17 @@ namespace CadSectionTool.UI
             chkGrid.Size = new System.Drawing.Size(200, 20);
             chkGrid.Name = "chkGrid";
 
-            chkKeyPoints.Text = "显示关键点编号";
+            // V3.16.2：主面板短标签「关键点」按用户反馈删除，这里改成完整名称，
+            // 明确它管的是整组标注（编号 + 配套线段 / 引线 / 符号），不是 0 高程分类。
+            chkKeyPoints.Text = "显示关键点标注（编号 / 引线 / 符号）";
+            chkKeyPoints.AutoEllipsis = true;
             chkKeyPoints.Location = new System.Drawing.Point(20, 50);
-            chkKeyPoints.Size = new System.Drawing.Size(200, 20);
+            chkKeyPoints.Size = new System.Drawing.Size(300, 20);
             chkKeyPoints.Name = "chkKeyPoints";
 
-            chkScaleBar.Text = "显示比例尺";
+            // V3.16.0 · E3 语义错位修正：这个开关只控制底部距离刻度数字，
+            // 不控制比例尺标注；比例尺标注在「图名与比例尺」页的总勾选里。
+            chkScaleBar.Text = "显示刻度读数";
             chkScaleBar.Location = new System.Drawing.Point(20, 80);
             chkScaleBar.Size = new System.Drawing.Size(200, 20);
             chkScaleBar.Name = "chkScaleBar";
@@ -489,44 +689,197 @@ namespace CadSectionTool.UI
             txtTitle.Size = new System.Drawing.Size(200, 20);
             txtTitle.Name = "txtTitle";
 
+            // 配置管理按钮（移到样式页底部）
+            btnReset.Text = "重置为默认";
+            btnReset.Location = new System.Drawing.Point(20, 190);
+            btnReset.Size = new System.Drawing.Size(90, 25);
+            btnReset.Click += new EventHandler(btnReset_Click);
+
+            btnImport.Text = "导入配置";
+            btnImport.Location = new System.Drawing.Point(120, 190);
+            btnImport.Size = new System.Drawing.Size(90, 25);
+            btnImport.Click += new EventHandler(btnImport_Click);
+
+            btnExport.Text = "导出配置";
+            btnExport.Location = new System.Drawing.Point(220, 190);
+            btnExport.Size = new System.Drawing.Size(90, 25);
+            btnExport.Click += new EventHandler(btnExport_Click);
+
             this.tabStyle.Controls.Add(chkGrid);
             this.tabStyle.Controls.Add(chkKeyPoints);
             this.tabStyle.Controls.Add(chkScaleBar);
             this.tabStyle.Controls.Add(chkDirection);
             this.tabStyle.Controls.Add(lblTitle);
             this.tabStyle.Controls.Add(txtTitle);
+            this.tabStyle.Controls.Add(btnReset);
+            this.tabStyle.Controls.Add(btnImport);
+            this.tabStyle.Controls.Add(btnExport);
+            // N9 · 明示：四个显示开关与默认标题都已接进定稿成图器，并说明标题的触发条件。
+            Label lblStyleN9 = new Label
+            {
+                Text = "N9：4 个显示开关已作用于定稿成图器。\n网格：横向按高程刻度、纵向按距离刻度，两者与标尺同源。\n关键点：取消后编号文字与配套线段、引线、符号一并取消，地形线保留；主面板同名勾选已并入此处。\n「显示刻度读数」只控制底部距离数字，比例尺标注在「图名与比例尺」页。\n「默认标题」保持「地形剖面图」时不绘制图名；改成自定义文字后显示于图框上方。\n0 高程点处理只决定 0 值点的分类去向，与本页关键点标注开关互不影响。",
+                Location = new System.Drawing.Point(20, 225),
+                Size = new System.Drawing.Size(700, 132)
+            };
+            this.tabStyle.Controls.Add(lblStyleN9);
 
-            // 底部按钮
-            btnReset.Text = "重置默认";
-            btnReset.Location = new System.Drawing.Point(10, 420);
-            btnReset.Size = new System.Drawing.Size(90, 28);
-            btnReset.Click += new EventHandler(btnReset_Click);
+            // tabScan - 扫描配置
+            this.tabScan.Text = "扫描配置";
+            this.tabScan.Padding = new System.Windows.Forms.Padding(10);
 
-            btnImport.Text = "导入配置";
-            btnImport.Location = new System.Drawing.Point(110, 420);
-            btnImport.Size = new System.Drawing.Size(90, 28);
-            btnImport.Click += new EventHandler(btnImport_Click);
+            Label lblContour = new Label { Text = "等高线图层:", Location = new System.Drawing.Point(20, 20), Size = new System.Drawing.Size(80, 20) };
+            lstContourLayers = new ListBox { Location = new System.Drawing.Point(20, 45), Size = new System.Drawing.Size(200, 120) };
+            
+            btnAddContour = new Button { Text = "添加", Location = new System.Drawing.Point(230, 45), Size = new System.Drawing.Size(60, 25) };
+            btnRemoveContour = new Button { Text = "移除", Location = new System.Drawing.Point(300, 45), Size = new System.Drawing.Size(60, 25) };
+            txtNewLayer = new TextBox { Location = new System.Drawing.Point(230, 80), Size = new System.Drawing.Size(130, 20) };
 
-            btnExport.Text = "导出配置";
-            btnExport.Location = new System.Drawing.Point(210, 420);
-            btnExport.Size = new System.Drawing.Size(90, 28);
-            btnExport.Click += new EventHandler(btnExport_Click);
+            Label lblElevation = new Label { Text = "高程文字图层:", Location = new System.Drawing.Point(20, 180), Size = new System.Drawing.Size(100, 20) };
+            lstElevationLayers = new ListBox { Location = new System.Drawing.Point(20, 205), Size = new System.Drawing.Size(200, 80) };
+            
+            btnAddElevation = new Button { Text = "添加", Location = new System.Drawing.Point(230, 205), Size = new System.Drawing.Size(60, 25) };
+            btnRemoveElevation = new Button { Text = "移除", Location = new System.Drawing.Point(300, 205), Size = new System.Drawing.Size(60, 25) };
 
+            lblSearchRadius = new Label { Text = "高程文字搜索半径:", Location = new System.Drawing.Point(20, 300), Size = new System.Drawing.Size(120, 20), AutoEllipsis = true };
+            txtSearchRadius = new TextBox { Location = new System.Drawing.Point(150, 298), Size = new System.Drawing.Size(100, 20) };
+
+            Label lblScanHint = new Label
+            {
+                Text = "提示：可使用通配符 '*' 匹配多个图层，如 '等高线-*'",
+                Location = new System.Drawing.Point(20, 340),
+                Size = new System.Drawing.Size(440, 20),
+                AutoEllipsis = true,
+                ForeColor = System.Drawing.Color.Gray
+            };
+
+            this.tabScan.Controls.Add(lblContour);
+            this.tabScan.Controls.Add(lstContourLayers);
+            this.tabScan.Controls.Add(btnAddContour);
+            this.tabScan.Controls.Add(btnRemoveContour);
+            this.tabScan.Controls.Add(txtNewLayer);
+            this.tabScan.Controls.Add(lblElevation);
+            this.tabScan.Controls.Add(lstElevationLayers);
+            this.tabScan.Controls.Add(btnAddElevation);
+            this.tabScan.Controls.Add(btnRemoveElevation);
+            this.tabScan.Controls.Add(lblSearchRadius);
+            this.tabScan.Controls.Add(txtSearchRadius);
+            this.tabScan.Controls.Add(lblScanHint);
+
+            // V3.21.0 · F2：零高程多级回退可见开关。默认 0（关）不改变既有 0 值四档语义；
+            // 选 1 时 Z≈0 的交点依次回退 注记 → 邻近高程点 → 相邻等高线内插，来源记入体检单。
+            Label lblZeroStrategy = new Label { Text = "零高程多级回退:", Location = new System.Drawing.Point(20, 375), Size = new System.Drawing.Size(120, 20) };
+            cboZeroStrategy.Location = new System.Drawing.Point(150, 373);
+            cboZeroStrategy.Size = new System.Drawing.Size(360, 21);
+            cboZeroStrategy.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cboZeroStrategy.Name = "cboZeroStrategy";
+            cboZeroStrategy.Items.Clear();
+            cboZeroStrategy.Items.Add("关闭（定稿版三档处理）");
+            cboZeroStrategy.Items.Add("启用（注记/高程点/相邻等高线内插）");
+            cboZeroStrategy.SelectedIndex = 0;
+
+            Label lblZeroHint = new Label
+            {
+                Text = "说明：开启后，Z≈0 的交点会尝试用附近高程注记、高程点或等高线内插补出高程；\n仅当确实取不到时才按「0 值点去向」处理。默认关闭以保证老图外观不变。",
+                Location = new System.Drawing.Point(20, 400),
+                Size = new System.Drawing.Size(640, 44),
+                ForeColor = System.Drawing.Color.Gray
+            };
+            this.tabScan.Controls.Add(lblZeroStrategy);
+            this.tabScan.Controls.Add(cboZeroStrategy);
+            this.tabScan.Controls.Add(lblZeroHint);
+
+            // A1 · tabCollect：原 QPTOOL 诊断面板里"应用参数 / 保存为默认"写的 5 项
+            // 采集侧参数，现在统一在这里编辑并随【确定】一起落盘。诊断面板只读。
+            this.tabCollect.Text = "采集参数";
+            this.tabCollect.Padding = new System.Windows.Forms.Padding(10);
+
+            // V3.20.3：原控件直接铺在 tab 页上、仅占顶部约 1/3，下方约 290px 完全空白。
+            // 改为「填满页签的 GroupBox + TableLayoutPanel」，末行（说明）按 Percent 100 拉伸，
+            // 把剩余高度吸收在分组边框内，杜绝页签级大段空白。
+            GroupBox grpCollect = new GroupBox
+            {
+                Text = "采集参数（原诊断面板同名参数，唯一可写入口）",
+                Dock = DockStyle.Fill
+            };
+            TableLayoutPanel tlp = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 6,
+                Padding = new System.Windows.Forms.Padding(12, 8, 12, 8)
+            };
+            tlp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            tlp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            // V3.20.3：5 个字段行按等百分比高度铺开，吃满页签高度，
+            // 避免字段挤在顶部、中部大片空白；末行说明按 AutoSize 落在底部。
+            for (int i = 0; i < 5; i++) tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 16.667F));
+            tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            Label lblBufMode = new Label { Text = "缓冲方式:", AutoSize = true };
+            chkBufferPercent.Text = "缓冲值按百分比";
+            chkBufferPercent.AutoSize = true;
+            chkBufferPercent.Name = "chkBufferPercent";
+
+            Label lblBufValue = new Label { Text = "缓冲值:", AutoSize = true };
+            numBuffer.Minimum = 0;
+            numBuffer.Maximum = 100000;
+            numBuffer.DecimalPlaces = 2;
+            numBuffer.Value = 10;
+            numBuffer.Name = "numBuffer";
+
+            Label lblSample = new Label { Text = "曲线采样点数:", AutoSize = true };
+            numSamplePoints.Minimum = 1;
+            numSamplePoints.Maximum = 1000;
+            numSamplePoints.Value = 10;
+            numSamplePoints.Name = "numSamplePoints";
+
+            Label lblTextStyle = new Label { Text = "文字样式:", AutoSize = true };
+            txtTextStyle.Name = "txtTextStyle";
+            // V3.28.1 全界面实测：TableLayoutPanel 第二列若不拉伸输入框，
+            // 默认值 "Continuous" 会被截成 "Continuol"，用户会以为线型名写错。
+            txtTextStyle.Dock = DockStyle.Fill;
+
+            Label lblLinetype = new Label { Text = "剖面线型:", AutoSize = true };
+            txtProfileLinetype.Name = "txtProfileLinetype";
+            txtProfileLinetype.Dock = DockStyle.Fill;
+
+            Label lblCollectHint = new Label
+            {
+                Text = "A1：以上 5 项原在 QPTOOL 诊断面板，现已并入设置窗；\n诊断面板只保留只读回显，不再有第二处可写参数区。",
+                AutoSize = true,
+                ForeColor = System.Drawing.Color.Gray,
+                Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left
+            };
+
+            tlp.Controls.Add(lblBufMode, 0, 0);
+            tlp.Controls.Add(chkBufferPercent, 1, 0);
+            tlp.Controls.Add(lblBufValue, 0, 1);
+            tlp.Controls.Add(numBuffer, 1, 1);
+            tlp.Controls.Add(lblSample, 0, 2);
+            tlp.Controls.Add(numSamplePoints, 1, 2);
+            tlp.Controls.Add(lblTextStyle, 0, 3);
+            tlp.Controls.Add(txtTextStyle, 1, 3);
+            tlp.Controls.Add(lblLinetype, 0, 4);
+            tlp.Controls.Add(txtProfileLinetype, 1, 4);
+            tlp.SetColumnSpan(lblCollectHint, 2);
+            tlp.Controls.Add(lblCollectHint, 0, 5);
+
+            grpCollect.Controls.Add(tlp);
+            this.tabCollect.Controls.Add(grpCollect);
+
+            // 底部按钮（仅保留确定/取消）
             btnCancel.Text = "取消";
-            btnCancel.Location = new System.Drawing.Point(340, 420);
+            btnCancel.Location = new System.Drawing.Point(580, 590);
             btnCancel.Size = new System.Drawing.Size(80, 28);
             btnCancel.Click += new EventHandler(btnCancel_Click);
 
             btnOK.Text = "确定";
-            btnOK.Location = new System.Drawing.Point(430, 420);
+            btnOK.Location = new System.Drawing.Point(670, 590);
             btnOK.Size = new System.Drawing.Size(80, 28);
             btnOK.Click += new EventHandler(btnOK_Click);
 
             // 窗体
             this.Controls.Add(this.tabControl);
-            this.Controls.Add(btnReset);
-            this.Controls.Add(btnImport);
-            this.Controls.Add(btnExport);
             this.Controls.Add(btnCancel);
             this.Controls.Add(btnOK);
 

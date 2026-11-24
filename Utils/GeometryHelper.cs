@@ -85,8 +85,17 @@ namespace CadSectionTool.Utils
 
             double denom = (y4 - y3) * (x2 - x1) - (x4 - x3) * (y2 - y1);
 
-            // 平行或共线
-            if (Math.Abs(denom) < tolerance)
+            // denom 的量纲是"坐标长度²"，用固定 1e-6 的绝对阈值判断平行是错的：
+            // 大坐标（矿区图常见 1e5~1e6）下接近平行会被误判为平行而漏掉真实交点；
+            // 局部小坐标下真正平行又可能被当成相交。改为按两线段长度之积缩放的相对阈值。
+            double len1 = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+            double len2 = Math.Sqrt((x4 - x3) * (x4 - x3) + (y4 - y3) * (y4 - y3));
+            // |denom| / (len1*len2) 即两线段夹角正弦；用相对阈值，
+            // 小尺度几何（len≈1e-4）真实相交的 denom≈1e-8 也不会再被 1e-6 绝对阈值误判为平行。
+            double denomTolerance = tolerance * len1 * len2;
+            if (denomTolerance < 1e-300) denomTolerance = 1e-300;
+
+            if (Math.Abs(denom) < denomTolerance)
             {
                 return false;
             }
@@ -137,7 +146,8 @@ namespace CadSectionTool.Utils
             double dot = A * C + B * D;
             double lenSq = C * C + D * D;
 
-            if (lenSq < Tolerance.Global) return pt.DistanceTo(lineStart);
+            // 退化线段：这里必须返回 2D 距离，否则 Z 差会混进一个本方法承诺的平面距离里。
+            if (lenSq < Tolerance.Global) return Distance2d(pt, lineStart);
 
             double param = dot / lenSq;
 
@@ -360,7 +370,8 @@ namespace CadSectionTool.Utils
             if (angleDeg >= 337.5 || angleDeg < 22.5)
             {
                 direction = "正东";
-                displayAngle = angleDeg;
+                // 337.5~360 是"东偏南"，应显示成负角；原实现直接写 350.0°。
+                displayAngle = angleDeg > 180 ? angleDeg - 360 : angleDeg;
             }
             else if (angleDeg >= 22.5 && angleDeg < 67.5)
             {

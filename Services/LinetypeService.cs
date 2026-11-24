@@ -9,21 +9,21 @@ namespace CadSectionTool.Services
     public static class LinetypeService
     {
         /// <summary>
-        /// ³¢ÊÔ´ÓÖ¸¶¨ÎÄ¼ş¼ÓÔØÏßĞÍµ½Êı¾İ¿â£¨×î¼ÑÅ¬Á¦£©
+        /// å°è¯•ä»æŒ‡å®šæ–‡ä»¶åŠ è½½çº¿å‹åˆ°æ•°æ®åº“ï¼ˆæœ€ä½³åŠªåŠ›ï¼‰
         /// </summary>
         public static bool TryLoadFromFile(Database db, string filePath, out string message)
         {
             message = string.Empty;
-            if (db == null) { message = "Database Îª null"; return false; }
-            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) { message = "ÎÄ¼ş²»´æÔÚ"; return false; }
+            if (db == null) { message = "Database ä¸º null"; return false; }
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) { message = "æ–‡ä»¶ä¸å­˜åœ¨"; return false; }
 
             try
             {
-                // ³¢ÊÔÍ¨¹ı·´Éäµ÷ÓÃ Database.LoadLineTypeFile »òÍ¬Òå·½·¨
+                // å°è¯•é€šè¿‡åå°„è°ƒç”¨ Database.LoadLineTypeFile æˆ–åŒä¹‰æ–¹æ³•
                 MethodInfo mi = typeof(Database).GetMethod("LoadLineTypeFile", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (mi == null)
                 {
-                    // ¼æÈİÃüÃû²îÒì
+                    // å…¼å®¹å‘½åå·®å¼‚
                     mi = typeof(Database).GetMethod("LoadLinetypeFile", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 }
 
@@ -32,32 +32,32 @@ namespace CadSectionTool.Services
                     try
                     {
                         mi.Invoke(db, new object[] { filePath });
-                        message = "³¢ÊÔÍ¨¹ı Database.LoadLineTypeFile ¼ÓÔØ£¨·´Éä£©¡£";
+                        message = "å°è¯•é€šè¿‡ Database.LoadLineTypeFile åŠ è½½ï¼ˆåå°„ï¼‰ã€‚";
                         return true;
                     }
                     catch (System.Exception ex)
                     {
-                        // ¼ÌĞøºóĞø³¢ÊÔ
-                        message = "·´Éäµ÷ÓÃ LoadLineTypeFile Ê§°Ü: " + ex.Message;
+                        // ç»§ç»­åç»­å°è¯•
+                        message = "åå°„è°ƒç”¨ LoadLineTypeFile å¤±è´¥: " + ex.Message;
                     }
                 }
 
-                // Èç¹ûÃ»ÓĞ¿Éµ÷ÓÃ·½·¨£¬³¢ÊÔÍ¨¹ıÃüÁî´®ÈÃËŞÖ÷¼ÓÔØ£¨½ÏÈõµÄ·½·¨£©
+                // å¦‚æœæ²¡æœ‰å¯è°ƒç”¨æ–¹æ³•ï¼Œå°è¯•é€šè¿‡å‘½ä»¤ä¸²è®©å®¿ä¸»åŠ è½½ï¼ˆè¾ƒå¼±çš„æ–¹æ³•ï¼‰
                 try
                 {
                     string cmd = $"-LINETYPE\nLOAD\n{filePath}\n\n";
                     Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument.SendStringToExecute(cmd, true, false, false);
-                    message = "ÒÑ·¢ËÍÃüÁîĞĞÇëÇó¼ÓÔØÏßĞÍ£¨Òì²½£©£¬Çë¼ì²éÏßĞÍ±í¡£";
+                    message = "å·²å‘é€å‘½ä»¤è¡Œè¯·æ±‚åŠ è½½çº¿å‹ï¼ˆå¼‚æ­¥ï¼‰ï¼Œè¯·æ£€æŸ¥çº¿å‹è¡¨ã€‚";
                     return true;
                 }
                 catch (System.Exception ex)
                 {
-                    message = "³¢ÊÔÍ¨¹ıÃüÁîĞĞ¼ÓÔØÏßĞÍÊ§°Ü: " + ex.Message;
+                    message = "å°è¯•é€šè¿‡å‘½ä»¤è¡ŒåŠ è½½çº¿å‹å¤±è´¥: " + ex.Message;
                 }
             }
             catch (System.Exception ex)
             {
-                message = "¼ÓÔØÏßĞÍÒì³£: " + ex.Message;
+                message = "åŠ è½½çº¿å‹å¼‚å¸¸: " + ex.Message;
             }
 
             return false;

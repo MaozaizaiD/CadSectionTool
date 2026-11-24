@@ -16,9 +16,8 @@ using CadSectionTool.Services;
 namespace CadSectionTool.Core
 {
     /// <summary>
-    /// Palette ÖĞµÄÖ÷ UI ¿Ø¼ş£ºÖ§³Öµ÷ÓÃ QPTEST/QPFULLTEST¡¢·´¸´É³Ïä²âÊÔ¡¢½ø¶È¡¢ÈÕÖ¾¡¢È¡Ïû
-    /// Ê¹ÓÃ CommandEnded ÊÂ¼şÑÏ¸ñµÈ´ıÃüÁîÍê³É
-    /// ²¢Ìá¹©Ö±½ÓÉú³ÉÆÊÃæ£¨·Ç½»»¥£©°´Å¥
+    /// Paletteä¸­çš„UIæ§ä»¶ï¼Œæ”¯æŒæµ‹è¯•å‘½ä»¤ã€ç›´æ¥ç”Ÿæˆã€é€‰æ‹©å·²æœ‰çº¿ç­‰æ“ä½œ
+    /// ä½¿ç”¨CommandEndedäº‹ä»¶ç²¾ç»†ç­‰å¾…å‘½ä»¤å®Œæˆ
     /// </summary>
     public class ProfileToolControl : UserControl
     {
@@ -34,10 +33,10 @@ namespace CadSectionTool.Core
         private CheckBox _chkEchoCommands;
         private BackgroundWorker _worker;
 
-        // µÈ´ıÃüÁîÍê³ÉµÄ³¬Ê±Ê±¼ä£¨ms£©
+        // ç­‰å¾…å‘½ä»¤å®Œæˆçš„è¶…æ—¶æ—¶é—´ï¼ˆmsï¼‰
         private const int DefaultCommandTimeoutMs = 60_000;
 
-        // ²ÎÊıÃæ°å¿Ø¼ş
+        // å‚æ•°æ§ä»¶
         private GroupBox _grpParams;
         private NumericUpDown _numMapScale;
         private NumericUpDown _numHScale;
@@ -47,7 +46,7 @@ namespace CadSectionTool.Core
         private Button _btnApplySettings;
         private Button _btnSaveSettings;
 
-        // ĞÂÔö¿Ø¼ş
+        // æ‰©å±•æ§ä»¶
         private CheckBox _chkBufferPercent;
         private NumericUpDown _numSamplePoints;
         private TextBox _txtProfileLineLayer;
@@ -58,7 +57,7 @@ namespace CadSectionTool.Core
         {
             InitializeComponent();
             InitializeWorker();
-            Log("ÆÊÃæ¹¤¾ß UI ¾ÍĞ÷¡£");
+            Log("å‰–é¢å·¥å…· UI å·²åŠ è½½");
             LoadSettingsToUI();
         }
 
@@ -66,38 +65,38 @@ namespace CadSectionTool.Core
         {
             this.Dock = DockStyle.Fill;
 
-            _btnRunQPTest = new Button { Text = "ÔËĞĞ QPTEST (µ¥´Î)", Width = 160, Left = 8, Top = 8 };
-            _btnRunFullTest = new Button { Text = "ÔËĞĞ QPFULLTEST (µ¥´Î)", Width = 160, Left = 180, Top = 8 };
-            _btnGenerateDirect = new Button { Text = "Ö±½ÓÉú³ÉÆÊÃæ (²»½»»¥)", Width = 200, Left = 360, Top = 8 };
-            _btnSelectExisting = new Button { Text = "Ñ¡ÔñÏÖÓĞÏßÉú³É", Width = 160, Left = 580, Top = 8 };
-            _btnStartSandbox = new Button { Text = "¿ªÊ¼É³Ïä²âÊÔ", Width = 160, Left = 8, Top = 44 };
-            _btnCancel = new Button { Text = "È¡ÏûÈÎÎñ", Width = 100, Left = 180, Top = 44, Enabled = false };
+            _btnRunQPTest = new Button { Text = "è¿è¡Œ QPTEST (ç”Ÿæˆæµ‹è¯•)", Width = 160, Left = 8, Top = 8 };
+            _btnRunFullTest = new Button { Text = "è¿è¡Œ QPFULLTEST (å®Œæ•´)", Width = 160, Left = 180, Top = 8 };
+            _btnGenerateDirect = new Button { Text = "æ‰“å¼€ä¸»é¢æ¿ï¼ˆé€‰çº¿/å‡ºå›¾ï¼‰", Width = 200, Left = 360, Top = 8 };
+            _btnSelectExisting = new Button { Text = "æ‰“å¼€ä¸»é¢æ¿ï¼ˆå·²æœ‰çº¿ï¼‰", Width = 160, Left = 580, Top = 8 };
+            _btnStartSandbox = new Button { Text = "å¼€å§‹æ²™ç›’æµ‹è¯•", Width = 160, Left = 8, Top = 44 };
+            _btnCancel = new Button { Text = "å–æ¶ˆè¿è¡Œ", Width = 100, Left = 180, Top = 44, Enabled = false };
 
-            // ²ÎÊı×é
-            _grpParams = new GroupBox { Text = "ÆÊÃæ²ÎÊı", Left = 8, Top = 360, Width = 600, Height = 140 };
-            Label lblMap = new Label { Text = "Í¼·ù±ÈÀı (1:)", Left = 8, Top = 22, Width = 100 };
+            // å‚æ•°åŒº
+            _grpParams = new GroupBox { Text = "å‚æ•°é…ç½®ï¼ˆåªè¯» Â· è¯·åœ¨è®¾ç½®çª—ä¿®æ”¹ï¼‰", Left = 8, Top = 360, Width = 600, Height = 140 };
+            Label lblMap = new Label { Text = "å›¾çº¸æ¯”ä¾‹ (1:)", Left = 8, Top = 22, Width = 100 };
             _numMapScale = new NumericUpDown { Left = 110, Top = 18, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
-            Label lblH = new Label { Text = "ºáÏò±ÈÀı (1:)", Left = 220, Top = 22, Width = 100 };
+            Label lblH = new Label { Text = "æ¨ªå‘æ¯”ä¾‹ (1:)", Left = 220, Top = 22, Width = 100 };
             _numHScale = new NumericUpDown { Left = 320, Top = 18, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
-            Label lblV = new Label { Text = "×İÏò±ÈÀı (1:)", Left = 8, Top = 52, Width = 100 };
-            _numVScale = new NumericUpDown { Left = 110, Top = 48, Width = 100, Minimum = 1, Maximum = 1000000, Value = 200 };
-            Label lblBuf = new Label { Text = "É¨Ãè»º³å (units)", Left = 220, Top = 52, Width = 100 };
+            Label lblV = new Label { Text = "çºµå‘æ¯”ä¾‹ (1:)", Left = 8, Top = 52, Width = 100 };
+            _numVScale = new NumericUpDown { Left = 110, Top = 48, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
+            Label lblBuf = new Label { Text = "æ‰«æç¼“å†² (units)", Left = 220, Top = 52, Width = 100 };
             _numBuffer = new NumericUpDown { Left = 320, Top = 48, Width = 100, Minimum = 0, Maximum = 10000, Value = 10 };
-            Label lblProfLayer = new Label { Text = "ÆÊÃæÏßÍ¼²ã", Left = 8, Top = 82, Width = 80 };
-            _txtProfileLineLayer = new TextBox { Left = 90, Top = 80, Width = 120, Text = "ÆÊÃæ-µØĞÎÏß" };
-            Label lblTextStyle = new Label { Text = "ÎÄ×ÖÑùÊ½", Left = 220, Top = 82, Width = 80 };
+            Label lblProfLayer = new Label { Text = "å‰–é¢çº¿å›¾å±‚", Left = 8, Top = 82, Width = 80 };
+            _txtProfileLineLayer = new TextBox { Left = 90, Top = 80, Width = 120, Text = "å‰–é¢-åœ°å½¢çº¿" };
+            Label lblTextStyle = new Label { Text = "æ–‡å­—æ ·å¼", Left = 220, Top = 82, Width = 80 };
             _txtTextStyle = new TextBox { Left = 300, Top = 80, Width = 120, Text = "Standard" };
-            Label lblLinetype = new Label { Text = "ÆÊÃæÏßĞÍ", Left = 440, Top = 82, Width = 80 };
+            Label lblLinetype = new Label { Text = "å‰–é¢çº¿å‹", Left = 440, Top = 82, Width = 80 };
             _txtProfileLinetype = new TextBox { Left = 520, Top = 80, Width = 80, Text = "Continuous" };
 
-            _chkShowGridParam = new CheckBox { Text = "ÏÔÊ¾Íø¸ñ", Left = 8, Top = 112, Width = 100 };
-            _btnApplySettings = new Button { Text = "Ó¦ÓÃ²ÎÊı", Left = 220, Top = 108, Width = 100 };
-            _btnSaveSettings = new Button { Text = "±£´æÎªÄ¬ÈÏ", Left = 340, Top = 108, Width = 100 };
+            _chkShowGridParam = new CheckBox { Text = "æ˜¾ç¤ºç½‘æ ¼", Left = 8, Top = 112, Width = 100 };
+            _btnApplySettings = new Button { Text = "æ‰“å¼€è®¾ç½®", Left = 220, Top = 108, Width = 100 };
+            _btnSaveSettings = new Button { Text = "æ‰“å¼€è®¾ç½®ï¼ˆå‚æ•°ï¼‰", Left = 340, Top = 108, Width = 100 };
 
-            // ĞÂÔö¿Ø¼ş³õÊ¼»¯
-            _chkBufferPercent = new CheckBox { Text = "»º³åÇøÖµÎª°Ù·Ö±È", Width = 120, Left = 8, Top = 132 };
+            // æ‰©å±•æ§ä»¶åˆå§‹åŒ–
+            _chkBufferPercent = new CheckBox { Text = "ç¼“å†²å€¼è®¾ä¸ºç™¾åˆ†æ¯”", Width = 120, Left = 8, Top = 132 };
             _numSamplePoints = new NumericUpDown { Left = 360, Top = 132, Width = 80, Minimum = 1, Maximum = 1000, Value = 10 };
-            var lblSamplePoints = new Label { Text = "²ÉÑùµãÊı", Left = 220, Top = 132, Width = 100 };
+            var lblSamplePoints = new Label { Text = "æ›²çº¿é‡‡æ ·æ•°", Left = 220, Top = 132, Width = 100 };
 
             _grpParams.Controls.Add(lblMap);
             _grpParams.Controls.Add(_numMapScale);
@@ -121,9 +120,9 @@ namespace CadSectionTool.Core
             _grpParams.Controls.Add(_numSamplePoints);
 
             _numIterations = new NumericUpDown { Left = 360, Top = 44, Width = 80, Minimum = 1, Maximum = 10000, Value = 30 };
-            var lblIter = new Label { Text = "µü´ú´ÎÊı", Left = 360, Top = 24, Width = 80 };
+            var lblIter = new Label { Text = "è¿­ä»£æ¬¡æ•°", Left = 360, Top = 24, Width = 80 };
 
-            _chkEchoCommands = new CheckBox { Text = "ÃüÁî»ØÏÔ (Echo)", Left = 460, Top = 44, Checked = true };
+            _chkEchoCommands = new CheckBox { Text = "å›æ˜¾å‘½ä»¤ (Echo)", Left = 460, Top = 44, Checked = true };
 
             _progress = new ProgressBar { Left = 8, Top = 84, Width = 600, Height = 20 };
             _txtLog = new TextBox { Left = 8, Top = 110, Width = 600, Height = 260, Multiline = true, ScrollBars = ScrollBars.Vertical };
@@ -149,6 +148,17 @@ namespace CadSectionTool.Core
             _btnSaveSettings.Click += BtnSaveSettings_Click;
             _btnStartSandbox.Click += BtnStartSandbox_Click;
             _btnCancel.Click += BtnCancel_Click;
+            // A1 Â· å‚æ•°åŒºåªè¯»ï¼šå”¯ä¸€å¯å†™å…¥å£æ˜¯ä¸»é¢æ¿ã€è®¾ç½®ã€‘â†’ã€Œé‡‡é›†å‚æ•°ã€ã€‚
+            _numMapScale.Enabled = false;
+            _numHScale.Enabled = false;
+            _numVScale.Enabled = false;
+            _numBuffer.Enabled = false;
+            _numSamplePoints.Enabled = false;
+            _txtProfileLineLayer.Enabled = false;
+            _txtTextStyle.Enabled = false;
+            _txtProfileLinetype.Enabled = false;
+            _chkShowGridParam.Enabled = false;
+            _chkBufferPercent.Enabled = false;
         }
 
         private void InitializeWorker()
@@ -165,19 +175,34 @@ namespace CadSectionTool.Core
 
         private void BtnRunQPTest_Click(object sender, EventArgs e)
         {
+#if DEBUG
             RunSingleCommandWithWait("QPTEST", DefaultCommandTimeoutMs);
+#else
+            MessageBox.Show("æµ‹è¯•ç­‰é«˜çº¿å‘½ä»¤åªåœ¨ Debug æ„å»ºä¸­æ³¨å†Œï¼Œäº¤ä»˜ç‰ˆæœ¬ä¸å‘å½“å‰å›¾çº¸å†™å…¥æµ‹è¯•æ•°æ®ã€‚",
+                "æç¤º", MessageBoxButtons.OK, MessageBoxIcon.Information);
+#endif
         }
 
         private void BtnRunFullTest_Click(object sender, EventArgs e)
         {
+#if DEBUG
             RunSingleCommandWithWait("QPFULLTEST", DefaultCommandTimeoutMs);
+#else
+            MessageBox.Show("å®Œæ•´æµç¨‹æµ‹è¯•åªåœ¨ Debug æ„å»ºä¸­å¯ç”¨ï¼Œäº¤ä»˜ç‰ˆæœ¬ä¸å‘å½“å‰å›¾çº¸å†™å…¥æµ‹è¯•æ•°æ®ã€‚",
+                "æç¤º", MessageBoxButtons.OK, MessageBoxIcon.Information);
+#endif
         }
 
         private void BtnStartSandbox_Click(object sender, EventArgs e)
         {
+#if !DEBUG
+            MessageBox.Show("æ²™ç›’å¾ªç¯æµ‹è¯•ä¾èµ– Debug æ„å»ºä¸­çš„ QPTEST å‘½ä»¤ï¼Œäº¤ä»˜ç‰ˆæœ¬ä¸æä¾›ã€‚",
+                "æç¤º", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+#else
             if (_worker.IsBusy)
             {
-                MessageBox.Show("ÒÑÓĞÈÎÎñÔÚÔËĞĞ£¬ÇëÏÈÈ¡Ïû¡£", "ÌáÊ¾", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("æµ‹è¯•æ­£åœ¨è¿è¡Œä¸­ï¼Œè¯·å…ˆå–æ¶ˆ", "æç¤º", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -187,7 +212,7 @@ namespace CadSectionTool.Core
             _btnStartSandbox.Enabled = false;
             _btnCancel.Enabled = true;
             _txtLog.Clear();
-            Log($"¿ªÊ¼É³Ïä²âÊÔ£º{iterations} ´Î£¨ÑÏ¸ñµÈ´ıÃüÁîÍê³É£©¡£");
+            Log($"å¼€å§‹æ²™ç›’æµ‹è¯•ï¼š{iterations} æ¬¡ï¼Œç²¾ç»†ç­‰å¾…å‘½ä»¤å®Œæˆ...");
 
             _worker.RunWorkerAsync(new SandboxArgs
             {
@@ -196,6 +221,7 @@ namespace CadSectionTool.Core
                 EchoCommands = _chkEchoCommands.Checked,
                 CommandTimeoutMs = DefaultCommandTimeoutMs
             });
+#endif
         }
 
         private void BtnCancel_Click(object sender, EventArgs e)
@@ -203,31 +229,31 @@ namespace CadSectionTool.Core
             if (_worker.IsBusy)
             {
                 _worker.CancelAsync();
-                Log("È¡ÏûÇëÇóÒÑ·¢ËÍ£¬µÈ´ıÈÎÎñÍ£Ö¹...");
+                Log("å–æ¶ˆå·²å‘é€ï¼Œç­‰å¾…ä»»åŠ¡åœæ­¢...");
                 _btnCancel.Enabled = false;
             }
         }
 
         /// <summary>
-        /// ·¢ËÍÃüÁî²¢Ê¹ÓÃ CommandEnded ÊÂ¼şÑÏ¸ñµÈ´ıÃüÁîÍê³É
+        /// æ‰§è¡Œå‘½ä»¤å¹¶ä½¿ç”¨CommandEndedäº‹ä»¶ç²¾ç»†ç­‰å¾…å‘½ä»¤å®Œæˆ
         /// </summary>
         private void RunSingleCommandWithWait(string command, int timeoutMs)
         {
             var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
             {
-                MessageBox.Show("Î´¼ì²âµ½»î¶¯Í¼ĞÎÎÄµµ¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("æœªæ£€æµ‹åˆ°æ´»åŠ¨å›¾çº¸æ–‡æ¡£", "é”™è¯¯", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            Log($"×¼±¸Ö´ĞĞÃüÁî£º{command}£¨µÈ´ıÍê³É£¬³¬Ê± {timeoutMs} ms£©");
+            Log($"å‡†å¤‡æ‰§è¡Œå‘½ä»¤ï¼š{command}ï¼Œç­‰å¾…å®Œæˆï¼Œè¶…æ—¶ {timeoutMs} ms...");
 
-            bool finished = RunCommandAndWait(doc, command, timeoutMs, out string resultReason);
+            bool finished = RunCommandAndWait(doc, command, timeoutMs, _chkEchoCommands.Checked, out string resultReason);
 
-            Log($"ÃüÁî {command} Íê³É×´Ì¬£º{(finished ? "ÒÑÍê³É" : "Î´Íê³É")}. ËµÃ÷£º{resultReason}");
+            Log($"å‘½ä»¤ {command} å®ŒæˆçŠ¶æ€ï¼š{(finished ? "å·²å®Œæˆ" : "æœªå®Œæˆ")}. è¯´æ˜ï¼š{resultReason}");
             if (!finished)
             {
-                MessageBox.Show($"ÃüÁî {command} Î´ÔÚ {timeoutMs}ms ÄÚÍê³É£º{resultReason}", "³¬Ê±/´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show($"å‘½ä»¤ {command} æœªåœ¨ {timeoutMs}ms å†…å®Œæˆï¼š{resultReason}", "è¶…æ—¶/é”™è¯¯", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -246,21 +272,21 @@ namespace CadSectionTool.Core
                 string cmd = args.UseFullTest ? "QPFULLTEST" : "QPTEST";
                 try
                 {
-                    _worker.ReportProgress(i, $"µÚ {i + 1}/{iters} ´Î£º·¢ËÍ {cmd} ...");
+                    _worker.ReportProgress(i, $"ç¬¬ {i + 1}/{iters} æ¬¡ï¼Œæ‰§è¡Œ {cmd} ...");
 
                     var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
                     if (doc == null)
                     {
-                        _worker.ReportProgress(i, "Î´¼ì²âµ½»î¶¯ÎÄµµ£¬ÖÕÖ¹²âÊÔ¡£");
+                        _worker.ReportProgress(i, "æœªæ£€æµ‹åˆ°æ´»åŠ¨æ–‡æ¡£ï¼Œç»ˆæ­¢æµ‹è¯•ã€‚");
                         e.Cancel = true;
                         return;
                     }
 
-                    bool ok = RunCommandAndWait(doc, cmd, args.CommandTimeoutMs, out string reason);
+                    bool ok = RunCommandAndWait(doc, cmd, args.CommandTimeoutMs, args.EchoCommands, out string reason);
 
-                    _worker.ReportProgress(i + 1, $"µÚ {i + 1}/{iters} ´Î£ºÃüÁî {(ok ? "³É¹¦Íê³É" : "Î´Íê³É/³¬Ê±")}, ËµÃ÷£º{reason}");
+                    _worker.ReportProgress(i + 1, $"ç¬¬ {i + 1}/{iters} æ¬¡ï¼Œæ‰§è¡Œ {(ok ? "æˆåŠŸå®Œæˆ" : "æœªå®Œæˆ/è¶…æ—¶")}, è¯´æ˜ï¼š{reason}");
 
-                    if (!ok && _worker.CancellationPending)
+                    if (!ok || _worker.CancellationPending)
                     {
                         e.Cancel = true;
                         return;
@@ -268,7 +294,7 @@ namespace CadSectionTool.Core
                 }
                 catch (Exception ex)
                 {
-                    _worker.ReportProgress(i, $"µÚ {i + 1}/{iters} ´Î³öÏÖÒì³££º{ex.Message}");
+                    _worker.ReportProgress(i, $"ç¬¬ {i + 1}/{iters} æ¬¡å‘ç”Ÿå¼‚å¸¸ï¼š{ex.Message}");
                 }
             }
         }
@@ -284,22 +310,22 @@ namespace CadSectionTool.Core
                     Log(msg);
                 }
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("å·²å¿½ç•¥éå…³é”®å¼‚å¸¸ï¼š" + ignoredEx.Message); }
         }
 
         private void Worker_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
         {
             if (e.Cancelled)
             {
-                Log("É³Ïä²âÊÔÒÑÈ¡Ïû¡£");
+                Log("æ²™ç›’æµ‹è¯•å·²å–æ¶ˆã€‚");
             }
             else if (e.Error != null)
             {
-                Log($"É³Ïä²âÊÔ·¢Éú´íÎó£º{e.Error.Message}");
+                Log($"æ²™ç›’æµ‹è¯•å‘ç”Ÿé”™è¯¯ï¼š{e.Error.Message}");
             }
             else
             {
-                Log("É³Ïä²âÊÔÍê³É¡£");
+                Log("æ²™ç›’æµ‹è¯•å®Œæˆã€‚");
             }
 
             _btnStartSandbox.Enabled = true;
@@ -308,80 +334,67 @@ namespace CadSectionTool.Core
 
         private void Log(string msg)
         {
-            try
-            {
-                string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
-                // ±¾µØ UI
-                _txtLog.AppendText(line + Environment.NewLine);
-                // Í¬²½¼ÇÂ¼µ½ÏîÄ¿ÈÕÖ¾
-                Utils.Logger.Info(msg);
-            }
-            catch { }
+            string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
+            // å·¥ä½œçº¿ç¨‹ä¹Ÿä¼šè°ƒç”¨ Logï¼›ç»Ÿä¸€ marshal åˆ° UI çº¿ç¨‹ï¼Œé¿å…è·¨çº¿ç¨‹æ§ä»¶è®¿é—®ã€‚
+            Utils.Logger.Info(msg);
+            CadSectionTool.UI.AcadDialogHelper.SafeInvoke(_txtLog,
+                () => _txtLog.AppendText(line + Environment.NewLine));
         }
 
         /// <summary>
-        /// Ê¹ÓÃ Document.Editor.CommandEnded ÊÂ¼şµÈ´ıÖ¸¶¨ÃüÁî½áÊø¡£
-        /// ·µ»Ø true ±íÊ¾ÔÚ³¬Ê±ÄÚ¼ì²âµ½ÃüÁî½áÊø£¬false ±íÊ¾³¬Ê±»ò±»È¡Ïû¡£
-        /// out reason °üº¬½áÊø/³¬Ê±/È¡ÏûµÄ¼ò¶ÌËµÃ÷¡£
+        /// ä½¿ç”¨Document.Editor.CommandEndedäº‹ä»¶ç­‰å¾…æŒ‡å®šå‘½ä»¤å®Œæˆ
         /// </summary>
-        private bool RunCommandAndWait(Document doc, string command, int timeoutMs, out string reason)
+        private bool RunCommandAndWait(Document doc, string command, int timeoutMs, bool echoCommands, out string reason)
         {
             if (doc == null)
             {
-                reason = "Document Îª null";
+                reason = "Document ä¸º null";
                 return false;
             }
 
             var editor = doc.Editor;
             if (editor == null)
             {
-                reason = "Editor Îª null";
+                reason = "Editor ä¸º null";
                 return false;
             }
 
-            // Ê¹ÓÃ ManualResetEventSlim ÔÚµ±Ç°Ïß³ÌµÈ´ı
             using (var mre = new ManualResetEventSlim(false))
             {
                 bool ended = false;
                 string endedCmdName = null;
 
-                // Ê¹ÓÃ Document.CommandEnded À´¼àÌıÃüÁî½áÊø
                 CommandEventHandler handler = (sender, args) =>
                 {
                     try
                     {
                         endedCmdName = args.GlobalCommandName;
-                        // È«¾ÖÃüÁîÃû¿ÉÄÜÓëÎÒÃÇ·¢ËÍµÄÃû³ÆÒ»ÖÂ£¨ºöÂÔ´óĞ¡Ğ´£©
                         if (!string.IsNullOrEmpty(endedCmdName) && string.Equals(endedCmdName, command, StringComparison.OrdinalIgnoreCase))
                         {
                             ended = true;
                             mre.Set();
                         }
                     }
-                    catch { }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("å·²å¿½ç•¥éå…³é”®å¼‚å¸¸ï¼š" + ignoredEx.Message); }
                 };
 
                 try
                 {
-                    // ¶©ÔÄÊÂ¼ş
                     doc.CommandEnded += handler;
 
-                    // ·¢ËÍÃüÁî£¨Ä©Î²¿Õ¸ñ»ò»Ø³µÈ·±£ÃüÁî½øÈë¶ÓÁĞ£©
-                    doc.SendStringToExecute(command + " ", _chkEchoCommands.Checked, false, false);
-                    Log($"ÒÑ·¢ËÍÃüÁî '{command}'£¬µÈ´ı CommandEnded ÊÂ¼ş...");
+                    doc.SendStringToExecute(command + " ", echoCommands, false, false);
+                    Log($"å·²å‘é€å‘½ä»¤ '{command}'ï¼Œç­‰å¾… CommandEnded äº‹ä»¶...");
 
                     int waited = 0;
-                    int waitStep = 100; // ms
+                    int waitStep = 100;
                     while (waited < timeoutMs)
                     {
-                        // Èç¹ûµ÷ÓÃÕßÇëÇóÈ¡Ïû£¨BackgroundWorker£©£¬ÖĞÖ¹µÈ´ı
                         if (_worker != null && _worker.CancellationPending)
                         {
-                            reason = "ÒÑÈ¡Ïû";
+                            reason = "å·²å–æ¶ˆ";
                             return false;
                         }
 
-                        // µÈ´ı¶ÌÊ±¼ä£¬±ÜÃâ×èÈû¹ı³¤
                         if (mre.Wait(waitStep))
                         {
                             break;
@@ -391,351 +404,80 @@ namespace CadSectionTool.Core
 
                     if (ended)
                     {
-                        reason = $"¼ì²âµ½ÃüÁî½áÊø£º{endedCmdName}";
+                        reason = $"æ£€æµ‹åˆ°å‘½ä»¤å®Œæˆï¼š{endedCmdName}";
                         return true;
                     }
                     else
                     {
-                        reason = $"³¬Ê±£¨{timeoutMs} ms£©Î´¼ì²âµ½ÃüÁî½áÊø";
+                        reason = $"è¶…æ—¶ï¼ˆ{timeoutMs} msï¼‰ï¼Œæœªæ£€æµ‹åˆ°å‘½ä»¤å®Œæˆ";
                         return false;
                     }
                 }
                 catch (Exception ex)
                 {
-                    reason = $"ÔËĞĞÒì³££º{ex.Message}";
+                    reason = $"æ‰§è¡Œå¼‚å¸¸ï¼š{ex.Message}";
                     return false;
                 }
                 finally
                 {
-                    try
-                    {
-                        // È¡Ïû¶©ÔÄÒÔÃâĞ¹Â¶
-                        doc.CommandEnded -= handler;
-                    }
-                    catch { }
+                    try { doc.CommandEnded -= handler; } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("å·²å¿½ç•¥éå…³é”®å¼‚å¸¸ï¼š" + ignoredEx.Message); }
                 }
             }
         }
 
+        /// <summary>
+        /// A1 Â· å‡ºå›¾ä¸é‡‡é›†å…¥å£ç»Ÿä¸€ï¼šè¯Šæ–­é¢æ¿ä¸å†è‡ªå·±æ‰«å›¾ / æˆå›¾ï¼Œ
+        /// ä¸¤ä¸ªæŒ‰é’®éƒ½æŠŠç”¨æˆ·å¸¦å› QPPAL ä¸»é¢æ¿ï¼ˆå”¯ä¸€çš„ã€Œé€‰çº¿â†’é‡‡é›†â†’é¢„è§ˆâ†’å‡ºå›¾ã€å·¥ä½œå°ï¼‰ã€‚
+        /// </summary>
         private void BtnGenerateDirect_Click(object sender, EventArgs e)
         {
-            try
-            {
-                var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-                if (doc == null)
-                {
-                    MessageBox.Show("Î´¼ì²âµ½»î¶¯Í¼ĞÎÎÄµµ¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
-                var ed = doc.Editor;
-                // ÈÃÓÃ»§ÔÚÍ¼ĞÎ´°¿ÚÑ¡Ôñ²åÈëµã
-                PromptPointOptions ppo = new PromptPointOptions("\nÇëÖ¸¶¨ÆÊÃæÍ¼²åÈëÎ»ÖÃ£¨×óÏÂ½Çµã£©:");
-                PromptPointResult ppr = ed.GetPoint(ppo);
-                if (ppr.Status != PromptStatus.OK)
-                {
-                    Log("ÓÃ»§È¡ÏûÁË²åÈëµãÑ¡Ôñ¡£");
-                    return;
-                }
-
-                Point3d insertPt = ppr.Value;
-
-                Log($"¿ªÊ¼Ö±½ÓÉú³ÉÆÊÃæ£º²åÈëµã=({insertPt.X:F2},{insertPt.Y:F2})...");
-
-                // Ê¹ÓÃÎÄµµËø±£Ö¤¶ÔÊı¾İ¿âµÄ°²È«·ÃÎÊ
-                using (DocumentLock dl = doc.LockDocument())
-                {
-                    bool ok = SectionToolCommand.GenerateProfileDirect(doc, insertPt, out string msg);
-                    if (ok)
-                    {
-                        Log("Ö±½ÓÉú³É³É¹¦£º" + msg);
-                        try { doc.Editor.Regen(); } catch { }
-                    }
-                    else
-                    {
-                        Log("Ö±½ÓÉú³ÉÊ§°Ü£º" + msg);
-                        MessageBox.Show("Éú³ÉÊ§°Ü£º" + msg, "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("Ö±½ÓÉú³ÉÒì³££º" + ex.Message);
-            }
+            OpenMainPalette("ç›´æ¥ç”Ÿæˆ");
         }
 
         private void BtnSelectExisting_Click(object sender, EventArgs e)
         {
-            try
-            {
-                var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-                if (doc == null)
-                {
-                    MessageBox.Show("Î´¼ì²âµ½»î¶¯Í¼ĞÎÎÄµµ¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
-                var ed = doc.Editor;
-
-                PromptEntityOptions peo = new PromptEntityOptions("\nÇëÑ¡ÔñÒ»ÌõÏß»ò¶à¶ÎÏß×÷ÎªÆÊÃæÏß:");
-                peo.SetRejectMessage("Ö»ÄÜÑ¡Ôñ Line¡¢Polyline¡¢Polyline3d¡¢Arc¡¢Circle »ò Spline¡£\n");
-                peo.AddAllowedClass(typeof(Line), true);
-                peo.AddAllowedClass(typeof(Polyline), true);
-                peo.AddAllowedClass(typeof(Polyline3d), true);
-                peo.AddAllowedClass(typeof(Arc), true);
-                peo.AddAllowedClass(typeof(Circle), true);
-                peo.AddAllowedClass(typeof(Spline), true);
-
-                PromptEntityResult per = ed.GetEntity(peo);
-                if (per.Status != PromptStatus.OK)
-                {
-                    Log("ÓÃ»§Î´Ñ¡ÔñÊµÌå»òÒÑÈ¡Ïû¡£");
-                    return;
-                }
-
-                List<Point3d> vertices = new List<Point3d>();
-                Database db = doc.Database;
-
-                using (Transaction tr = db.TransactionManager.StartTransaction())
-                {
-                    Entity ent = tr.GetObject(per.ObjectId, OpenMode.ForRead) as Entity;
-
-                    // ÌáÈ¡¶¥µã»ò°´²ÉÑùÉú³É¶¥µã
-                    int sampleCount = SettingsService.Instance.Current.SamplePointsPerCurve;
-
-                    if (ent is Line line)
-                    {
-                        vertices.Add(line.StartPoint);
-                        vertices.Add(line.EndPoint);
-                    }
-                    else if (ent is Polyline pline)
-                    {
-                        vertices = CadSectionTool.Utils.GeometryHelper.GetPolylineVertices(pline);
-                    }
-                    else if (ent is Polyline3d pl3d)
-                    {
-                        foreach (ObjectId vid in pl3d)
-                        {
-                            var v = tr.GetObject(vid, OpenMode.ForRead) as PolylineVertex3d;
-                            if (v != null) vertices.Add(v.Position);
-                        }
-                    }
-                    else if (ent is Arc arc)
-                    {
-                        int n = Math.Max(2, sampleCount);
-                        double start = arc.StartAngle;
-                        double end = arc.EndAngle;
-                        double delta = end - start;
-                        if (delta <= 0) delta += Math.PI * 2;
-                        for (int i = 0; i < n; i++)
-                        {
-                            double ang = start + delta * i / (n - 1);
-                            double x = arc.Center.X + arc.Radius * Math.Cos(ang);
-                            double y = arc.Center.Y + arc.Radius * Math.Sin(ang);
-                            vertices.Add(new Point3d(x, y, arc.Center.Z));
-                        }
-                    }
-                    else if (ent is Circle cir)
-                    {
-                        int n = Math.Max(4, sampleCount);
-                        for (int i = 0; i < n; i++)
-                        {
-                            double ang = 2 * Math.PI * i / n;
-                            double x = cir.Center.X + cir.Radius * Math.Cos(ang);
-                            double y = cir.Center.Y + cir.Radius * Math.Sin(ang);
-                            vertices.Add(new Point3d(x, y, cir.Center.Z));
-                        }
-                    }
-                    else if (ent is Spline spline)
-                    {
-                        int n = Math.Max(4, sampleCount);
-                        double start = spline.StartParam;
-                        double end = spline.EndParam;
-                        for (int i = 0; i < n; i++)
-                        {
-                            double p = start + (end - start) * i / (n - 1);
-                            try { vertices.Add(spline.GetPointAtParameter(p)); } catch { }
-                        }
-                    }
-                    else if (ent is Curve curve)
-                    {
-                        // Í¨ÓÃÇúÏß²ÉÑù
-                        int n = Math.Max(4, sampleCount);
-                        double start = curve.StartParam;
-                        double end = curve.EndParam;
-                        for (int i = 0; i < n; i++)
-                        {
-                            double p = start + (end - start) * i / (n - 1);
-                            try { vertices.Add(curve.GetPointAtParameter(p)); } catch { }
-                        }
-                    }
-                    else
-                    {
-                        Log("Ñ¡ÖĞµÄÊµÌåÀàĞÍ²»ÊÜÖ§³Ö¡£½öÖ§³Ö Line¡¢Polyline¡¢Polyline3d¡¢Arc¡¢Circle¡¢Spline¡£");
-                        tr.Abort();
-                        return;
-                    }
-
-                    tr.Commit();
-                }
-
-                if (vertices == null || vertices.Count < 2)
-                {
-                    MessageBox.Show("Ñ¡¶¨ÊµÌå¶¥µã²»×ã£¬ÎŞ·¨Éú³ÉÆÊÃæ¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                // ¹¹½¨ÆÊÃæÊı¾İ²¢É¨ÃèµÈ¸ßÏß
-                SectionData sectionData = new SectionData(vertices);
-                Log($"ÒÑ¶¨ÒåÆÊÃæÏß£º¶¥µãÊı={sectionData.ProfileVertices.Count}, ×Ü³¤¶È={sectionData.TotalLength:F2}");
-
-                // ¼ÆËãÉ¨Ãè»º³å
-                var s = SettingsService.Instance.Current;
-                double buf = s.BufferAsPercent ? (s.BufferPercent / 100.0) * sectionData.TotalLength : s.ScanBufferUnits;
-
-                Extents3d scanExt = CadSectionTool.Utils.GeometryHelper.GetExtents(vertices, buf);
-                ContourScanner scanner = new ContourScanner(db);
-                scanner.IgnoreZeroElevation = true;
-                var contours = scanner.ScanInExtents(scanExt);
-
-                Log($"É¨Ãèµ½µÈ¸ßÏß: ×Ü¼Æ={scanner.TotalScannedCount}, ÓĞĞ§={scanner.ValidCount}, ÎŞ¸ß³Ì={scanner.NoElevationCount}");
-
-                if (contours == null || contours.Count == 0)
-                {
-                    MessageBox.Show("Î´·¢ÏÖµÈ¸ßÏß£¬ÎŞ·¨Éú³ÉÆÊÃæ¡£", "ÌáÊ¾", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                IntersectionCalculator calc = new IntersectionCalculator();
-                calc.RemoveZeroElevation = true;
-                calc.MaxIntersectionCount = 10000;
-
-                List<SectionPoint> points = calc.Calculate(sectionData, contours);
-                sectionData.ClearPoints();
-                sectionData.AddPoints(points);
-
-                Log($"¼ÆËã½»µãÍê³É£ºÓĞĞ§½»µã={sectionData.PointCount}");
-
-                if (sectionData.PointCount < 2)
-                {
-                    MessageBox.Show("½»µã²»×ã2¸ö£¬ÎŞ·¨Éú³ÉÆÊÃæ¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                // ±£´æµ½ÃüÁî»º´æ
-                CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
-
-                // ÈÃÓÃ»§Ñ¡Ôñ²åÈëµã£¨¿ÉÈ¡Ïû£¬Ê¹ÓÃÄ¬ÈÏ£©
-                PromptPointOptions ppo = new PromptPointOptions("\nÇëÑ¡ÔñÆÊÃæÍ¼²åÈëÎ»ÖÃ£¬»ò°´ Enter Ê¹ÓÃÄ¬ÈÏÎ»ÖÃ:");
-                ppo.AllowNone = true;
-                PromptPointResult ppr = doc.Editor.GetPoint(ppo);
-                Point3d insertPt;
-                if (ppr.Status == PromptStatus.OK)
-                {
-                    insertPt = ppr.Value;
-                }
-                else
-                {
-                    // Ä¬ÈÏ²åÈëµã£ºÆğµãÏÂ·½Ò»¶¨Æ«ÒÆ
-                    insertPt = new Point3d(vertices[0].X, vertices[0].Y - 200.0, 0);
-                }
-
-                Log($"×¼±¸Éú³ÉÆÊÃæ£¬²åÈëµã=({insertPt.X:F2},{insertPt.Y:F2})");
-
-                // »ñÈ¡ÑùÊ½ÉèÖÃ
-                var settings = SettingsService.Instance.Current;
-
-                // ÓÃÊÂÎñÉú³ÉÆÊÃæÍ¼
-                using (DocumentLock dl = doc.LockDocument())
-                {
-                    bool success = Core.TransactionHelper.ExecuteInTransaction(db, (tr, database) =>
-                    {
-                        ProfileGenerator gen = new ProfileGenerator(db, sectionData, settings, insertPt);
-                        gen.Generate(tr);
-                        return true;
-                    });
-
-                    if (success)
-                    {
-                        Log("ÆÊÃæÍ¼Éú³É³É¹¦¡£Çë¼ì²éÍ¼ĞÎ¡£Íê³Éºó¿ÉÔÚÃæ°å»òÃüÁîĞĞ²é¿´ÈÕÖ¾¡£");
-                        try { doc.Editor.Regen(); } catch { }
-                    }
-                    else
-                    {
-                        MessageBox.Show("ÆÊÃæÍ¼Éú³ÉÊ§°Ü£¬ÊÂÎñÒÑ»Ø¹ö¡£Çë²é¿´ÈÕÖ¾¡£", "´íÎó", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        Log("ÆÊÃæÍ¼Éú³ÉÊ§°Ü£¬ÊÂÎñÒÑ»Ø¹ö¡£");
-                    }
-                }
-            }
-            catch (System.Exception ex)
-            {
-                Log("Ñ¡ÔñÏÖÓĞÏßÉú³É¹ı³Ì³ö´í£º" + ex.Message);
-            }
+            OpenMainPalette("é€‰æ‹©å·²æœ‰çº¿");
         }
 
+        private void OpenMainPalette(string reason)
+        {
+            Log("A1ï¼š" + reason + " å·²ç»Ÿä¸€åˆ°ä¸»é¢æ¿ï¼Œæ­£åœ¨æ‰“å¼€â€¦");
+            var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) { Log("æ²¡æœ‰æ‰“å¼€çš„æ–‡æ¡£ï¼Œæ— æ³•æ‰“å¼€ä¸»é¢æ¿ã€‚"); return; }
+            CadSectionTool.Commands.SectionToolCommand.ShowMainPaletteForm(doc, doc.Editor);
+        }
+
+        /// <summary>A1 Â· å‚æ•°å”¯ä¸€å¯å†™å…¥å£æ˜¯è®¾ç½®çª—ï¼›æ­¤å¤„åªè¯»å›æ˜¾ï¼Œä¸å†å†™å…¨å±€è®¾ç½®æˆ–è½ç›˜ã€‚</summary>
         private void BtnApplySettings_Click(object sender, EventArgs e)
         {
-            try
-            {
-                var s = Services.SettingsService.Instance.Current;
-                s.MapScale = (int)_numMapScale.Value;
-                s.HorizontalScale = (int)_numHScale.Value;
-                s.VerticalScale = (int)_numVScale.Value;
-                s.ShowGridLines = _chkShowGridParam.Checked;
-                // buffer value
-                s.BufferAsPercent = _chkBufferPercent.Checked;
-                if (s.BufferAsPercent)
-                    s.BufferPercent = (double)_numBuffer.Value;
-                else
-                    s.ScanBufferUnits = (double)_numBuffer.Value;
-
-                // sample points
-                s.SamplePointsPerCurve = (int)_numSamplePoints.Value;
-
-                // style settings
-                s.ProfileLineLayer = _txtProfileLineLayer.Text;
-                s.TextLayer = s.TextLayer; // keep existing text layer
-                s.TextStyleName = _txtTextStyle.Text;
-                s.ProfileLineLinetype = _txtProfileLinetype.Text;
-
-                Log("²ÎÊıÒÑÓ¦ÓÃµ½µ±Ç°»á»°¡£");
-            }
-            catch (System.Exception ex)
-            {
-                Log("Ó¦ÓÃ²ÎÊıÊ§°Ü£º" + ex.Message);
-            }
+            OpenSettingsWithReadOnlyEcho();
         }
 
         private void BtnSaveSettings_Click(object sender, EventArgs e)
         {
-            try
-            {
-                var s = Services.SettingsService.Instance.Current;
-                s.MapScale = (int)_numMapScale.Value;
-                s.HorizontalScale = (int)_numHScale.Value;
-                s.VerticalScale = (int)_numVScale.Value;
-                s.ShowGridLines = _chkShowGridParam.Checked;
-                s.BufferAsPercent = _chkBufferPercent.Checked;
-                if (s.BufferAsPercent)
-                    s.BufferPercent = (double)_numBuffer.Value;
-                else
-                    s.ScanBufferUnits = (double)_numBuffer.Value;
-                s.SamplePointsPerCurve = (int)_numSamplePoints.Value;
-                s.ProfileLineLayer = _txtProfileLineLayer.Text;
-                s.TextStyleName = _txtTextStyle.Text;
-                s.ProfileLineLinetype = _txtProfileLinetype.Text;
-
-                bool ok = Services.SettingsService.Instance.Save();
-                if (ok) Log("²ÎÊıÒÑ±£´æÎªÄ¬ÈÏÉèÖÃ¡£");
-                else Log("±£´æ²ÎÊıÊ§°Ü¡£");
-            }
-            catch (System.Exception ex)
-            {
-                Log("±£´æ²ÎÊıÊ§°Ü£º" + ex.Message);
-            }
+            OpenSettingsWithReadOnlyEcho();
         }
 
-        // ÔÚ¿Ø¼ş´´½¨ºó¿Éµ÷ÓÃ´Ë·½·¨¼ÓÔØµ±Ç°ÅäÖÃµ½UI
+        private void OpenSettingsWithReadOnlyEcho()
+        {
+            // è¯»å€¼åªç”¨äºè¯Šæ–­å›æ˜¾ï¼šå‚æ•°åŒºæ§ä»¶å·²ç¦ç”¨ï¼Œè¿™é‡Œä¸å†™ SettingsServiceã€‚
+            Log("A1 è¯Šæ–­å›æ˜¾ï¼ˆåªè¯»ï¼‰ï¼šæ¯”ä¾‹ 1:" + _numMapScale.Value + "/" + _numHScale.Value +
+                "/" + _numVScale.Value + "ï¼Œç¼“å†²=" + _numBuffer.Value +
+                (_chkBufferPercent.Checked ? "ï¼ˆç™¾åˆ†æ¯”ï¼‰" : "ï¼ˆå›¾é¢å•ä½ï¼‰") +
+                "ï¼Œé‡‡æ ·=" + _numSamplePoints.Value +
+                "ï¼Œç½‘æ ¼=" + _chkShowGridParam.Checked +
+                "ï¼Œå›¾å±‚=" + _txtProfileLineLayer.Text +
+                "ï¼Œæ–‡å­—æ ·å¼=" + _txtTextStyle.Text +
+                "ï¼Œçº¿å‹=" + _txtProfileLinetype.Text);
+            var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+            using (var dlg = new CadSectionTool.UI.SettingsForm(doc))
+            {
+                CadSectionTool.UI.AcadDialogHelper.ShowModal(dlg);
+            }
+            LoadSettingsToUI();
+            Log("å‚æ•°è¯·åœ¨ã€è®¾ç½®ã€‘â†’ã€Œé‡‡é›†å‚æ•°ã€é¡µä¿®æ”¹ï¼›è¯Šæ–­é¢æ¿åªè¯»ã€‚");
+        }
+
         private void LoadSettingsToUI()
         {
             try
@@ -746,7 +488,6 @@ namespace CadSectionTool.Core
                 _numHScale.Value = Math.Max(_numHScale.Minimum, Math.Min(_numHScale.Maximum, s.HorizontalScale));
                 _numVScale.Value = Math.Max(_numVScale.Minimum, Math.Min(_numVScale.Maximum, s.VerticalScale));
                 _chkShowGridParam.Checked = s.ShowGridLines;
-                // buffer
                 _chkBufferPercent.Checked = s.BufferAsPercent;
                 if (s.BufferAsPercent)
                     _numBuffer.Value = (decimal)s.BufferPercent;
@@ -757,7 +498,7 @@ namespace CadSectionTool.Core
                 _txtTextStyle.Text = s.TextStyleName;
                 _txtProfileLinetype.Text = s.ProfileLineLinetype;
             }
-            catch { }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("å·²å¿½ç•¥éå…³é”®å¼‚å¸¸ï¼š" + ignoredEx.Message); }
         }
 
         private class SandboxArgs

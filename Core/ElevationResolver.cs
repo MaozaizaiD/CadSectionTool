@@ -16,6 +16,13 @@ namespace CadSectionTool.Core
         #region 字段
 
         private readonly Database _db;
+        private List<TextEntry> _textIndex;
+
+        private sealed class TextEntry
+        {
+            public Point3d Position;
+            public string Content;
+        }
 
         #endregion
 
@@ -68,7 +75,7 @@ namespace CadSectionTool.Core
                 @"^[-+]?\d+\.?\d*$",                   // 纯数字：125.50
                 @"^[Hh]\s*[=:：]\s*([-+]?\d+\.?\d*)",  // H=125.5, H:125.5
                 @"^高程\s*[=:：]?\s*([-+]?\d+\.?\d*)", // 高程125.5, 高程=125.5
-                @"^标咼\s*[=:：]?\s*([-+]?\d+\.?\d*)", // 标咼（繁体）
+                @"^(?:标高|標高)\s*[=:：]?\s*([-+]?\d+\.?\d*)", // 标高 / 標高（原字符串是错别字，从不匹配）
                 @"^EL\s*[=:：]?\s*([-+]?\d+\.?\d*)",   // EL=125.5
                 @"^([-+]?\d+\.?\d*)\s*m$",             // 125.5m
                 @"^([-+]?\d+\.?\d*)\s*米$",            // 125.5米
@@ -81,7 +88,7 @@ namespace CadSectionTool.Core
 
         /// <summary>
         /// 解析单条等高线的高程
-        /// 优先从Z值，其次从附近文字
+        /// 优先级：文字标注 > 实体Z值/Elevation > 图层名
         /// </summary>
         /// <param name="contour">等高线实体</param>
         /// <returns>高程值，解析失败返回null</returns>
@@ -89,14 +96,7 @@ namespace CadSectionTool.Core
         {
             if (contour == null) return null;
 
-            // 方法1：从Z值获取
-            double? fromZ = GetElevationFromZ(contour);
-            if (fromZ.HasValue && IsValidElevation(fromZ.Value))
-            {
-                return fromZ.Value;
-            }
-
-            // 方法2：从附近文字获取（如果配置了文字图层）
+            // 方法1：从附近文字获取（如果配置了文字图层）
             if (TextLayers != null && TextLayers.Count > 0)
             {
                 double? fromText = GetElevationFromNearbyText(contour);
@@ -106,7 +106,14 @@ namespace CadSectionTool.Core
                 }
             }
 
-            // 方法3：从图层名解析
+            // 方法2：从实体Z值获取（等高线统一标高）
+            double? fromZ = GetElevationFromZ(contour);
+            if (fromZ.HasValue && IsValidElevation(fromZ.Value))
+            {
+                return fromZ.Value;
+            }
+
+            // 方法3：从图层名解析（仅作为最后的备选）
             double? fromLayer = ParseElevationFromLayerName(contour.Layer);
             if (fromLayer.HasValue && IsValidElevation(fromLayer.Value))
             {
@@ -179,6 +186,8 @@ namespace CadSectionTool.Core
 
         /// <summary>
         /// 从曲线的Z值获取高程
+        /// 对于2D Polyline：优先使用Elevation属性（统一标高）
+        /// 对于3D Polyline/Line：使用顶点Z值
         /// </summary>
         private double? GetElevationFromZ(Curve curve)
         {
@@ -186,82 +195,55 @@ namespace CadSectionTool.Core
 
             try
             {
+                double z;
                 if (curve is Line line)
                 {
-                    // Line：取两端点Z的平均值
-                    double startZ = line.StartPoint.Z;
-                    double endZ = line.EndPoint.Z;
-
-                    // 两端点Z都不为0才认为有效
-                    if (Math.Abs(startZ) > Utils.Tolerance.Global &&
-                        Math.Abs(endZ) > Utils.Tolerance.Global)
-                    {
-                        return (startZ + endZ) / 2.0;
-                    }
-                    // 只要一端有Z也可以
-                    else if (Math.Abs(startZ) > Utils.Tolerance.Global)
-                    {
-                        return startZ;
-                    }
-                    else if (Math.Abs(endZ) > Utils.Tolerance.Global)
-                    {
-                        return endZ;
-                    }
+                    z = (line.StartPoint.Z + line.EndPoint.Z) / 2.0;
                 }
                 else if (curve is Polyline pline)
                 {
-                    // Polyline：优先用Elevation属性
-                    if (Math.Abs(pline.Elevation) > Utils.Tolerance.Global)
+                    z = double.IsNaN(pline.Elevation) ? 0 : pline.Elevation;
+                    if (Math.Abs(z) <= Utils.Tolerance.Global)
                     {
-                        return pline.Elevation;
-                    }
-
-                    // 其次检查顶点Z值
-                    if (pline.NumberOfVertices > 0)
-                    {
-                        Point3d pt0 = pline.GetPoint3dAt(0);
-                        if (Math.Abs(pt0.Z) > Utils.Tolerance.Global)
+                        double sumZ = 0;
+                        int countZ = 0;
+                        for (int i = 0; i < pline.NumberOfVertices; i++)
                         {
-                            return pt0.Z;
+                            double vz = pline.GetPoint3dAt(i).Z;
+                            if (Math.Abs(vz) > Utils.Tolerance.Global)
+                            {
+                                sumZ += vz;
+                                countZ++;
+                            }
                         }
+                        if (countZ > 0)
+                            z = sumZ / countZ;
                     }
                 }
                 else if (curve is Arc arc)
                 {
-                    // Arc：圆心Z值
-                    if (Math.Abs(arc.Center.Z) > Utils.Tolerance.Global)
-                    {
-                        return arc.Center.Z;
-                    }
+                    z = arc.Center.Z;
                 }
                 else if (curve is Circle circle)
                 {
-                    if (Math.Abs(circle.Center.Z) > Utils.Tolerance.Global)
-                    {
-                        return circle.Center.Z;
-                    }
+                    z = circle.Center.Z;
                 }
                 else if (curve is Spline spline)
                 {
-                    // Spline：起点Z
-                    if (Math.Abs(spline.StartPoint.Z) > Utils.Tolerance.Global)
-                    {
-                        return spline.StartPoint.Z;
-                    }
+                    z = spline.StartPoint.Z;
                 }
                 else
                 {
-                    // 其他曲线类型：尝试用StartPoint
-                    try
-                    {
-                        double startZ = curve.StartPoint.Z;
-                        if (Math.Abs(startZ) > Utils.Tolerance.Global)
-                        {
-                            return startZ;
-                        }
-                    }
-                    catch { }
+                    try { z = curve.StartPoint.Z; }
+                    catch { return null; }
                 }
+
+                if (double.IsNaN(z) || double.IsInfinity(z))
+                    return null;
+
+                // Z≈0 是"2D 实体没有 Z 信息"，不是"高程 0 米"。
+                // 返回 null 才能让图层名/文字标注这些后续来源生效。
+                return Math.Abs(z) > Utils.Tolerance.Global ? (double?)z : null;
             }
             catch (Exception ex)
             {
@@ -275,94 +257,94 @@ namespace CadSectionTool.Core
         /// 从等高线附近的高程文字获取高程
         /// 搜索等高线附近指定半径内的文字，选择距离最近的
         /// </summary>
-        private double? GetElevationFromNearbyText(Curve contour)
+        /// <summary>
+        /// 一次性把模型空间里通过图层过滤的文字建成索引。
+        /// 原实现每解析一条等高线就新开事务遍历整个模型空间，复杂度 O(等高线数 × 实体数)，
+        /// 大图会长时间无响应；且只取 contour.StartPoint 作参考点，等高线中部的标注找不到。
+        /// 每次批量扫描开始前调用一次，之后所有等高线复用同一份索引。
+        /// </summary>
+        public void RefreshTextIndex()
         {
-            if (contour == null || _db == null) return null;
+            _textIndex = new List<TextEntry>();
+            if (_db == null || TextLayers == null || TextLayers.Count == 0)
+                return;
 
             try
             {
-                // 获取等高线的中点（或曲线上一点）
-                Point3d pointOnCurve;
-                try
-                {
-                    pointOnCurve = contour.StartPoint;
-                }
-                catch
-                {
-                    return null;
-                }
-
-                double bestDistance = double.MaxValue;
-                double? bestElevation = null;
-
                 using (Transaction tr = _db.TransactionManager.StartTransaction())
                 {
                     BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
-                    if (bt == null) return null;
-
-                    BlockTableRecord modelSpace = tr.GetObject(
+                    if (bt == null) return;
+                    BlockTableRecord ms = tr.GetObject(
                         bt[BlockTableRecord.ModelSpace], OpenMode.ForRead) as BlockTableRecord;
-                    if (modelSpace == null) return null;
+                    if (ms == null) return;
 
-                    // 遍历文字实体
-                    foreach (ObjectId id in modelSpace)
+                    foreach (ObjectId id in ms)
                     {
-                        DBText dbText = null;
-                        MText mText = null;
-                        Point3d textPosition = Point3d.Origin;
-                        string textContent = string.Empty;
-
-                        // 检查图层
-                        Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
-                        if (ent == null) continue;
-
-                        if (!PassTextLayerFilter(ent.Layer))
-                            continue;
+                        Entity ent = tr.GetObject(id, OpenMode.ForRead, false, true) as Entity;
+                        if (ent == null || !PassTextLayerFilter(ent.Layer)) continue;
 
                         if (ent is DBText t)
-                        {
-                            dbText = t;
-                            textPosition = t.Position;
-                            textContent = t.TextString;
-                        }
+                            _textIndex.Add(new TextEntry { Position = t.Position, Content = t.TextString });
                         else if (ent is MText mt)
-                        {
-                            mText = mt;
-                            textPosition = mt.Location;
-                            textContent = mt.Text;
-                        }
-                        else
-                        {
-                            continue;
-                        }
-
-                        // 距离检查
-                        double dist = Utils.GeometryHelper.Distance2d(pointOnCurve, textPosition);
-                        if (dist > TextSearchRadius)
-                            continue;
-
-                        // 解析高程
-                        double? elev = ParseElevationText(textContent);
-                        if (elev.HasValue)
-                        {
-                            if (dist < bestDistance)
-                            {
-                                bestDistance = dist;
-                                bestElevation = elev.Value;
-                            }
-                        }
+                            _textIndex.Add(new TextEntry { Position = mt.Location, Content = mt.Text });
                     }
 
                     tr.Commit();
                 }
-
-                return bestElevation;
             }
             catch (Exception ex)
             {
-                Utils.Logger.Debug($"从文字获取高程失败：{ex.Message}");
-                return null;
+                Utils.Logger.Warning($"建立高程文字索引失败：{ex.Message}");
             }
+        }
+
+        private double? GetElevationFromNearbyText(Curve contour)
+        {
+            if (contour == null || _db == null) return null;
+            if (_textIndex == null) RefreshTextIndex();
+            if (_textIndex == null || _textIndex.Count == 0) return null;
+
+            Point3d reference = GetReferencePoint(contour);
+            double bestDistance = double.MaxValue;
+            double? bestElevation = null;
+
+            foreach (TextEntry entry in _textIndex)
+            {
+                double dist = Utils.GeometryHelper.Distance2d(reference, entry.Position);
+                if (dist > TextSearchRadius || dist >= bestDistance) continue;
+
+                double? elev = ParseElevationText(entry.Content);
+                if (elev.HasValue)
+                {
+                    bestDistance = dist;
+                    bestElevation = elev.Value;
+                }
+            }
+            return bestElevation;
+        }
+
+        /// <summary>取曲线参数中点；失败时退化为包围盒中心，再退化为起点。</summary>
+        private static Point3d GetReferencePoint(Curve contour)
+        {
+            try
+            {
+                double midParam = (contour.StartParam + contour.EndParam) / 2.0;
+                return contour.GetPointAtParameter(midParam);
+            }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+
+            try
+            {
+                Extents3d ext = contour.GeometricExtents;
+                return new Point3d(
+                    (ext.MinPoint.X + ext.MaxPoint.X) / 2.0,
+                    (ext.MinPoint.Y + ext.MaxPoint.Y) / 2.0, 0);
+            }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+
+            try { return contour.StartPoint; }
+            catch { return Point3d.Origin; }
         }
 
         /// <summary>
@@ -372,34 +354,7 @@ namespace CadSectionTool.Core
         {
             if (TextLayers == null || TextLayers.Count == 0)
                 return false; // 没有配置文字图层时不搜索
-
-            foreach (string pattern in TextLayers)
-            {
-                if (string.Equals(pattern, layerName, StringComparison.OrdinalIgnoreCase))
-                    return true;
-
-                // 简单通配符匹配
-                if (pattern.StartsWith("*") && pattern.EndsWith("*"))
-                {
-                    string middle = pattern.Substring(1, pattern.Length - 2);
-                    if (layerName.IndexOf(middle, StringComparison.OrdinalIgnoreCase) >= 0)
-                        return true;
-                }
-                else if (pattern.StartsWith("*"))
-                {
-                    string suffix = pattern.Substring(1);
-                    if (layerName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-                else if (pattern.EndsWith("*"))
-                {
-                    string prefix = pattern.Substring(0, pattern.Length - 1);
-                    if (layerName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-            }
-
-            return false;
+            return Utils.LayerPatternMatcher.IsMatch(layerName, TextLayers);
         }
 
         /// <summary>

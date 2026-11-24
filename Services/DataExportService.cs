@@ -8,11 +8,10 @@ using CadSectionTool.Core;
 namespace CadSectionTool.Services
 {
     /// <summary>
-    /// 数据导出服务
-    /// 支持导出为TXT、CSV格式
-    /// Excel导出使用EPPlus（可选），此处提供基础TXT/CSV实现
-    /// </summary>
-    public class DataExportService
+        /// 数据导出服务
+        /// 支持导出为TXT、CSV、Excel(XML)格式
+        /// </summary>
+        public class DataExportService
     {
         #region 剖面数据导出
 
@@ -78,14 +77,11 @@ namespace CadSectionTool.Services
 
                 StringBuilder sb = new StringBuilder();
 
-                // 表头
                 sb.AppendLine("序号,距离(m),高程(m),X坐标,Y坐标,注释");
 
-                // 数据
                 for (int i = 0; i < points.Count; i++)
                 {
                     SectionPoint p = points[i];
-                    // CSV格式：含逗号的字段用引号包裹
                     string anno = p.Annotation ?? "";
                     if (anno.Contains(",") || anno.Contains("\""))
                         anno = "\"" + anno.Replace("\"", "\"\"") + "\"";
@@ -108,6 +104,107 @@ namespace CadSectionTool.Services
                 Utils.Logger.Error($"导出CSV失败：{ex.Message}", ex);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 导出剖面点数据到Excel文件（XML格式，无需额外库）
+        /// </summary>
+        public static bool ExportSectionPointsToExcel(List<SectionPoint> points, string filePath,
+            int distPrecision = 2, int elevPrecision = 2, int coordPrecision = 2)
+        {
+            if (points == null || points.Count == 0)
+                return false;
+
+            try
+            {
+                string dir = Path.GetDirectoryName(filePath);
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+                sb.AppendLine("<?mso-application progid=\"Excel.Sheet\"?>");
+                sb.AppendLine("<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"");
+                sb.AppendLine(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"");
+                sb.AppendLine(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"");
+                sb.AppendLine(" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\"");
+                sb.AppendLine(" xmlns:html=\"http://www.w3.org/TR/REC-html40\">");
+                
+                sb.AppendLine("<Styles>");
+                sb.AppendLine("<Style ss:ID=\"Header\">");
+                sb.AppendLine("<Font ss:Bold=\"1\" ss:Size=\"12\"/>");
+                sb.AppendLine("<Alignment ss:Horizontal=\"Center\" ss:Vertical=\"Center\"/>");
+                sb.AppendLine("<Interior ss:Color=\"#CCCCCC\" ss:Pattern=\"Solid\"/>");
+                sb.AppendLine("</Style>");
+                sb.AppendLine("<Style ss:ID=\"Data\">");
+                sb.AppendLine("<Alignment ss:Horizontal=\"Right\" ss:Vertical=\"Center\"/>");
+                sb.AppendLine("</Style>");
+                sb.AppendLine("<Style ss:ID=\"Center\">");
+                sb.AppendLine("<Alignment ss:Horizontal=\"Center\" ss:Vertical=\"Center\"/>");
+                sb.AppendLine("</Style>");
+                sb.AppendLine("</Styles>");
+
+                sb.AppendLine("<Worksheet ss:Name=\"剖面数据\">");
+                sb.AppendLine("<Table>");
+
+                sb.AppendLine("<Row>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">序号</Data></Cell>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">距离(m)</Data></Cell>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">高程(m)</Data></Cell>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">X坐标</Data></Cell>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">Y坐标</Data></Cell>");
+                sb.AppendLine("<Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">注释</Data></Cell>");
+                sb.AppendLine("</Row>");
+
+                for (int i = 0; i < points.Count; i++)
+                {
+                    SectionPoint p = points[i];
+                    sb.AppendLine("<Row>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{i + 1}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Distance.ToString($"F{distPrecision}")}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Elevation.ToString($"F{elevPrecision}")}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Position.X.ToString($"F{coordPrecision}")}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Position.Y.ToString($"F{coordPrecision}")}</Data></Cell>");
+                    sb.AppendLine($"<Cell><Data ss:Type=\"String\">{EscapeXml(p.Annotation ?? "")}</Data></Cell>");
+                    sb.AppendLine("</Row>");
+                }
+
+                sb.AppendLine("</Table>");
+                sb.AppendLine("</Worksheet>");
+
+                sb.AppendLine("<Worksheet ss:Name=\"统计信息\">");
+                sb.AppendLine("<Table>");
+                var stats = CalculateStatistics(points);
+                sb.AppendLine("<Row><Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">统计项目</Data></Cell><Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">数值</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">交点数量</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{stats.PointCount}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">总距离</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.TotalDistance.ToString($"F{distPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最小高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.MinElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.MaxElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">平均高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.AvgElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高差</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.ElevationDiff.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine("</Table>");
+                sb.AppendLine("</Worksheet>");
+
+                sb.AppendLine("</Workbook>");
+
+                File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Error($"导出Excel失败：{ex.Message}", ex);
+                return false;
+            }
+        }
+
+        private static string EscapeXml(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Replace("&", "&amp;")
+                       .Replace("<", "&lt;")
+                       .Replace(">", "&gt;")
+                       .Replace("\"", "&quot;")
+                       .Replace("'", "&apos;");
         }
 
         #endregion

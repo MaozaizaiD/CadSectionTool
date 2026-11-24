@@ -1,0 +1,80 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 纯逻辑单元测试：直接链接主工程里不依赖 AutoCAD 运行时的源文件，
+       用 AcadStubs.cs 提供最小几何类型，因此不需要启动 AutoCAD 即可实跑。
+       运行方式：在本目录执行 dotnet run -c Release（也可追加主工程根目录作为参数） -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>CadSectionTool.UnitTests</AssemblyName>
+    <RootNamespace>CadSectionTool.UnitTests</RootNamespace>
+    <NoWarn>SYSLIB0050</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="AcadStubs.cs" />
+    <Compile Include="..\Utils\Tolerance.cs" Link="Src\Tolerance.cs" />
+    <Compile Include="..\Utils\LayerPatternMatcher.cs" Link="Src\LayerPatternMatcher.cs" />
+    <Compile Include="..\Utils\UiInteractionRules.cs" Link="Src\UiInteractionRules.cs" />
+    <Compile Include="..\Utils\GeometryHelper.cs" Link="Src\GeometryHelper.cs" />
+    <Compile Include="..\Core\SectionData.cs" Link="Src\SectionData.cs" />
+    <Compile Include="..\Core\DrawingUnitScale.cs" Link="Src\DrawingUnitScale.cs" />
+    <Compile Include="..\Core\ElevationSource.cs" Link="Src\ElevationSource.cs" />
+    <Compile Include="..\Core\PlanarGeometry.cs" Link="Src\PlanarGeometry.cs" />
+    <Compile Include="..\Core\ProfilePreflight.cs" Link="Src\ProfilePreflight.cs" />
+    <Compile Include="..\Core\CecsChecklist.cs" Link="Src\CecsChecklist.cs" />
+    <Compile Include="..\Core\ProgressContract.cs" Link="Src\ProgressContract.cs" />
+    <Compile Include="..\Core\SheetTools.cs" Link="Src\SheetTools.cs" />
+    <Compile Include="..\Core\SectionBackSolver.cs" Link="Src\SectionBackSolver.cs" />
+    <Compile Include="..\Core\LayerSelectionPolicy.cs" Link="Src\LayerSelectionPolicy.cs" />
+    <Compile Include="..\Core\PointLabelPolicy.cs" Link="Src\PointLabelPolicy.cs" />
+    <Compile Include="..\Core\ZeroElevationChoice.cs" Link="Src\ZeroElevationChoice.cs" />
+    <Compile Include="..\Core\ZeroElevationProfile.cs" Link="Src\ZeroElevationProfile.cs" />
+    <Compile Include="..\Core\ZeroElevationPreview.cs" Link="Src\ZeroElevationPreview.cs" />
+    <Compile Include="..\Core\PaletteHostPolicy.cs" Link="Src\PaletteHostPolicy.cs" />
+    <Compile Include="..\Core\PanelLayoutEngine.cs" Link="Src\PanelLayoutEngine.cs" />
+    <Compile Include="..\Core\QuickTuningPolicy.cs" Link="Src\QuickTuningPolicy.cs" />
+    <Compile Include="..\Core\ProfileLineGeometry.cs" Link="Src\ProfileLineGeometry.cs" />
+    <Compile Include="..\Core\LabelLeader.cs" Link="Src\LabelLeader.cs" />
+    <Compile Include="..\Core\PhaseTiming.cs" Link="Src\PhaseTiming.cs" />
+    <Compile Include="..\Core\UiOptionCoverage.cs" Link="Src\UiOptionCoverage.cs" />
+    <Compile Include="..\Core\ElevationRangeForLog.cs" Link="Src\ElevationRangeForLog.cs" />
+    <Compile Include="..\Core\SectionSession.cs" Link="Src\SectionSession.cs" />
+    <Compile Include="..\Core\StepState.cs" Link="Src\StepState.cs" />
+    <Compile Include="..\Core\LightPreflight.cs" Link="Src\LightPreflight.cs" />
+    <Compile Include="..\Core\CommandCatalog.cs" Link="Src\CommandCatalog.cs" />
+    <Compile Include="..\Core\GridPlan.cs" Link="Src\GridPlan.cs" />
+    <Compile Include="..\Core\ScaleSpec.cs" Link="Src\ScaleSpec.cs" />
+    <Compile Include="..\Core\ScaleBarGeometry.cs" Link="Src\ScaleBarGeometry.cs" />
+    <Compile Include="..\Core\ScaleAdvisory.cs" Link="Src\ScaleAdvisory.cs" />
+    <Compile Include="..\Core\AnnotationLayout.cs" Link="Src\AnnotationLayout.cs" />
+    <Compile Include="..\Core\PointSemanticReevaluation.cs" Link="Src\PointSemanticReevaluation.cs" />
+    <Compile Include="..\Core\CollectionChoiceSnapshot.cs" Link="Src\CollectionChoiceSnapshot.cs" />
+    <Compile Include="..\Core\ProfileSpine.cs" Link="Src\ProfileSpine.cs" />
+    <Compile Include="..\Core\SampleModel.cs" Link="Src\SampleModel.cs" />
+    <Compile Include="..\Core\SampleStore.cs" Link="Src\SampleStore.cs" />
+    <Compile Include="..\Services\SampleCsvService.cs" Link="Src\SampleCsvService.cs" />
+    <Compile Include="..\Services\GeologyCsvService.cs" Link="Src\GeologyCsvService.cs" />
+    <Compile Include="..\Core\ApparentDip.cs" Link="Src\ApparentDip.cs" />
+    <Compile Include="..\Core\BoreholeModel.cs" Link="Src\BoreholeModel.cs" />
+    <Compile Include="..\Core\StratigraphyModel.cs" Link="Src\StratigraphyModel.cs" />
+    <Compile Include="..\Core\GeologyStore.cs" Link="Src\GeologyStore.cs" />
+    <Compile Include="..\Core\GeologyPlot.cs" Link="Src\GeologyPlot.cs" />
+    <Compile Include="..\Core\TerrainProfile.cs" Link="Src\TerrainProfile.cs" />
+    <Compile Include="GeologyRenderCase.cs" />
+    <Compile Include="GeologyRenderSuite.cs" />
+    <Compile Include="..\Core\CorridorCull.cs" Link="Src\CorridorCull.cs" />
+    <Compile Include="..\Core\BoreholeAttributePolicy.cs" Link="Src\BoreholeAttributePolicy.cs" />
+    <Compile Include="..\Core\PointClassSummary.cs" Link="Src\PointClassSummary.cs" />
+    <Compile Include="..\Core\RulerRange.cs" Link="Src\RulerRange.cs" />
+    <Compile Include="..\Core\RulerTickPolicy.cs" Link="Src\RulerTickPolicy.cs" />
+    <Compile Include="..\Core\LabelLane.cs" Link="Src\LabelLane.cs" />
+    <Compile Include="..\Models\ProfileStyleSettings.cs" Link="Src\ProfileStyleSettings.cs" />
+    <Compile Include="..\Services\SettingsService.cs" Link="Src\SettingsService.cs" />
+    <Compile Include="..\Services\ProfileTemplateService.cs" Link="Src\ProfileTemplateService.cs" />
+    <Compile Include="..\Services\CsvImportService.cs" Link="Src\CsvImportService.cs" />
+  </ItemGroup>
+</Project>
