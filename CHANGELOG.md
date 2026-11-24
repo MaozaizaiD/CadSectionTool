@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## V3.28.1-Engineering-Hardening - 2026-11-24（工程加固节点，非功能版）
+
+不改业务逻辑、坐标/投影/高程吸附口径与 DLL 锁版，把项目从手工验证升级为「可回滚 + 一键全门禁」：git 基线（含子仓快照）、selfcheck 8→10 门禁（新增 `PROBE_FULLUI`、`RENDER_SUITE`）、`ci.ps1`/`ci.bat` 一键流水线。单测保持 1457/0，门禁 PASS=10 FAIL=0 SKIP=0，三目标 DLL 锁版未动。详见 `docs/本节点做了什么_V3.28.1-Engineering-Hardening.md`。
+
 ## 3.28.1 - 2026-11-12（补丁：修复「地质」按钮打开即崩溃）
 
 V3.28.0 的回归修复补丁，并追加一轮多案例实测渲染图质检与出图效果改进。坐标/投影/高程吸附口径与 V3.28.0 的分层数据治理逻辑均不变。
