@@ -63,7 +63,7 @@ namespace CadSectionTool.UI
 
         public GeologyManagerForm()
         {
-            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（V3.28.1）";
+            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（V3.28.2）";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -123,6 +123,8 @@ namespace CadSectionTool.UI
             _tableCollar.Columns.Add("孔深", typeof(string));
             _tableCollar.Columns.Add("X(东)选填", typeof(string));
             _tableCollar.Columns.Add("Y(北)选填", typeof(string));
+            // V3.28.2 · A 方案：填「垂足」时带坐标孔强制按最近点垂足投影重算里程。
+            _tableCollar.Columns.Add("投影方式(选填)", typeof(string));
             _gridCollar = MakeGrid(10, 10, 930, 184);
             _gridCollar.DataSource = _tableCollar;
             tabBh.Controls.Add(_gridCollar);
@@ -131,10 +133,8 @@ namespace CadSectionTool.UI
             {
                 Location = new Point(12, 198), Size = new Size(930, 38),
                 ForeColor = Color.DimGray,
-                Text = "钻孔默认在剖面线上：只填「孔号 + 里程 + 孔深」即可出图，X/Y 可整列留空；" +
-                       "孔口高程留空自动吸附地形线。\r\n" +
-                       "角度口径：方位角自正北顺时针 0~360°；倾角自水平面向下，90°=铅直孔（留空默认 90）。" +
-                       "测斜序列请用「导入测斜CSV」按孔号归并。"
+                Text = "孔号+里程+孔深即可出图，X/Y可留空，高程留空吸附地形；方位正北顺时针、倾角向下(90=铅直)。\r\n" +
+                       "A方案(坐标不在剖线上)：填X/Y且「投影方式」=垂足，按最近点垂足投影自动算里程；测斜用「导入测斜CSV」。"
             });
 
             _tableInterval = new DataTable();
@@ -147,7 +147,7 @@ namespace CadSectionTool.UI
             _tableInterval.Columns.Add("层厚(m)", typeof(string));
             _gridInterval = MakeGrid(10, 240, 930, 208);
             // V3.28.0 · 「层厚(m)」为只读派生列，实时显示每分层厚度，提交时自动归并连续并对应总孔深。
-            // 关键修复（V3.28.1）：DataGridView 自动生成的列要等控件获得句柄（窗体显示/ShowDialog）才加入
+            // 关键修复（V3.28.2）：DataGridView 自动生成的列要等控件获得句柄（窗体显示/ShowDialog）才加入
             // Columns 集合，而本窗体在构造函数末尾即执行 LoadFromStore，彼时按名取列必为 null -> NullReferenceException。
             // 因此改为手动建列（AutoGenerateColumns=false），列对象在构造函数阶段即存在，按名取列与设只读/灰底均可靠。
             _gridInterval.AutoGenerateColumns = false;
@@ -171,7 +171,7 @@ namespace CadSectionTool.UI
             _gridInterval.CellValueChanged += (s, e) => OnIntervalCellChanged(s, e);
             tabBh.Controls.Add(_gridInterval);
 
-            tabBh.Controls.Add(MakeButton(12, 456, 100, "新增孔", (s, e) => _tableCollar.Rows.Add("", "", "", "", "90", "", "", "")));
+            tabBh.Controls.Add(MakeButton(12, 456, 100, "新增孔", (s, e) => _tableCollar.Rows.Add("", "", "", "", "90", "", "", "", "")));
             tabBh.Controls.Add(MakeButton(120, 456, 100, "删除孔", (s, e) => DeleteRow(_gridCollar, _tableCollar)));
             tabBh.Controls.Add(MakeButton(228, 456, 120, "导入孔口CSV", (s, e) => ImportCsv(GeologyCsvKind.Collar)));
             tabBh.Controls.Add(MakeButton(356, 456, 120, "导入测斜CSV", (s, e) => ImportCsv(GeologyCsvKind.Survey)));
@@ -334,7 +334,7 @@ namespace CadSectionTool.UI
                 AllowUserToAddRows = true, AllowUserToDeleteRows = true,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 RowHeadersVisible = false,
-                // V3.28.1 全界面真实窗体渲染核查：无数据时默认 Control 灰底会留出一大片
+                // V3.28.2 全界面真实窗体渲染核查：无数据时默认 Control 灰底会留出一大片
                 // 「像没画完」的灰块；与主工作台表格统一为窗口底色。
                 BackgroundColor = System.Drawing.SystemColors.Window
             };
@@ -386,7 +386,8 @@ namespace CadSectionTool.UI
                     b.CollarInclination.HasValue ? F(b.CollarInclination.Value) : "",
                     F(b.TotalDepth),
                     b.HasWorldXY ? F(b.CollarX) : "",
-                    b.HasWorldXY ? F(b.CollarY) : "");
+                    b.HasWorldXY ? F(b.CollarY) : "",
+                    b.FootprintProjection ? "垂足" : "");
 
             _tableInterval.Rows.Clear();
             foreach (var b in GeologyStore.Boreholes)
@@ -621,6 +622,7 @@ namespace CadSectionTool.UI
                 string sMile = S(row["里程"]), sX = S(row["X(东)选填"]), sY = S(row["Y(北)选填"]);
                 string sZ = S(row["孔口高程(留空吸附)"]), sAz = S(row["方位角"]);
                 string sInc = S(row["倾角"]), sDepth = S(row["孔深"]);
+                string sProj = S(row["投影方式(选填)"]);
                 if (hole.Length == 0 && sMile.Length == 0 && sX.Length == 0 && sY.Length == 0) continue;
                 if (hole.Length == 0) { errors.Add("钻孔：孔号为空，已忽略该行"); continue; }
 
@@ -637,6 +639,7 @@ namespace CadSectionTool.UI
                     HoleId = hole,
                     CollarMileage = mile,
                     HasWorldXY = hasXY,
+                    FootprintProjection = IsFootprint(sProj) && hasXY,
                     CollarX = hasXY ? x : 0, CollarY = hasXY ? y : 0,
                     CollarZ = autoZ ? 0 : z,
                     AutoCollarElevation = autoZ,
@@ -1014,6 +1017,14 @@ namespace CadSectionTool.UI
         // ---------------- 解析小工具 ----------------
 
         private static string S(object o) { return (o as string ?? "").Trim(); }
+
+        // V3.28.2 · A 方案投影方式判定，与 GeologyCsvService 口径一致。
+        private static bool IsFootprint(string raw)
+        {
+            string s = (raw ?? "").Trim().ToLowerInvariant();
+            return s == "垂足" || s == "垂足投影" || s == "投影" ||
+                   s == "a" || s == "footprint" || s == "projection";
+        }
 
         private static bool TryD(object o, out double v)
         {

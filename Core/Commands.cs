@@ -25,7 +25,7 @@ namespace CadSectionTool.Core
                 Editor ed = AcadApp.DocumentManager.MdiActiveDocument?.Editor;
                 if (ed != null)
                 {
-                    ed.WriteMessage("\n[剖面工具] CAD剖面工具 v3.28.1 已加载（v2.7 最后成果 · QP 定稿链统一版 · 单一工作台）");
+                    ed.WriteMessage("\n[剖面工具] CAD剖面工具 v3.28.2 已加载（v2.7 最后成果 · QP 定稿链统一版 · 单一工作台）");
                     ed.WriteMessage("\n[剖面工具] QP / QPM / QPPAL / PM / SectionTool 均打开同一主面板，共用同一条 QP 定稿采集成图链");
                     // B2 · 命令按角色分组，日常入口与诊断命令不再平铺混列。
                     ed.WriteMessage("\n[剖面工具] " + CommandCatalog.DailyLine());

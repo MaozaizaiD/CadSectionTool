@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## 3.28.2 - 2026-11-29（A 方案：带坐标钻孔按最近点垂足投影到剖面线）
+
+新增「坐标垂足投影」能力：当钻孔带世界坐标且坐标基本不在剖面线上时，在孔口表/孔口 CSV 的「投影方式」列填「垂足」（或 footprint / A），即按 `ProfileSpine.FootprintAt` 最近点垂足投影重算孔口里程，带符号偏距写入 QC 导出；开关默认关闭，不填的孔口继续走 V3.28.1 的「显式里程优先、X/Y 兜底」口径，历史数据逐位不变。新增 9 项确定性单测（全量 1466/0），三目标 DLL 真实重编并重锁。编译引用集固定到 `refs/acad2016`（AutoCAD 2016 的 accoremgd 20.1.0.0，仅编译期使用、不随包交付），解决 AutoCAD 2016 目录改名后 net48 误引 .NET 8 程序集的 CS1705。详见 `docs/本节点做了什么_V3.28.2.md`。
+
 ## V3.28.1-Engineering-Hardening - 2026-11-24（工程加固节点，非功能版）
 
 不改业务逻辑、坐标/投影/高程吸附口径与 DLL 锁版，把项目从手工验证升级为「可回滚 + 一键全门禁」：git 基线（含子仓快照）、selfcheck 8→10 门禁（新增 `PROBE_FULLUI`、`RENDER_SUITE`）、`ci.ps1`/`ci.bat` 一键流水线。单测保持 1457/0，门禁 PASS=10 FAIL=0 SKIP=0，三目标 DLL 锁版未动。详见 `docs/本节点做了什么_V3.28.1-Engineering-Hardening.md`。

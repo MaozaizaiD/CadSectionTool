@@ -261,6 +261,8 @@ namespace CadSectionTool.Core
                     double sCollar = BoreholeGeometry.ResolveCollarMileage(ctx.Spine, bh);
                     var pbh = BoreholeGeometry.ProjectOnSection(snapshot.SectionAzimuth, terrain, bh,
                         elevFallback, sectionLen, sCollar);
+                    // V3.28.2 · A 方案 QC：仅记录偏距到成果表，不新增图面标签（保护 26/10 基线）。
+                    pbh.CollarFootprintOffset = BoreholeGeometry.CollarFootprintOffset(ctx.Spine, bh);
                     r.Boreholes.Add(pbh);
                     r.BoreholeCount++;
 

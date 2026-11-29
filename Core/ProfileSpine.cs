@@ -98,6 +98,56 @@ namespace CadSectionTool.Core
         }
 
         /// <summary>
+        /// V3.28.2 · A 方案「坐标垂足投影」：把任意平面点 p 最近点垂足投影到脊线，
+        /// 返回累计弧长（里程）与带符号法向偏距（面向里程增大方向，左正右负）。
+        /// 与 ArcLengthAt 共用「逐段求垂足、取最近」判据，因此里程口径逐位一致；
+        /// 额外输出偏距供质量控制（QC）导出，不参与图面标签，保持 26/10 渲染基线。
+        /// 端点外垂足夹到最近端点；退化脊线返回 (0,0,false)。
+        /// </summary>
+        public void FootprintAt(Point3d p, out double mileage, out double signedOffset, out bool projected)
+        {
+            mileage = 0;
+            signedOffset = 0;
+            projected = false;
+            int n = _vertices.Count;
+            if (n < 2) return;
+
+            double bestDist = double.MaxValue;
+            for (int i = 0; i < n - 1; i++)
+            {
+                Point3d a = _vertices[i];
+                Point3d b = _vertices[i + 1];
+                double dx = b.X - a.X;
+                double dy = b.Y - a.Y;
+                double len2 = dx * dx + dy * dy;
+
+                double t = 0;
+                if (len2 > 0)
+                {
+                    t = ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / len2;
+                    if (t < 0) t = 0;
+                    else if (t > 1) t = 1;
+                }
+
+                double cx = a.X + t * dx;
+                double cy = a.Y + t * dy;
+                double ex = p.X - cx;
+                double ey = p.Y - cy;
+                double d = Math.Sqrt(ex * ex + ey * ey);
+
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    mileage = _cum[i] + t * _segLen[i];
+                    double len = Math.Sqrt(len2);
+                    // 左法向 (-dy, dx)/len：面向里程增大方向，落点偏左为正、偏右为负。
+                    signedOffset = len > 0 ? (ex * (-dy) + ey * dx) / len : 0;
+                    projected = true;
+                }
+            }
+        }
+
+        /// <summary>
         /// 给定累计弧长 m，返回脊线上对应的世界坐标点（里程→坐标反查，供预览/平峒定位）。
         /// m 越界时夹到端点。
         /// </summary>

@@ -126,7 +126,7 @@ namespace CadSectionTool.UI
 
         private void InitUI()
         {
-            this.Text = "CAD剖面工具 v3.28.1（QP 定稿链 · 单一工作台）";
+            this.Text = "CAD剖面工具 v3.28.2（QP 定稿链 · 单一工作台）";
             this.TopMost = false;
             this.FormBorderStyle = FormBorderStyle.SizableToolWindow;
             this.ShowInTaskbar = false;
@@ -1938,7 +1938,7 @@ namespace CadSectionTool.UI
             int want = CadSectionTool.Core.UiLayoutPolicy.DefaultClientHeight;
             if (want >= this.ClientSize.Height) return;
 
-            // V3.28.1 全界面真实窗体渲染实测：设计期 MinimumSize(400x810) 在 AutoScaleMode.Font
+            // V3.28.2 全界面真实窗体渲染实测：设计期 MinimumSize(400x810) 在 AutoScaleMode.Font
             // 下被放大成运行时 539x1048，高于本次要收紧到的净高 814。直接赋值 ClientSize 会被
             // 原生窗口的下限拒绝，但 WinForms 属性缓存仍记成 814：布局按 814 排、窗口仍是 1009，
             // 底部留下约 195px 空白、状态栏悬在窗体半空。先按运行时真实外框量出边框厚度，

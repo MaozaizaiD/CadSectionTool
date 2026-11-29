@@ -57,7 +57,7 @@ namespace CadSectionTool.UnitTests
                 return (r1 == 0 && r2 == 0) ? 0 : 1;
             }
 
-            // V3.28.1 · 多案例实测渲染套件：逐功能域 × 简版/详细版导出绘制指令，
+            // V3.28.2 · 多案例实测渲染套件：逐功能域 × 简版/详细版导出绘制指令，
             // 供批量出图做量化视觉质检与改进前后对比。
             if (args != null && args.Length > 0 && args[0] == "--render-geology-suite")
             {
@@ -117,6 +117,7 @@ namespace CadSectionTool.UnitTests
             TestV3281LabelLayout(args);
             TestV3281FullUiLayout(args);
             TestV3281ManualConsistency(args);
+            TestV3282FootprintProjection(args);
 
             Console.WriteLine("==================== TEST SUMMARY ====================");
             Console.WriteLine("passed: " + _passed);
@@ -1962,14 +1963,14 @@ namespace CadSectionTool.UnitTests
             string readme = File.Exists(readmePath) ? File.ReadAllText(readmePath) : "";
             string manual = File.Exists(manualPath) ? File.ReadAllText(manualPath) : "";
             string pkg = File.ReadAllText(Path.Combine(deploy, "PackageContents.xml"));
-            // V3.28.1：用户手册.html 已替换为图文操作手册；历史版本变更说明迁至 版本变更说明.html。
+            // V3.28.2：用户手册.html 已替换为图文操作手册；历史版本变更说明迁至 版本变更说明.html。
             // 历史版本锚点改查 版本变更说明.html，避免把图文手册改写成变更日志。
             string historyPath = Path.Combine(deploy, "Help", "版本变更说明.html");
             string history = File.Exists(historyPath) ? File.ReadAllText(historyPath) : manual;
             Check("V3.19.0 CHANGELOG / README / 手册同步且保留 3.13.x / 3.12.x / 3.11.x / 3.10.x / 3.9.x / 3.8.x / 3.7.x 历史",
                 changelog.Contains("## 3.19.0") && changelog.Contains("## 3.18.0") && changelog.Contains("## 3.17.0") && changelog.Contains("## 3.16.2") && changelog.Contains("## 3.16.1") && changelog.Contains("## 3.16.0") && changelog.Contains("## 3.15.1") && changelog.Contains("## 3.15.0") && changelog.Contains("## 3.14.0") && changelog.Contains("## 3.13.0") && changelog.Contains("## 3.12.0") && changelog.Contains("## 3.11.0") && changelog.Contains("## 3.10.0") && changelog.Contains("## 3.9.0") && changelog.Contains("## 3.8.0") && changelog.Contains("## 3.7.1") && changelog.Contains("## 3.7.0") &&
                 readme.Contains("## V3.19.0") && readme.Contains("## V3.18.0") && readme.Contains("## V3.17.0") && readme.Contains("## V3.16.2") && readme.Contains("## V3.16.1") && readme.Contains("## V3.16.0") && readme.Contains("## V3.15.1") && readme.Contains("## V3.15.0") && readme.Contains("## V3.14.0") && readme.Contains("## V3.13.0") && readme.Contains("## V3.12.0") && readme.Contains("## V3.11.0") && readme.Contains("## V3.10.0") && readme.Contains("## V3.9.0") && readme.Contains("## V3.8.0") && readme.Contains("## V3.7.1") && readme.Contains("## V3.7.0") &&
-                manual.Contains("v3.28.1 用户手册") &&
+                manual.Contains("v3.28.2 用户手册") &&
                 history.Contains("<h2 id=\"v3140\">") && history.Contains("href=\"#v3140\"") &&
                 history.Contains("<h2 id=\"v3130\">") && history.Contains("href=\"#v3130\"") &&
                 history.Contains("<h2 id=\"v3120\">") && history.Contains("href=\"#v3120\"") &&
@@ -1985,7 +1986,7 @@ namespace CadSectionTool.UnitTests
                 history.Contains("<h2 id=\"v3161\">") &&
                 history.Contains("<h2 id=\"v3160\">") && history.Contains("<h2 id=\"v370\">"));
             Check("V3.20.6 加载提示与清单版本一致",
-                commands.Contains("v3.28.1") && pkg.Contains("3.28.1") &&
+                commands.Contains("v3.28.2") && pkg.Contains("3.28.2") &&
                 !pkg.Contains("3.13.0") && !pkg.Contains("3.12.0") && !pkg.Contains("3.11.0") && !pkg.Contains("3.10.0") && !pkg.Contains("3.9.0") && !pkg.Contains("3.8.0") && !pkg.Contains("3.7.0"));
             Check("V3.7.1 图面样式参数逐项未改",
                 lane.Contains("DefaultWidthFactor = 1.05") &&
@@ -4147,7 +4148,7 @@ namespace CadSectionTool.UnitTests
                 Rd("UI/MainPaletteForm.cs").Contains("ControlStyles.SupportsTransparentBackColor"));
             string i17SettingsUi = Rd("UI/SettingsForm.cs");
             Check("I17 设置窗切页自适应与日志封顶接线齐全",
-                // V3.28.1：切页尺寸改按 AutoScale 之后的真实按钮高度计算（重载），
+                // V3.28.2：切页尺寸改按 AutoScale 之后的真实按钮高度计算（重载），
                 // 旧的单参数 ClientSizeFor(tab) 会把底部确定/取消按钮裁掉。
                 i17SettingsUi.Contains("SettingsWindowPolicy.ClientSizeFor(tab, actualButtonHeight)") &&
                 i17SettingsUi.Contains("Math.Max(btnOK.Height, btnCancel.Height)") &&
@@ -5495,12 +5496,12 @@ namespace CadSectionTool.UnitTests
 
             Check("加载提示标明基于 v2.7 最后成果的 QP 定稿链统一版",
                 extension.Contains("v2.7 最后成果") && extension.Contains("QP 定稿链统一版") &&
-                extension.Contains("v3.28.1") && !extension.Contains("v3.13.0") && !extension.Contains("v3.12.0") && !extension.Contains("v3.11.0") && !extension.Contains("v3.10.0") && !extension.Contains("v3.9.0") &&
+                extension.Contains("v3.28.2") && !extension.Contains("v3.13.0") && !extension.Contains("v3.12.0") && !extension.Contains("v3.11.0") && !extension.Contains("v3.10.0") && !extension.Contains("v3.9.0") &&
                 !extension.Contains("v3.8.0") &&
                 !extension.Contains("v3.7.0") &&
                 !extension.Contains("v3.6.1"));
             Check("界面标题版本号与交付版本一致（不再残留 v1.0 或上一版）",
-                palette.Contains("v3.28.1") && !palette.Contains("v3.19.0") && !palette.Contains("v3.18.0") &&
+                palette.Contains("v3.28.2") && !palette.Contains("v3.19.0") && !palette.Contains("v3.18.0") &&
                 !palette.Contains("v3.13.0") &&
                 !palette.Contains("v3.12.0") && !palette.Contains("v3.11.0") && !palette.Contains("v3.10.0") && !palette.Contains("v3.9.0") &&
                 !palette.Contains("v3.8.0") && !palette.Contains("v3.7.0") &&
@@ -5586,7 +5587,7 @@ namespace CadSectionTool.UnitTests
                 !palette.Contains("CAD剖面工具 v3.12.0") &&
                 !palette.Contains("CAD剖面工具 v3.11.0") &&
                 !palette.Contains("CAD剖面工具 v3.10.0") &&
-                palette.Contains("CAD剖面工具 v3.28.1"));
+                palette.Contains("CAD剖面工具 v3.28.2"));
             Check("主面板有按钮防重入与引擎状态标签",
                 palette.Contains("SetBusy") && palette.Contains("lblEngine") &&
                 palette.Contains("QpEngineRules.CanStart"));
@@ -6445,18 +6446,18 @@ namespace CadSectionTool.UnitTests
             // ---- F. 版本触点 ----
             string chk326 = RdUp("selfcheck.py");
             string stage326 = RdUp("stage_delivery.py");
-            Check("V3.28.1 F1 全版本触点同步到 3.28.1",
-                Rd("Core/Commands.cs").Contains("v3.28.1") &&
-                Rd("Properties/AssemblyInfo.cs").Contains("3.28.1.0") &&
-                main326.Contains("v3.28.1") && chk326.Contains("3.28.1") &&
-                stage326.Contains("Delivery_V3.28.1"));
-            Check("V3.28.1 F2 门禁与交付脚本仍指向同一版本且保留 DLL 锁版",
+            Check("V3.28.2 F1 全版本触点同步到 3.28.2",
+                Rd("Core/Commands.cs").Contains("v3.28.2") &&
+                Rd("Properties/AssemblyInfo.cs").Contains("3.28.2.0") &&
+                main326.Contains("v3.28.2") && chk326.Contains("3.28.2") &&
+                stage326.Contains("Delivery_V3.28.2"));
+            Check("V3.28.2 F2 门禁与交付脚本仍指向同一版本且保留 DLL 锁版",
                 chk326.Contains("EXPECT_VERSION") && chk326.Contains("EXPECT_MD5") &&
-                chk326.Contains("probe_V3.28.1.txt") &&
-                stage326.Contains("Delivery_V3.28.1"));
-            Check("V3.28.1 F3 地质工具箱窗口标题与主面板版本一致（不残留 V3.26.0）",
-                mgr326.Contains("（V3.28.1）") && !mgr326.Contains("（V3.26.0）") &&
-                main326.Contains("v3.28.1"));
+                chk326.Contains("probe_V3.28.2.txt") &&
+                stage326.Contains("Delivery_V3.28.2"));
+            Check("V3.28.2 F3 地质工具箱窗口标题与主面板版本一致（不残留 V3.26.0）",
+                mgr326.Contains("（V3.28.2）") && !mgr326.Contains("（V3.26.0）") &&
+                main326.Contains("v3.28.2"));
         }
 
         /// <summary>V3.27.0 · 钻孔简版/详细标注 + 分层节点深度/高程 + 视倾角标准符号。</summary>
@@ -6652,7 +6653,7 @@ namespace CadSectionTool.UnitTests
         }
 
         /// <summary>
-        /// V3.28.1 · 标签矩形避让护栏：用独立复算的包围盒验证「常规场景零压盖、
+        /// V3.28.2 · 标签矩形避让护栏：用独立复算的包围盒验证「常规场景零压盖、
         /// 窗口内不出框」，防止后续改动把旧版按点距离避让的回归缺陷带回来。
         /// </summary>
         private static void TestV3281LabelLayout(string[] args)
@@ -6661,10 +6662,10 @@ namespace CadSectionTool.UnitTests
             string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
 
             string plotSrc = Rd("Core/GeologyPlot.cs");
-            Check("V3.28.1 L1 标签避让已升级为按文字宽度的矩形版面模型",
+            Check("V3.28.2 L1 标签避让已升级为按文字宽度的矩形版面模型",
                 plotSrc.Contains("EstimateLabelWidth") && plotSrc.Contains("LabelRect") &&
                 plotSrc.Contains("LabelPriority") && plotSrc.Contains("segPixels"));
-            Check("V3.28.1 L2 稀疏样品不再拉出横贯剖面的长色带",
+            Check("V3.28.2 L2 稀疏样品不再拉出横贯剖面的长色带",
                 plotSrc.Contains("sym * 8.0"));
 
             var terr = new List<TerrainNode> { new TerrainNode(0, 560), new TerrainNode(200, 560) };
@@ -6697,11 +6698,11 @@ namespace CadSectionTool.UnitTests
             };
             var plot = CadSectionTool.Core.GeologyPlot.Build(snap, ctx);
 
-            Check("V3.28.1 L3 主标注孔号仍贴近孔口（Dy >= 0.55）",
+            Check("V3.28.2 L3 主标注孔号仍贴近孔口（Dy >= 0.55）",
                 plot.Labels.Exists(x => x.Tag == "collar" && x.Dy >= 0.55 - 1e-9));
-            Check("V3.28.1 L4 孔深刻度数字仍分列孔轨左侧",
+            Check("V3.28.2 L4 孔深刻度数字仍分列孔轨左侧",
                 plot.Labels.FindAll(x => x.Tag == "depth-tick").TrueForAll(x => x.Dx < 0));
-            Check("V3.28.1 L5 每层仍有层厚标注（3 段 3 个）",
+            Check("V3.28.2 L5 每层仍有层厚标注（3 段 3 个）",
                 plot.Labels.FindAll(x => x.Tag == "interval-thickness").Count == 3);
 
             // 独立复算包围盒（与产品同一估算公式，但在这里重算一遍，不调用私有方法）
@@ -6730,12 +6731,12 @@ namespace CadSectionTool.UnitTests
                     if (a[0] < b[0] + b[2] && b[0] < a[0] + a[2] &&
                         a[1] < b[1] + b[3] && b[1] < a[1] + a[3]) clashes++;
                 }
-            Check("V3.28.1 L6 常规场景标签包围盒零重叠（独立复算）", clashes == 0);
-            Check("V3.28.1 L7 窗口内标签全部落在图面窗口内", inFrame);
+            Check("V3.28.2 L6 常规场景标签包围盒零重叠（独立复算）", clashes == 0);
+            Check("V3.28.2 L7 窗口内标签全部落在图面窗口内", inFrame);
         }
 
         /// <summary>
-        /// V3.28.1 · 全界面真实窗体渲染护栏。
+        /// V3.28.2 · 全界面真实窗体渲染护栏。
         /// 覆盖：独立窗体收紧净高时解除被字体放大的 MinimumSize、按运行时边框重建下限、
         /// 六种可达宽度下五组布局纯函数不越界、最小宽度下拉框仍完整可读、探针按真实外框缩放。
         /// </summary>
@@ -6754,9 +6755,9 @@ namespace CadSectionTool.UnitTests
                 pal.Contains("MinClientWidth + chromeW") && pal.Contains("want + chromeH") &&
                 pal.IndexOf(unlock, StringComparison.Ordinal) <
                 pal.IndexOf(compact, StringComparison.Ordinal);
-            Check("V3.28.1 U1 独立窗体先解除缩放后的尺寸下限，再按运行时边框重建下限", wired);
+            Check("V3.28.2 U1 独立窗体先解除缩放后的尺寸下限，再按运行时边框重建下限", wired);
             string noUnlock = pal.Replace(unlock, "");
-            Check("V3.28.1 U2 反向：移除解除下限语句后 U1 护栏必须失守",
+            Check("V3.28.2 U2 反向：移除解除下限语句后 U1 护栏必须失守",
                 !(noUnlock.Contains(unlock) && noUnlock.Contains("MinClientWidth + chromeW") &&
                   noUnlock.Contains(compact)));
 
@@ -6777,21 +6778,21 @@ namespace CadSectionTool.UnitTests
                         if (r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X + r.W > cw)
                             fit = false;
             }
-            Check("V3.28.1 U3 六种可达宽度下五组布局矩形全部落在分组内", fit);
+            Check("V3.28.2 U3 六种可达宽度下五组布局矩形全部落在分组内", fit);
 
             int minCw = CadSectionTool.Core.UiLayoutPolicy.GroupWidth(400);
             var z = CadSectionTool.Core.PanelLayoutEngine.ZeroLayout(minCw);
-            Check("V3.28.1 U4 最小宽度下 0 高程下拉仍给足 190px 且说明同行不越界",
+            Check("V3.28.2 U4 最小宽度下 0 高程下拉仍给足 190px 且说明同行不越界",
                 z[1].W >= 190 && z[2].X >= z[1].X + z[1].W &&
                 z[2].X + z[2].W <= minCw && z[2].W >= 60);
 
             string probe = Rd("Tests/FullUiProbe/Program.cs");
             string sync = Rd("Tests/FullUiProbe/sync_probe_sources.py");
-            Check("V3.28.1 U5 全界面探针按真实外框缩放窗口且副本来自产品源码",
+            Check("V3.28.2 U5 全界面探针按真实外框缩放窗口且副本来自产品源码",
                 probe.Contains("f.Size = new Size(clientW + chromeW, clientH + chromeH);") &&
                 probe.Contains("FORMS=") && probe.Contains("Audit(") &&
                 sync.Contains("UI/MainPaletteForm.cs") && sync.Contains("UI/EditDataForm.cs"));
-            Check("V3.28.1 U6 三张表格底色统一为窗口底色（消除大片灰块）",
+            Check("V3.28.2 U6 三张表格底色统一为窗口底色（消除大片灰块）",
                 Rd("UI/GeologyManagerForm.cs").Contains(
                     "BackgroundColor = System.Drawing.SystemColors.Window") &&
                 Rd("UI/PreflightReportForm.cs").Contains(
@@ -6801,7 +6802,7 @@ namespace CadSectionTool.UnitTests
         }
 
         /// <summary>
-        /// V3.28.1 · 图文操作手册一致性护栏。
+        /// V3.28.2 · 图文操作手册一致性护栏。
         /// 写手册时逐条核对源码，发现旧帮助漏列【地质】/【采集选项】/0 高程模式、
         /// QPTST 写死 7 条命令却宣称全部成功、安装脚本与安装说明仍停留在 v3.20.0 与旧安装路径。
         /// 这里把「命令注册 / 面板帮助 / 安装脚本 / 安装说明 / 手册 / 教学截图」六处锁成同一份事实。
@@ -6826,7 +6827,7 @@ namespace CadSectionTool.UnitTests
             bool same = registered.Count == CadSectionTool.Core.CommandCatalog.All.Length &&
                         CadSectionTool.Core.CommandCatalog.All.All(c => registered.Contains(c)) &&
                         registered.All(c => CadSectionTool.Core.CommandCatalog.Contains(c));
-            Check("V3.28.1 M1 命令目录与源码 CommandMethod 逐条一致 (" + registered.Count + " 条)", same);
+            Check("V3.28.2 M1 命令目录与源码 CommandMethod 逐条一致 (" + registered.Count + " 条)", same);
 
             // M2：面板帮助必须覆盖真实可点控件，尤其不能漏掉唯一的地质入口。
             var acts = CadSectionTool.Core.CommandCatalog.PanelActions;
@@ -6834,23 +6835,23 @@ namespace CadSectionTool.UnitTests
             bool helpOk = help.Contains("新手五步") && help.Contains("地质") &&
                           help.Contains("采集选项...") && help.Contains("0 高程点处理下拉") &&
                           help.Contains(string.Join(" / ", acts)) && acts.Length >= 15;
-            Check("V3.28.1 M2 面板帮助覆盖全部真实控件且含新手五步", helpOk);
+            Check("V3.28.2 M2 面板帮助覆盖全部真实控件且含新手五步", helpOk);
 
             // M3：QPTST 自检改用同一份目录，不再写死 7 条。
             string qptst = RdUp("CadSectionTool/Commands/QPCommands_Simple.cs");
-            Check("V3.28.1 M3 QPTST 输出完整命令目录而非写死清单",
+            Check("V3.28.2 M3 QPTST 输出完整命令目录而非写死清单",
                 qptst.Contains("foreach (string c in CommandCatalog.All)") &&
                 !qptst.Contains("所有命令注册成功！"));
 
             // M4：安装/卸载脚本标题都必须是当前版本，卸载脚本旧版号会随包交付。
             string[] bats = { "部署包/安装.bat", "部署包/卸载.bat",
                               "部署包/ACAD2025-2026/安装.bat", "部署包/ACAD2025-2026/卸载.bat" };
-            bool batOk = bats.All(b => RdUp(b).Contains("v3.28.1"));
-            Check("V3.28.1 M4 四份安装/卸载脚本标题均为 v3.28.1", batOk);
+            bool batOk = bats.All(b => RdUp(b).Contains("v3.28.2"));
+            Check("V3.28.2 M4 四份安装/卸载脚本标题均为 v3.28.2", batOk);
 
             // M5：安装说明必须指向 Autoloader 用户插件目录，不再让用户手工编译或复制到旧位置。
             string note = RdUp("部署包/安装说明.md");
-            Check("V3.28.1 M5 安装说明与自动加载实现一致",
+            Check("V3.28.2 M5 安装说明与自动加载实现一致",
                 note.Contains("%APPDATA%\\Autodesk\\ApplicationPlugins") &&
                 note.Contains("QPPAL") && note.Contains("用户手册.html") &&
                 !note.Contains("需先编译") &&
@@ -6860,8 +6861,8 @@ namespace CadSectionTool.UnitTests
             string manualPath = Up("部署包/CadSectionTool.bundle/Help/用户手册.html");
             bool manualOk = File.Exists(manualPath);
             string manual = manualOk ? File.ReadAllText(manualPath) : "";
-            Check("V3.28.1 M6 图文操作手册含版本触点、实例窗口截图与全部面板控件",
-                manualOk && manual.Contains("v3.28.1 用户手册") &&
+            Check("V3.28.2 M6 图文操作手册含版本触点、实例窗口截图与全部面板控件",
+                manualOk && manual.Contains("v3.28.2 用户手册") &&
                 (manual.Contains("data:image/png;base64,") || manual.Contains("images/tutorial/")) &&
                 manual.Contains("实例剖面") && acts.All(a => manual.Contains(a)));
 
@@ -6870,15 +6871,84 @@ namespace CadSectionTool.UnitTests
             string tutCase = Up("selfcheck_out/full_ui/tutorial/tutorial_case.json");
             bool tutOk = File.Exists(tutRep) && File.Exists(tutCase);
             string rep = tutOk ? File.ReadAllText(tutRep) : "";
-            Check("V3.28.1 M7 教学截图由真实窗体渲染且实例数据落盘",
+            Check("V3.28.2 M7 教学截图由真实窗体渲染且实例数据落盘",
                 tutOk && rep.Contains("TUTORIAL_OK=True") &&
                 File.ReadAllText(tutCase).Contains("\"holeCount\": 3"));
 
             // M8：状态栏引导必须用面板真实按钮名，不能出现界面上找不到的按钮。
             string guidance = RdUp("CadSectionTool/Core/SectionSession.cs");
-            Check("V3.28.1 M8 状态栏引导与【生成剖面】按钮同名",
+            Check("V3.28.2 M8 状态栏引导与【生成剖面】按钮同名",
                 guidance.Contains("【生成剖面】") && !guidance.Contains("【生成剖面图】") &&
                 RdUp("CadSectionTool/UI/MainPaletteForm.cs").Contains("btnGenerate.Text = \"生成剖面\""));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.28.2 · A 方案「坐标垂足投影」确定性单测
+        // ------------------------------------------------------------------
+        private static void TestV3282FootprintProjection(string[] args)
+        {
+            // 剖面脊线：(0,0)->(100,0)->(100,100)，总弧长 200。
+            var verts = new List<Point3d>
+            {
+                new Point3d(0, 0, 0), new Point3d(100, 0, 0), new Point3d(100, 100, 0)
+            };
+            var spine = new ProfileSpine(verts);
+            Check("V3.28.2 A1 脊线总弧长=200、3 顶点",
+                Math.Abs(spine.TotalLength - 200) < 1e-9 && spine.VertexCount == 3);
+
+            // A2：(110,50) 最近点落在第 2 段 (100,50)，里程 150，偏距 -10（右侧）。
+            double m, off; bool ok;
+            spine.FootprintAt(new Point3d(110, 50, 0), out m, out off, out ok);
+            Check("V3.28.2 A2 垂足投影里程=150、带符号偏距=-10",
+                ok && Math.Abs(m - 150) < 1e-9 && Math.Abs(off + 10) < 1e-9);
+
+            // A3：里程与 ArcLengthAt 口径逐位一致（同一最近点判据）。
+            double arc = spine.ArcLengthAt(new Point3d(110, 50, 0));
+            Check("V3.28.2 A3 FootprintAt 里程与 ArcLengthAt 逐位一致",
+                Math.Abs(m - arc) < 1e-12);
+
+            // A4：开关默认关闭——显式里程优先，即使给了 X/Y 也不覆盖（V3.28.2 口径不变）。
+            var bhOff = new Borehole
+            {
+                HoleId = "ZK-DEFAULT", CollarMileage = 30, HasWorldXY = true,
+                CollarX = 110, CollarY = 50, TotalDepth = 10
+            };
+            Check("V3.28.2 A4 开关默认关：显式里程=30 不被坐标覆盖",
+                !bhOff.FootprintProjection &&
+                Math.Abs(BoreholeGeometry.ResolveCollarMileage(spine, bhOff) - 30) < 1e-9);
+
+            // A5：开关打开——带坐标且显式里程=30 时仍按垂足投影重算为 150。
+            var bhOn = new Borehole
+            {
+                HoleId = "ZK-FOOT", CollarMileage = 30, HasWorldXY = true,
+                FootprintProjection = true, CollarX = 110, CollarY = 50, TotalDepth = 10
+            };
+            Check("V3.28.2 A5 开关开：显式里程 30 被垂足投影覆盖为 150",
+                Math.Abs(BoreholeGeometry.ResolveCollarMileage(spine, bhOn) - 150) < 1e-9);
+
+            // A6：QC 偏距助手：开关开返回 -10，开关关返回 null。
+            double? qcOn = BoreholeGeometry.CollarFootprintOffset(spine, bhOn);
+            double? qcOff = BoreholeGeometry.CollarFootprintOffset(spine, bhOff);
+            Check("V3.28.2 A6 QC 偏距助手：开=-10、关=null",
+                qcOn.HasValue && Math.Abs(qcOn.Value + 10) < 1e-9 && !qcOff.HasValue);
+
+            // A7：克隆保留投影开关。
+            var clone = bhOn.Clone();
+            Check("V3.28.2 A7 Clone 保留投影开关与坐标",
+                clone.FootprintProjection && Math.Abs(clone.CollarX - 110) < 1e-9);
+
+            // A8：CSV 导入解析「投影方式」列；垂足/footprint 开，空值关。
+            var csv = "孔号,里程,孔口高程,方位角,倾角,孔深,X(东),Y(北),投影方式\r\n" +
+                      "ZK-A,30,,0,90,50,110,50,垂足\r\n" +
+                      "ZK-B,30,,0,90,50,110,50,\r\n";
+            var rep = GeologyCsvService.Parse(csv, GeologyCsvKind.Collar);
+            Check("V3.28.2 A8 CSV 投影方式列解析：垂足开/空关，2 行无错",
+                rep.Collars.Count == 2 && rep.Errors.Count == 0 &&
+                rep.Collars[0].FootprintProjection && !rep.Collars[1].FootprintProjection);
+
+            // A9：无脊线时 A 方案回落显式里程，不抛异常、不误算为 0。
+            Check("V3.28.2 A9 无脊线时 A 方案回落显式里程=30",
+                Math.Abs(BoreholeGeometry.ResolveCollarMileage(null, bhOn) - 30) < 1e-9);
         }
     }
 }

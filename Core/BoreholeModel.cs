@@ -82,6 +82,14 @@ namespace CadSectionTool.Core
         /// <summary>V3.26.0 · X/Y 是否为用户显式填写；false 时忽略 X/Y，孔口恒在剖线上（偏距 0）。</summary>
         public bool HasWorldXY { get; set; }
 
+        /// <summary>
+        /// V3.28.2 · A 方案「坐标垂足投影」开关。true = 带世界 X/Y 的孔口即使填了显式里程，
+        /// 也强制把 (X,Y) 按最近点垂足投影到剖面脊线重算里程（见 ResolveCollarMileage）。
+        /// false（默认）= 保持 V3.26.0 起的「显式里程优先、X/Y 仅兜底」口径，老数据逐位不变。
+        /// 用于「钻孔带坐标但坐标基本不在剖面线上」时，把孔位归算到剖面线上出图。
+        /// </summary>
+        public bool FootprintProjection { get; set; }
+
         /// <summary>孔口世界坐标 X（东）、Y（北）、Z（高程）。仅在 HasWorldXY 时 X/Y 参与定位。</summary>
         public double CollarX { get; set; }
         public double CollarY { get; set; }
@@ -112,6 +120,7 @@ namespace CadSectionTool.Core
                 CollarMileage = CollarMileage,
                 AutoCollarElevation = AutoCollarElevation,
                 HasWorldXY = HasWorldXY,
+                FootprintProjection = FootprintProjection,
                 CollarX = CollarX, CollarY = CollarY, CollarZ = CollarZ,
                 TotalDepth = TotalDepth,
                 CollarAzimuth = CollarAzimuth, CollarInclination = CollarInclination
@@ -170,6 +179,12 @@ namespace CadSectionTool.Core
 
         /// <summary>孔深终点是否有效落在剖面里程范围内。</summary>
         public bool CollarWithinExtent { get; set; }
+
+        /// <summary>
+        /// V3.28.2 · A 方案 QC：孔口按最近点垂足投影到脊线的带符号偏距（左正右负）。
+        /// 未开启投影方式时为 null。只进成果表 QC 列，不生成图面标签，保持 26/10 渲染基线。
+        /// </summary>
+        public double? CollarFootprintOffset { get; set; }
     }
 
     /// <summary>钻孔几何与投影的纯函数集合。</summary>
@@ -282,6 +297,15 @@ namespace CadSectionTool.Core
         public static double ResolveCollarMileage(ProfileSpine spine, Borehole bh)
         {
             if (bh == null) return 0;
+            // V3.28.2 · A 方案：显式开启且带世界坐标时，强制按最近点垂足投影重算里程，
+            // 但其先于「显式里程优先」分支；不开开关时行为与 V3.28.1 逐位一致。
+            if (bh.FootprintProjection && bh.HasWorldXY && spine != null && spine.VertexCount >= 2)
+            {
+                double m, off;
+                bool ok;
+                spine.FootprintAt(new Point3d(bh.CollarX, bh.CollarY, 0), out m, out off, out ok);
+                if (ok) return m;
+            }
             if (bh.CollarMileage.HasValue && !double.IsNaN(bh.CollarMileage.Value) &&
                 !double.IsInfinity(bh.CollarMileage.Value))
                 return bh.CollarMileage.Value;
@@ -291,6 +315,21 @@ namespace CadSectionTool.Core
             if (hasCoord && spine != null && spine.VertexCount >= 2)
                 return spine.ArcLengthAt(new Point3d(bh.CollarX, bh.CollarY, 0));
             return 0;
+        }
+
+        /// <summary>
+        /// V3.28.2 · A 方案 QC：返回孔口按最近点垂足投影到脊线的带符号偏距（左正右负）。
+        /// 未开启开关 / 无世界坐标 / 无脊线时返回 null。用于成果表「孔口偏距」列与质量提示，
+        /// 不改变图面标签数量与 26/10 渲染基线。
+        /// </summary>
+        public static double? CollarFootprintOffset(ProfileSpine spine, Borehole bh)
+        {
+            if (bh == null || !bh.FootprintProjection || !bh.HasWorldXY ||
+                spine == null || spine.VertexCount < 2) return null;
+            double m, off;
+            bool ok;
+            spine.FootprintAt(new Point3d(bh.CollarX, bh.CollarY, 0), out m, out off, out ok);
+            return ok ? (double?)off : null;
         }
 
         /// <summary>

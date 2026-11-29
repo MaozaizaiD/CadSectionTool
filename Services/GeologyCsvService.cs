@@ -63,6 +63,9 @@ namespace CadSectionTool.Services
         private static readonly string[] ToNames = { "至", "到", "终止深度", "止深", "to", "bottom", "depthto" };
         private static readonly string[] GradeNames = { "品位", "grade", "au", "cu", "含量" };
         private static readonly string[] NameNames = { "岩性名称", "名称", "岩石名称", "name", "lithologyname" };
+        // V3.28.2 · A 方案投影方式列（可选）：填 垂足/footprint/A/投影 时按坐标最近点垂足投影重算里程。
+        private static readonly string[] ProjectionNames =
+            { "投影方式", "投影", "垂足投影", "footprint", "projection", "a" };
 
         /// <summary>解析一张 CSV 文本。表头缺失时按该类别的默认列序兜底。</summary>
         public static GeologyCsvReport Parse(string text, GeologyCsvKind kind)
@@ -150,6 +153,7 @@ namespace CadSectionTool.Services
                 {
                     target.CollarMileage = c.CollarMileage;
                     target.HasWorldXY = c.HasWorldXY;
+                    target.FootprintProjection = c.FootprintProjection;
                     target.AutoCollarElevation = c.AutoCollarElevation;
                     target.CollarX = c.CollarX; target.CollarY = c.CollarY; target.CollarZ = c.CollarZ;
                     target.TotalDepth = c.TotalDepth;
@@ -243,8 +247,9 @@ namespace CadSectionTool.Services
                 }
 
             // V3.28.0 · 钻孔孔口表：孔号 / 孔口里程 / 孔口标高（未填时吸附地形线）/ 总孔深。
+            // V3.28.2 · 追加「孔口垂足偏距」QC 列：A 方案开启时有值，否则留空（追加列不影响旧列序）。
             sb.Append("\r\n钻孔孔口表\r\n");
-            sb.Append("孔号,孔口里程,孔口标高,总孔深\r\n");
+            sb.Append("孔号,孔口里程,孔口标高,总孔深,孔口垂足偏距\r\n");
             if (plot != null)
                 foreach (var bh in plot.Boreholes)
                 {
@@ -252,7 +257,8 @@ namespace CadSectionTool.Services
                     double collarE = bh.Track.Count > 0 ? bh.Track[0].Elevation : 0;
                     double total = bh.Track.Count > 0 ? bh.Track[bh.Track.Count - 1].Depth : 0;
                     sb.Append(Csv(bh.HoleId ?? "")).Append(',')
-                      .Append(N(collarS)).Append(',').Append(N(collarE)).Append(',').Append(N(total)).Append("\r\n");
+                      .Append(N(collarS)).Append(',').Append(N(collarE)).Append(',').Append(N(total)).Append(',')
+                      .Append(bh.CollarFootprintOffset.HasValue ? N(bh.CollarFootprintOffset.Value) : "").Append("\r\n");
                 }
 
             sb.Append("\r\n分层外推界线\r\n");
@@ -322,6 +328,7 @@ namespace CadSectionTool.Services
                     Put(map, header, "z", ElevationNames);
                     Put(map, header, "az", AzNames); Put(map, header, "inc", IncNames);
                     Put(map, header, "depth", DepthNames);
+                    Put(map, header, "projection", ProjectionNames);
                     break;
                 case GeologyCsvKind.Survey:
                     Put(map, header, "hole", HoleNames); Put(map, header, "depth", DepthNames);
@@ -346,9 +353,10 @@ namespace CadSectionTool.Services
                     m["dipAz"] = 3; m["trueDip"] = 4; m["lith"] = 5; break;
                 case GeologyCsvKind.Collar:
                     // V3.26.0 默认列序：孔号 / 里程 / 孔口高程 / 方位 / 倾角 / 孔深 / X / Y
+                    // V3.28.2 可选第 9 列「投影方式」（垂足/A）：不填时默认关，老 8 列格式逐位兼容。
                     m["hole"] = 0; m["mileage"] = 1; m["z"] = 2;
                     m["az"] = 3; m["inc"] = 4; m["depth"] = 5;
-                    m["x"] = 6; m["y"] = 7; break;
+                    m["x"] = 6; m["y"] = 7; m["projection"] = 8; break;
                 case GeologyCsvKind.Survey:
                     m["hole"] = 0; m["depth"] = 1; m["az"] = 2; m["inc"] = 3; break;
                 case GeologyCsvKind.Interval:
@@ -439,6 +447,7 @@ namespace CadSectionTool.Services
                         CollarX = hasXY ? tx : 0, CollarY = hasXY ? ty : 0,
                         CollarZ = autoZ ? 0 : tz,
                         AutoCollarElevation = autoZ,
+                        FootprintProjection = IsFootprint(Str(cells, m, "projection")),
                         TotalDepth = OptNum(cells, m, "depth", 0),
                         CollarAzimuth = OptNullable(cells, m, "az"),
                         CollarInclination = OptNullable(cells, m, "inc")
@@ -478,6 +487,14 @@ namespace CadSectionTool.Services
                 }
             }
             return false;
+        }
+
+        /// <summary>V3.28.2 · 投影方式列取值判定：垂足 / footprint / projection / A / 投影 → 开启 A 方案。</summary>
+        private static bool IsFootprint(string raw)
+        {
+            string s = (raw ?? "").Trim().ToLowerInvariant();
+            return s == "垂足" || s == "垂足投影" || s == "投影" ||
+                   s == "a" || s == "footprint" || s == "projection";
         }
 
         private static void Put(Dictionary<string, int> map, string[] header, string key, string[] names)
