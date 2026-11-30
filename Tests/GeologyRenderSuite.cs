@@ -34,7 +34,7 @@ namespace CadSectionTool.Tests
             public bool ShowAttitudes = true, ShowBoreholes = true, ShowStrata = true, ShowSamples = true;
             public GeologyLegendPosition Legend = GeologyLegendPosition.TopRight;
             public int MaxDepthTickLabels = 6;
-            public string Version = "3.28.1";
+            public string Version = "3.28.2";
         }
 
         private static List<TerrainNode> BaseTerrain()
@@ -350,12 +350,59 @@ namespace CadSectionTool.Tests
             return defs;
         }
 
+        /// <summary>
+        /// V3.28.2 · A 方案「坐标垂足投影」独立出图实测。
+        /// 构造两孔：ZK-FP 显式里程 30（故意错误）+ 世界坐标 (180,50) + 垂足投影开，
+        /// 产品应把孔口重算到垂足里程 180；ZK-OLD 无坐标、显式里程 320 走老口径。
+        /// 导出到独立目录，不并入 36 案例门禁，避免改动 26/10 基线。
+        /// </summary>
+        public static int WriteFootprintCase(string dir)
+        {
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            var def = new CaseDef
+            {
+                Name = "footprint_projection", Domain = "A方案垂足投影",
+                Note = "带坐标偏离孔走垂足投影 vs 无坐标孔走显式里程",
+                Terrain = BaseTerrain(), Version = "3.28.2"
+            };
+
+            var fp = new Borehole
+            {
+                HoleId = "ZK-FP", CollarMileage = 30, HasWorldXY = true,
+                FootprintProjection = true, CollarX = 180, CollarY = 50,
+                TotalDepth = 120, CollarAzimuth = 90, CollarInclination = 90,
+                AutoCollarElevation = true
+            };
+            Iv(fp, 0, 40, "Q", "第四系", null);
+            Iv(fp, 40, 120, "D2l", "灰岩", 0.85);
+
+            var old = Hole("ZK-OLD", 320, 100, 90, 90);
+            Iv(old, 0, 50, "Q", "第四系", null);
+            Iv(old, 50, 100, "D3m", "白云岩", null);
+
+            def.Boreholes.Add(fp);
+            def.Boreholes.Add(old);
+
+            try
+            {
+                Emit(def, false, Path.Combine(dir, "footprint_projection_simple.json"));
+                Emit(def, true, Path.Combine(dir, "footprint_projection_detailed.json"));
+                Console.WriteLine("FOOTPRINT_JSON=2 FAILED=0 DIR=" + dir);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FOOTPRINT_FAILED " + ex.GetType().Name + ": " + ex.Message);
+                return 1;
+            }
+        }
+
         public static int WriteSuite(string dir)
         {
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
             var defs = BuildDefs();
             var manifest = new StringBuilder();
-            manifest.Append("{\n  \"version\": \"3.28.1\",\n  \"cases\": [\n");
+            manifest.Append("{\n  \"version\": \"3.28.2\",\n  \"cases\": [\n");
             int total = 0, failed = 0;
 
             foreach (var def in defs)

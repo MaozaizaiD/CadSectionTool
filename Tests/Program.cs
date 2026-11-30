@@ -57,6 +57,16 @@ namespace CadSectionTool.UnitTests
                 return (r1 == 0 && r2 == 0) ? 0 : 1;
             }
 
+            // V3.28.2 · A 方案坐标垂足投影独立出图实测（不并入 36 案例门禁）。
+            if (args != null && args.Length > 0 && args[0] == "--render-footprint-case")
+            {
+                string outDir = (args.Length > 1 && Directory.Exists(args[1]))
+                    ? Path.Combine(args[1], "selfcheck_out", "footprint_case")
+                    : Path.Combine(FindProjectRoot() ?? ".", "selfcheck_out", "footprint_case");
+                if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+                return CadSectionTool.Tests.GeologyRenderSuite.WriteFootprintCase(outDir);
+            }
+
             // V3.28.2 · 多案例实测渲染套件：逐功能域 × 简版/详细版导出绘制指令，
             // 供批量出图做量化视觉质检与改进前后对比。
             if (args != null && args.Length > 0 && args[0] == "--render-geology-suite")
