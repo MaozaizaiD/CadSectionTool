@@ -35,15 +35,15 @@ toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "v3.39.0.21"
-internal_marker: "V3.42.7"
-freeze_baseline: "V3.39.0-GA-20261222-0938"
+internal_marker: "V3.42.0"
+freeze_baseline: "V3.39.0-GA-20261222-V342"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
   net8:  "bin/Net8Release/CadSectionTool.dll"      # AutoCAD 2025-2026
 ui_framework: WinForms + WPF (Ribbon ICommand only)
 selfcheck_gates: 10
-unit_tests: 1814
+unit_tests: 1873
 unit_tests_failed: 0
 fullui_probe: "12 forms / 35 PNG / ALL_OK"
 render_suite: "36/36 deterministic, overlap 54/24"
@@ -51,9 +51,9 @@ published_commands: 23       # 另 2 条 DebugOnly: QPTEST / QPFULLTEST
 primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"
 autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
-dll_md5_net8: c5d4736045d6999a2e4e5e29fb0f277e
-dll_md5_net48_debug: 8a807004...       # 完整值见 selfcheck.py EXPECT_MD5
-dll_md5_net48_release: 60dddbbf...
+dll_md5_net8: 0ed55a7bc3be7660978d467995edb186
+dll_md5_net48_debug: 85f26f86...       # 完整值见 selfcheck.py EXPECT_MD5
+dll_md5_net48_release: f9b407da...
 ```
 
 ---
@@ -280,7 +280,7 @@ dotnet build CadSectionTool_net8.csproj -c Release -m:1 -nodeReuse:false
 - net48 Release：`bin\Release\CadSectionTool.dll`
 - net8 Release：`bin\Net8Release\CadSectionTool.dll`
 
-当前锁版 MD5（完整值见 `selfcheck.py` 的 `EXPECT_MD5`）：net48 Debug `f63ba283…`、net48 Release `e2beed0a…`、net8 Release `c5d4736045d6999a2e4e5e29fb0f277e`。三目标 0 错 0 警。（V3.41.0 CASS 几何正确性 15 项 2026-12-22 重锁）
+当前锁版 MD5（完整值见 `selfcheck.py` 的 `EXPECT_MD5`）：net48 Debug `85f26f86…`、net48 Release `f9b407da…`、net8 Release `0ed55a7bc3be7660978d467995edb186`。三目标 0 错 0 警。（V3.42.0 数据 I/O 与地质正确性 9 项 2026-12-22 重锁）
 
 ### 7.2 编译期注意
 
