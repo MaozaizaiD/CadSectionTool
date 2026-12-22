@@ -45,14 +45,25 @@ namespace CadSectionTool.Core
             return count == 0 ? 0 : sum / count;
         }
 
-        /// <summary>端点插值：任一端无有效 Z 时退化为另一端，两端都无则 0。</summary>
+        /// <summary>
+        /// 端点插值。V3.41.0 / G-06 · 数值 0 是合法高程（海平面/跨零地形），必须参与插值。
+        /// 这里用 IsFinite 判断"端点是否已有数值"，不再用 IsUsable（后者把 0 当缺测，仅用于
+        /// 从实体读 Z 时的有效性判定）。0→10 中点=5、10→0 中点=5、-10→+10 中点=0。
+        /// 真正未赋值的缺测用 NaN/Infinity 表示，此时退化为另一端。
+        /// </summary>
         public static double Interpolate(double z0, double z1, double t)
         {
-            if (!IsUsable(z0) && !IsUsable(z1)) return 0;
-            if (!IsUsable(z0)) return z1;
-            if (!IsUsable(z1)) return z0;
+            bool ok0 = IsFinite(z0), ok1 = IsFinite(z1);
+            if (!ok0 && !ok1) return 0;
+            if (!ok0) return z1;
+            if (!ok1) return z0;
             double u = t < 0 ? 0 : t > 1 ? 1 : t;
             return z0 + (z1 - z0) * u;
+        }
+
+        private static bool IsFinite(double z)
+        {
+            return !double.IsNaN(z) && !double.IsInfinity(z);
         }
 
         /// <summary>按到相邻顶点的距离加权插值：目标靠近哪个顶点，结果就偏向哪个顶点的高程。</summary>

@@ -36,6 +36,41 @@ namespace CadSectionTool.Core
         }
 
         /// <summary>
+        /// V3.41.0 / G-05 · 用 2D 仿射矩阵（9 参数）变换包围盒四角并重取轴对齐盒。
+        /// 嵌套块的 GeometricExtents 是父块定义内的局部范围，必须先经祖先组合矩阵变换到 WCS，
+        /// 才能与 WCS 走廊预筛；否则远坐标外层块内的深层内容会被整支误判不重叠而漏采。
+        /// 矩阵为 null 或长度不足时原样返回。
+        /// </summary>
+        public static Box2 TransformBox(Box2 b, double[] m)
+        {
+            if (m == null || m.Length < 9) return b;
+            double[] xs = new double[4];
+            double[] ys = new double[4];
+            double[][] corners = new double[][]
+            {
+                new double[] { b.MinX, b.MinY },
+                new double[] { b.MaxX, b.MinY },
+                new double[] { b.MinX, b.MaxY },
+                new double[] { b.MaxX, b.MaxY }
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                double x = corners[i][0], y = corners[i][1];
+                double w = m[6] * x + m[7] * y + m[8];
+                if (Math.Abs(w) < 1e-12) w = 1.0;
+                xs[i] = (m[0] * x + m[1] * y + m[2]) / w;
+                ys[i] = (m[3] * x + m[4] * y + m[5]) / w;
+            }
+            double minX = xs[0], maxX = xs[0], minY = ys[0], maxY = ys[0];
+            for (int i = 1; i < 4; i++)
+            {
+                if (xs[i] < minX) minX = xs[i]; if (xs[i] > maxX) maxX = xs[i];
+                if (ys[i] < minY) minY = ys[i]; if (ys[i] > maxY) maxY = ys[i];
+            }
+            return new Box2(minX, minY, maxX, maxY);
+        }
+
+        /// <summary>
         /// 从剖面折线坐标（x0,y0,x1,y1,...）求 2D XY 包围盒。
         /// 无坐标时返回 <see cref="double.MaxValue"/> 填充的「空盒」（调用方应据此放弃裁剪）。
         /// </summary>

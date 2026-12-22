@@ -7819,7 +7819,9 @@ namespace CadSectionTool.UnitTests
             string qs = Rd("Core/QpCollectionScanner.cs");
             string vi = Rd("Core/VbaInterpreter.cs");
             Check("V3.34.0 AC4 块展开仍保留走廊包围盒预筛",
-                qs.Contains("BlockRefOverlapsCorridor(tr, br, corridor.Value)") &&
+                // V3.41.0 / G-05：签名加祖先矩阵参数，但仍保留块引用走廊预筛调用。
+                qs.Contains("BlockRefOverlapsCorridor(tr, br, Matrix3d.Identity, corridor.Value)") &&
+                qs.Contains("BlockRefOverlapsCorridor(tr, nested, parentMatrix, corridor.Value)") &&
                 vi.Contains("sc.BBox.Overlaps(segBox, CorridorCull.Tolerance)"));
 
             // AC5 · 老配置里显式 false 只迁移一次，之后尊重用户勾选。
@@ -8042,10 +8044,11 @@ namespace CadSectionTool.UnitTests
                 Math.Abs(CurveElevationPolicy.AverageUsable(new[] { 0.0, 120.0, 130.0 }) - 125.0) < 1e-9 &&
                 Math.Abs(CurveElevationPolicy.AverageUsable(new[] { 0.0, 0.0 })) < 1e-9);
 
-            // AF3 · 插值确定性。
+            // AF3 · 插值确定性。V3.41.0/G-06：端点 0 是合法高程，参与插值
+            // （旧断言 Interpolate(0,200,0.25)==200 视 0 为缺测，已按 G-06 纠正为 50）。
             Check("V3.34.0 AF3 端点插值与距离加权插值",
                 Math.Abs(CurveElevationPolicy.Interpolate(100, 200, 0.25) - 125) < 1e-9 &&
-                Math.Abs(CurveElevationPolicy.Interpolate(0, 200, 0.25) - 200) < 1e-9 &&
+                Math.Abs(CurveElevationPolicy.Interpolate(0, 200, 0.25) - 50) < 1e-9 &&
                 Math.Abs(CurveElevationPolicy.InterpolateByDistance(
                     new[] { 0.0, 10.0 }, new[] { 100.0, 200.0 }, 3.0) - 130) < 1e-9);
 
@@ -9198,14 +9201,16 @@ namespace CadSectionTool.UnitTests
             Check("CASS C16 硬冲突裁决 UseZ/Exclude 生效且不改入参",
                 c16z.HasValue && c16z.ElevationSource == 0 && Math.Abs(c16z.ChosenElevation - 99.00) < 1e-9 &&
                 !c16x.HasValue && c15.PendingArbitration);
-            // C17 补位：注记有 Z 缺 / 注记缺 Z 有 / 两者皆无效
+            // C17 补位：注记有 Z 缺 / 注记缺 Z 有 / Z=0 实测保留（V3.41.0 G-10）/ 两者皆缺无值
             var c17a = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(true, 55.5, true, 0, 0);
             var c17b = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(false, 0, true, 60.2, 0);
             var c17c = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(false, 0, true, 0, 0);
-            Check("CASS C17 Z≈0用注记、注记缺用Z、皆无效无值",
+            var c17d = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(false, 0, false, 0, 0);
+            Check("CASS C17 Z≈0用注记、注记缺用Z、Z=0实测保留、皆缺无值",
                 c17a.HasValue && c17a.ElevationSource == 1 && c17a.AuditCode == CadSectionTool.Core.CassAuditCodes.ZMissingOrZero &&
                 c17b.HasValue && c17b.ElevationSource == 0 && c17b.AuditCode == CadSectionTool.Core.CassAuditCodes.TextMissingUsedZ &&
-                !c17c.HasValue && c17c.AuditCode == CadSectionTool.Core.CassAuditCodes.NoElevationValue);
+                c17c.HasValue && c17c.ElevationSource == 0 && Math.Abs(c17c.ChosenElevation) < 1e-9 &&
+                !c17d.HasValue && c17d.AuditCode == CadSectionTool.Core.CassAuditCodes.NoElevationValue);
             // C18 结合绝不取平均
             var c18 = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(true, 100.02, true, 100.00, 0);
             Check("CASS C18 结合取注记而非算术平均",
@@ -9315,6 +9320,203 @@ namespace CadSectionTool.UnitTests
             Check("CASS C28b 规则C范围米数用户可指定，缺省仍按4Δ派生",
                 Math.Abs(samplerRange.LastStats.RangeMeters - 35) < 1e-9 &&
                 Math.Abs(samplerAuto.LastStats.RangeMeters - 20) < 1e-9);
+
+            // ===== V3.41.0 / G-06 · 行为测试（修复前应失败）=====
+            // G-06：数值 0 是合法高程，必须参与插值。0→10 中点应=5；10→0 中点应=5；
+            // -10→+10 中点应=0。旧代码把 |z|≤1e-6 判无效，0→10 直接返回 10。
+            Check("CASS G-06 端点0参与插值 0→10中点=5",
+                Math.Abs(CadSectionTool.Core.CurveElevationPolicy.Interpolate(0, 10, 0.5) - 5) < 1e-9);
+            Check("CASS G-06b 端点0参与插值 10→0中点=5",
+                Math.Abs(CadSectionTool.Core.CurveElevationPolicy.Interpolate(10, 0, 0.5) - 5) < 1e-9);
+            Check("CASS G-06c 跨零插值 -10→+10中点=0",
+                Math.Abs(CadSectionTool.Core.CurveElevationPolicy.Interpolate(-10, 10, 0.5)) < 1e-9);
+
+            // ===== V3.41.0 / G-14 · 行为测试（修复前应失败）=====
+            // G-14：手动间距极小正数必须被工程边界拦截，否则 BuildStations 生成百万站 + GridIndex span 溢出/OOM。
+            Check("CASS G-14 手动间距极小值被钳制到工程下限",
+                CadSectionTool.Core.CassStationPolicy.ClampManualDelta(1e-6) == 0.5 &&
+                CadSectionTool.Core.CassStationPolicy.ClampManualDelta(1e-9) == 0.5 &&
+                CadSectionTool.Core.CassStationPolicy.ClampManualDelta(-5) == 0.5);
+            Check("CASS G-14b 手动间距超大值被钳制到工程上限",
+                CadSectionTool.Core.CassStationPolicy.ClampManualDelta(100000) == 500 &&
+                CadSectionTool.Core.CassStationPolicy.ClampManualDelta(20) == 20);
+            // 行为：用 1e-6 手动间距采样，站点数应被限制在可控范围（不 OOM）。
+            var g14Line = new[] { new CadSectionTool.Core.PlanarPoint(0, 0), new CadSectionTool.Core.PlanarPoint(1000, 0) };
+            var g14Opt = new CadSectionTool.Core.CassProfileSampler.Options
+            {
+                DensityPreset = CadSectionTool.Core.CassDensityPreset.Manual,
+                ManualDeltaText = "0.000001"
+            };
+            var g14Sampler = new CadSectionTool.Core.CassProfileSampler(g14Opt, 1.0);
+            g14Sampler.Sample(g14Line, new System.Collections.Generic.List<CadSectionTool.Core.CassProfileSampler.InputPoint>(),
+                System.Threading.CancellationToken.None, null);
+            Check("CASS G-14c 极小手动间距采样站点数受控（不爆炸）",
+                g14Sampler.LastStats.TotalStations <= 2001 && g14Sampler.LastStats.DeltaMeters >= 0.5);
+
+            // ===== V3.41.0 / G-13 · 行为测试（修复前应失败）=====
+            // G-13：混合模式里程桶必须用实际解析 Δ（含手动/CASS20m），不能只用比例尺默认。
+            double g13DeltaManual = CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(
+                1000.0, CadSectionTool.Core.CassDensityPreset.Manual, "10");
+            Check("CASS G-13 手动间距10m解析为10（非比例尺默认5）",
+                Math.Abs(g13DeltaManual - 10.0) < 1e-9);
+            double g13BucketManual = CadSectionTool.Core.CassStationPolicy.MileageBucket(g13DeltaManual);
+            double g13BucketDefault = CadSectionTool.Core.CassStationPolicy.MileageBucket(
+                CadSectionTool.Core.CassStationPolicy.DefaultDeltaForPlanScale(1000.0));
+            Check("CASS G-13 混合桶随实际Δ变化（手动10m桶≠默认桶）",
+                Math.Abs(g13BucketManual - 1.0) < 1e-9 && Math.Abs(g13BucketDefault - 0.5) < 1e-9 &&
+                Math.Abs(g13BucketManual - g13BucketDefault) > 1e-9);
+            double g13DeltaCass20 = CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(
+                1000.0, CadSectionTool.Core.CassDensityPreset.Cass20m, "");
+            Check("CASS G-13 CASS20m预设解析为20m",
+                Math.Abs(g13DeltaCass20 - 20.0) < 1e-9);
+
+            // ===== V3.41.0 / G-08 · 行为测试（修复前应失败）=====
+            // G-08：顶层全量实体不应占用嵌套实体上限；超限必须显式标记 Truncated。
+            var g08Policy = new CadSectionTool.Core.NestedScanPolicy
+            {
+                IncludeBlocks = true, MaxEntities = 100, MaxDepth = 4
+            };
+            var g08Counter = new CadSectionTool.Core.NestedScanCounter(g08Policy);
+            for (int i = 0; i < 300; i++) g08Counter.CountTopLevel();   // 顶层 300 个，不触发上限
+            Check("CASS G-08 顶层实体不占用嵌套上限（300>100 仍未截断）",
+                g08Counter.TopLevelCount == 300 && !g08Counter.Truncated && g08Counter.NestedCount == 0);
+            bool g08Last = true;
+            for (int i = 0; i < 100; i++)
+                if (!g08Counter.CountNested()) { g08Last = false; break; }
+            Check("CASS G-08 嵌套实体 100 个内不截断",
+                g08Last && !g08Counter.Truncated && g08Counter.NestedCount == 100);
+            bool g08Over = g08Counter.CountNested();   // 第 101 个，超限
+            Check("CASS G-08 嵌套实体超 100 触发截断且显式标记",
+                !g08Over && g08Counter.Truncated && g08Counter.NestedCount == 101 &&
+                g08Counter.Note.Length > 0);
+            Check("CASS G-08 截断后继续计数不再增长",
+                !g08Counter.CountNested() && g08Counter.NestedCount == 101);
+
+            // ===== V3.41.0 / G-15 · 行为测试（修复前应失败）=====
+            // G-15：异常/取消/截断时必须判定为部分结果，不能当"采集完成"保存。
+            var g15Ok = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, false);
+            Check("CASS G-15 正常采集判定为完整",
+                g15Ok.Complete && g15Ok.Severity == 0 && g15Ok.Message.Contains("完成"));
+            var g15Cancel = CadSectionTool.Core.CollectionCompleteness.Decide(12, true, false, false);
+            Check("CASS G-15 用户取消判定为部分结果（非完整）",
+                !g15Cancel.Complete && g15Cancel.Severity == 1 && g15Cancel.Message.Contains("取消"));
+            var g15Error = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, true, false);
+            Check("CASS G-15 采集异常判定为部分结果（非完整）",
+                !g15Error.Complete && g15Error.Severity == 2 && g15Error.Message.Contains("异常"));
+            var g15Trunc = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, true);
+            Check("CASS G-15 嵌套截断判定为部分结果",
+                !g15Trunc.Complete && g15Trunc.Severity == 1 && g15Trunc.Message.Contains("不完整"));
+            var g15Empty = CadSectionTool.Core.CollectionCompleteness.Decide(0, false, false, false);
+            Check("CASS G-15 零交点正常结束仍为完整（不误报异常）",
+                g15Empty.Complete && g15Empty.Message.Contains("0"));
+
+            // ===== V3.41.0 / G-09 · 行为测试（修复前应失败）=====
+            // G-09：legacy 逐段法在曲线折点处两段可能各求交一次产生重复点，须按里程+Handle+高程去重。
+            var g09Dedup = new CadSectionTool.Core.IntersectionDedupTracker(1e-6);
+            Check("CASS G-09 首点可落账", g09Dedup.TryAdd(100.0, "ABC", 55.5));
+            Check("CASS G-09 同一折点重复交点被跳过（里程/Handle/高程全同）",
+                !g09Dedup.TryAdd(100.0, "ABC", 55.5));
+            Check("CASS G-09 不同里程/Handle/高程不误删",
+                g09Dedup.TryAdd(100.5, "ABC", 55.5) &&
+                g09Dedup.TryAdd(101.0, "DEF", 55.5) &&
+                g09Dedup.TryAdd(101.5, "ABC", 60.0));
+
+            // ===== V3.41.0 / G-05 · 行为测试（修复前应失败）=====
+            // G-05：嵌套块局部包围盒必须用祖先组合矩阵变换到 WCS 后再与走廊预筛。
+            // 局部盒在原点、外层块插入在 (36000000, 2500000)，变换后应落远坐标并与远走廊重叠。
+            var g05Local = new CadSectionTool.Core.CorridorCull.Box2(0, 0, 100, 100);
+            // 平移 9 参数矩阵（WCS 组合）：x'=x+36000000, y'=y+2500000
+            var g05Matrix = new double[] { 1, 0, 36000000, 0, 1, 2500000, 0, 0, 1 };
+            var g05World = CadSectionTool.Core.CorridorCull.TransformBox(g05Local, g05Matrix);
+            Check("CASS G-05 局部盒经祖先矩阵变换到远坐标 WCS",
+                Math.Abs(g05World.MinX - 36000000) < 1e-6 && Math.Abs(g05World.MinY - 2500000) < 1e-6 &&
+                Math.Abs(g05World.MaxX - 36000100) < 1e-6 && Math.Abs(g05World.MaxY - 2500100) < 1e-6);
+            var g05Corridor = new CadSectionTool.Core.CorridorCull.Box2(36000010, 2500010, 36000020, 2500020);
+            Check("CASS G-05 变换后盒与远走廊重叠（局部盒会误判不重叠）",
+                g05World.Overlaps(g05Corridor, CadSectionTool.Core.CorridorCull.Tolerance) &&
+                !g05Local.Overlaps(g05Corridor, CadSectionTool.Core.CorridorCull.Tolerance));
+
+            // ===== V3.41.0 / G-10 · 行为测试（修复前应失败）=====
+            // G-10：读到 Z=0 就是有效实测（方案 §R2 第404行）。缺注记/仅Z模式都保留 0。
+            var g10a = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(false, 0, true, 0, 0);
+            Check("CASS G-10 缺注记+Z=0 应保留实测0",
+                g10a.HasValue && Math.Abs(g10a.ChosenElevation) < 1e-9 &&
+                g10a.ElevationSource == 0 && g10a.ZValid);
+            var g10b = CadSectionTool.Core.CassElevationResolver.EntityZOnly(true, 0, 0);
+            Check("CASS G-10b 仅Z模式 Z=0 应保留实测0",
+                g10b.HasValue && Math.Abs(g10b.ChosenElevation) < 1e-9 && g10b.ElevationSource == 0);
+            var g10c = CadSectionTool.Core.CassElevationResolver.CombineTextFirst(true, 55.5, true, 0, 0);
+            Check("CASS G-10c 有注记+Z=0 仍用注记（保护C17a语义）",
+                g10c.HasValue && Math.Abs(g10c.ChosenElevation - 55.5) < 1e-9 &&
+                g10c.ElevationSource == 1 && g10c.AuditCode == CadSectionTool.Core.CassAuditCodes.ZMissingOrZero);
+
+            // ===== V3.41.0 / G-11 · 行为测试（修复前应失败）=====
+            // G-11：共线抽稀容差不能随跨度平方增长。10km 级剖面上 0.01 的凸点必须保留。
+            var g11xs = new double[] { 0, 1e8, 2e8 };
+            var g11ys = new double[] { 0, 0.01, 0 }; // 中间凸点 0.01
+            var g11keep = CadSectionTool.Core.ProfileLineGeometry.CollinearKeepIndices(g11xs, g11ys, 1e-6);
+            Check("CASS G-11 大跨度剖面凸点不被误删（含索引1）",
+                g11keep.Length == 3 && g11keep.Contains(1));
+
+            // ===== V3.41.0 / G-12 · 行为测试（修复前应失败）=====
+            // G-12：SelectWithinWidth 同里程只留垂距最小。两个不同点同里程、不同垂距，应只留 1 个。
+            var g12line = new[]
+            {
+                new CadSectionTool.Core.PlanarPoint(0, 0),
+                new CadSectionTool.Core.PlanarPoint(100, 0)
+            };
+            var g12samples = new System.Collections.Generic.List<CadSectionTool.Core.ElevationPointSample>
+            {
+                new CadSectionTool.Core.ElevationPointSample { Position = new CadSectionTool.Core.PlanarPoint(50, 5), Handle = "FAR" },
+                new CadSectionTool.Core.ElevationPointSample { Position = new CadSectionTool.Core.PlanarPoint(50, 1), Handle = "NEAR" }
+            };
+            var g12res = CadSectionTool.Core.PlanarGeometry.SelectWithinWidth(g12samples, g12line, 10);
+            Check("CASS G-12 同里程只留垂距最小者（应1个NEAR）",
+                g12res.Count == 1 && g12res[0].Handle == "NEAR");
+
+            // ===== V3.41.0 / G-01 · 行为测试（修复前应失败）=====
+            // G-01a：规则 C 自动范围 clamp(4Δ,20,100)=20m，垂距 18m 的合法点必须采到。
+            // 旧代码 CorridorBBox 用 StationNearestRadius+1=16m 预筛，18m 点被提前裁掉 → result=0。
+            var g01aLine = new[] { new CadSectionTool.Core.PlanarPoint(0, 0), new CadSectionTool.Core.PlanarPoint(100, 0) };
+            var g01aPts = new System.Collections.Generic.List<CadSectionTool.Core.CassProfileSampler.InputPoint>
+            {
+                new CadSectionTool.Core.CassProfileSampler.InputPoint { Position = new CadSectionTool.Core.PlanarPoint(50, 18), EntityZ = 100, HasZ = true, Handle = "G01A" }
+            };
+            var g01aOpt = new CadSectionTool.Core.CassProfileSampler.Options { PlanScale = 1000, PickRule = CadSectionTool.Core.CassPickRule.WithinRange };
+            var g01aSampler = new CadSectionTool.Core.CassProfileSampler(g01aOpt, 1.0);
+            var g01aRes = g01aSampler.Sample(g01aLine, g01aPts, System.Threading.CancellationToken.None, null);
+            Check("CASS G-01a 规则C自动范围垂距18m点应采到（范围20m）",
+                g01aRes.Count >= 1 && g01aSampler.LastStats.PointCountInCorridor >= 1);
+            // G-01b：规则 C 手动 80m，垂距 30m 点必须采到；网格查询半径也必须=80m。
+            var g01bPts = new System.Collections.Generic.List<CadSectionTool.Core.CassProfileSampler.InputPoint>
+            {
+                new CadSectionTool.Core.CassProfileSampler.InputPoint { Position = new CadSectionTool.Core.PlanarPoint(50, 30), EntityZ = 100, HasZ = true, Handle = "G01B" }
+            };
+            var g01bOpt = new CadSectionTool.Core.CassProfileSampler.Options { PlanScale = 1000, PickRule = CadSectionTool.Core.CassPickRule.WithinRange, RangeMeters = 80 };
+            var g01bSampler = new CadSectionTool.Core.CassProfileSampler(g01bOpt, 1.0);
+            var g01bRes = g01bSampler.Sample(g01aLine, g01bPts, System.Threading.CancellationToken.None, null);
+            Check("CASS G-01b 规则C手动80m垂距30m点应采到",
+                g01bRes.Count >= 1 && g01bSampler.LastStats.PointCountInCorridor >= 1);
+
+            // ===== V3.41.0 / G-02 · 行为测试（修复前应失败）=====
+            // G-02：单点 (50,0) 默认规则 B，Δ=5，站位半径 15 → 旧代码 7 站都命中同一 Handle，
+            // 输出 7 个重复点。物理点跨站位必须唯一 → 输出恰好 1 个。
+            var g02Line = new[] { new CadSectionTool.Core.PlanarPoint(0, 0), new CadSectionTool.Core.PlanarPoint(100, 0) };
+            var g02Pts = new System.Collections.Generic.List<CadSectionTool.Core.CassProfileSampler.InputPoint>
+            {
+                new CadSectionTool.Core.CassProfileSampler.InputPoint { Position = new CadSectionTool.Core.PlanarPoint(50, 0), EntityZ = 100, HasZ = true, Handle = "G02SINGLE", Layer = "GCD" }
+            };
+            var g02Opt = new CadSectionTool.Core.CassProfileSampler.Options { PlanScale = 1000, PickRule = CadSectionTool.Core.CassPickRule.StationNearest, UseMerge = false };
+            var g02Sampler = new CadSectionTool.Core.CassProfileSampler(g02Opt, 1.0);
+            var g02Res = g02Sampler.Sample(g02Line, g02Pts, System.Threading.CancellationToken.None, null);
+            Check("CASS G-02 单点默认规则B跨站位只输出一次（不重复）",
+                g02Res.Count == 1 && g02Res[0].Handle == "G02SINGLE");
+            // G-02b：UseMerge=true 也必须唯一（不能靠 merge 兜底；merge 只处理不同源同里程）。
+            var g02OptM = new CadSectionTool.Core.CassProfileSampler.Options { PlanScale = 1000, PickRule = CadSectionTool.Core.CassPickRule.StationNearest, UseMerge = true };
+            var g02SamplerM = new CadSectionTool.Core.CassProfileSampler(g02OptM, 1.0);
+            var g02ResM = g02SamplerM.Sample(g02Line, g02Pts, System.Threading.CancellationToken.None, null);
+            Check("CASS G-02b 单点UseMerge两态都唯一",
+                g02ResM.Count == 1);
 
             // --- C29 硬指标：10 万点走廊裁剪+索引+取点 ≤ 3 s ---
             var bigLine = new[]

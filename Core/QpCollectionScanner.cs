@@ -14,6 +14,9 @@ namespace CadSectionTool.Core
         public bool UcsRotated;
         public int TopLevelEntityCount;
         public string Note = "";
+        /// <summary>V3.41.0 / G-08 · 嵌套扫描是否因超限截断（部分结果，不得当完整结果保存）。</summary>
+        public bool NestedTruncated;
+        public int NestedVisitedCount;
     }
 
     /// <summary>AutoCAD 运行时相关的统一入口：单位识别、扫描策略、提示回显。</summary>
@@ -120,6 +123,10 @@ namespace CadSectionTool.Core
         public string Note = "";
         public int Seen;
         public int TopLevelEntityCount;
+        /// <summary>V3.41.0 / G-08 · 嵌套扫描是否因超限截断（显式部分结果状态）。</summary>
+        public bool NestedTruncated;
+        public int NestedVisitedCount;
+        private NestedScanCounter _counter;
 
         private readonly HashSet<string> _visitedLayers = new HashSet<string>();
 
@@ -127,6 +134,10 @@ namespace CadSectionTool.Core
         {
             if (db == null || tr == null) return;
             NestedScanPolicy p = policy ?? NestedScanPolicy.Legacy();
+            // V3.41.0 / G-08 · 顶层与嵌套计数分离：顶层全量读出，只有嵌套展开受上限约束。
+            _counter = new NestedScanCounter(p);
+            NestedTruncated = false;
+            NestedVisitedCount = 0;
             // N10 分块裁剪：走廊包围盒（剖面折线整体 2D XY 盒）。为 null 时不做块展开裁剪（全展开）。
             CorridorCull.Box2? corridor = CorridorCull.ToBox(corridorBBox);
 
@@ -139,7 +150,8 @@ namespace CadSectionTool.Core
             // 1) 顶层：文字 / 高程点建索引，冻结层记统计（V3.1.1 体检单要读）
             foreach (ObjectId id in ms)
             {
-                if (!CountOne(p)) return;
+                // V3.41.0 / G-08 · 顶层不占嵌套上限，全量读出。
+                _counter.CountTopLevel();
                 Entity ent = OpenRead(tr, id) as Entity;
                 if (ent == null) continue;
                 TopLevelEntityCount++;
@@ -152,12 +164,13 @@ namespace CadSectionTool.Core
             // 2) 块引用：按块变换递归展开。外部参照与内部块分开控制。
             foreach (ObjectId id in ms)
             {
-                if (!CountOne(p)) return;
+                // V3.41.0 / G-08 · 顶层块引用本身也不占嵌套上限（其展开的内部实体才计）。
+                _counter.CountTopLevel();
                 BlockReference br = OpenRead(tr, id) as BlockReference;   // 顶层块引用
                 if (br == null) continue;
                 if (IsLayerHidden(tr, br, p)) continue;
                 // N10 分块裁剪：块引用整体包围盒与走廊不重叠 → 其内曲线必不相交，跳过展开。
-                if (corridor != null && !BlockRefOverlapsCorridor(tr, br, corridor.Value)) continue;
+                if (corridor != null && !BlockRefOverlapsCorridor(tr, br, Matrix3d.Identity, corridor.Value)) continue;
                 ExpandBlockReference(tr, br, br.BlockTransform, p, 1, corridor);
             }
         }
@@ -179,7 +192,15 @@ namespace CadSectionTool.Core
 
             foreach (ObjectId id in def)
             {
-                if (!CountOne(p)) return;
+                // V3.41.0 / G-08 · 只有嵌套展开的实体受 MaxEntities 约束；超限显式标记截断。
+                if (!_counter.CountNested())
+                {
+                    NestedTruncated = true;
+                    NestedVisitedCount = _counter.NestedCount;
+                    Note = _counter.Note;
+                    CadSectionTool.Utils.Logger.Warning(Note);
+                    return;
+                }
                 Entity ent = OpenRead(tr, id) as Entity;
                 if (ent == null) continue;
                 if (IsLayerHidden(tr, ent, p)) continue;
@@ -193,9 +214,10 @@ namespace CadSectionTool.Core
                 BlockReference nested = ent as BlockReference;
                 if (nested != null)
                 {
-                    // N10 分块裁剪：嵌套块引用包围盒与走廊不重叠 → 跳过展开。
-                    if (corridor != null && !BlockRefOverlapsCorridor(tr, nested, corridor.Value)) continue;
+                    // V3.41.0 / G-05 · 嵌套块预筛必须先用祖先组合矩阵把局部包围盒变换到 WCS，
+                    // 否则远坐标外层块内的深层内容会被整支误判不重叠而漏采。
                     Matrix3d composed = nested.BlockTransform.PreMultiplyBy(parentMatrix);
+                    if (corridor != null && !BlockRefOverlapsCorridor(tr, nested, parentMatrix, corridor.Value)) continue;
                     ExpandBlockReference(tr, nested, composed, p, depth + 1, corridor);
                 }
             }
@@ -390,9 +412,11 @@ namespace CadSectionTool.Core
 
         /// <summary>
         /// N10 分块裁剪：块引用整体在 WCS 的包围盒是否与走廊重叠。
+        /// V3.41.0 / G-05：ancestorMatrix 为祖先组合矩阵，嵌套块的局部包围盒须先变换到 WCS 再预筛。
         /// 取不到范围（异常）时保守返回 true（保留该块，不误删）。
         /// </summary>
-        private static bool BlockRefOverlapsCorridor(Transaction tr, BlockReference br, CorridorCull.Box2 corridor)
+        private static bool BlockRefOverlapsCorridor(Transaction tr, BlockReference br,
+            Matrix3d ancestorMatrix, CorridorCull.Box2 corridor)
         {
             try
             {
@@ -401,13 +425,36 @@ namespace CadSectionTool.Core
                 double maxX = Math.Max(e.MinPoint.X, e.MaxPoint.X);
                 double minY = Math.Min(e.MinPoint.Y, e.MaxPoint.Y);
                 double maxY = Math.Max(e.MinPoint.Y, e.MaxPoint.Y);
-                return new CorridorCull.Box2(minX, minY, maxX, maxY)
-                    .Overlaps(corridor, CorridorCull.Tolerance);
+                CorridorCull.Box2 box = new CorridorCull.Box2(minX, minY, maxX, maxY);
+                // G-05：把祖先组合矩阵拆成 2D 仿射 9 参数，变换局部盒到 WCS 后再预筛。
+                double[] m = Matrix2dAffine(ancestorMatrix);
+                if (m != null) box = CorridorCull.TransformBox(box, m);
+                return box.Overlaps(corridor, CorridorCull.Tolerance);
             }
             catch (System.Exception ignoredEx)
             {
                 CadSectionTool.Utils.Logger.Debug("块引用取包围盒失败，保守保留：" + ignoredEx.Message);
                 return true;
+            }
+        }
+
+        /// <summary>把 AutoCAD Matrix3d 的 XY 分量拆成 PlanarGeometry 约定的 9 参数仿射矩阵。</summary>
+        private static double[] Matrix2dAffine(Matrix3d mat)
+        {
+            try
+            {
+                if (mat == null) return null;
+                return new double[]
+                {
+                    mat[0, 0], mat[0, 1], mat[0, 3],
+                    mat[1, 0], mat[1, 1], mat[1, 3],
+                    mat[2, 0], mat[2, 1], mat[2, 3]
+                };
+            }
+            catch (System.Exception ignoredEx)
+            {
+                CadSectionTool.Utils.Logger.Debug("矩阵拆 2D 仿射失败：" + ignoredEx.Message);
+                return null;
             }
         }
 

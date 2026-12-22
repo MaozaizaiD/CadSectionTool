@@ -42,6 +42,106 @@ namespace CadSectionTool.Core
     }
 
     /// <summary>
+    /// V3.41.0 / G-09 · 交点去重状态机（CAD-free）。
+    /// legacy 逐段法在曲线折点处，相邻两段可能各求交一次产生重复点。
+    /// 只与上一次落账点比较（相邻段重复是局部现象），里程/Handle/高程三者同时相同才判重复，
+    /// 避免误删同里程不同点，也避免 O(n²) 全表扫描。
+    /// </summary>
+    public sealed class IntersectionDedupTracker
+    {
+        private readonly double _tol;
+        private bool _hasLast;
+        private double _lastMileage;
+        private string _lastHandle;
+        private double _lastElevation;
+
+        public int SkippedCount { get; private set; }
+
+        public IntersectionDedupTracker(double tol)
+        {
+            _tol = tol > 0 ? tol : 1e-6;
+        }
+
+        /// <summary>返回 true 表示新点可落账；false 表示与上一重复点相同，跳过。</summary>
+        public bool TryAdd(double mileage, string handle, double elevation)
+        {
+            if (_hasLast &&
+                Math.Abs(mileage - _lastMileage) <= _tol &&
+                string.Equals(handle ?? "", _lastHandle ?? "", StringComparison.Ordinal) &&
+                Math.Abs(elevation - _lastElevation) <= _tol)
+            {
+                SkippedCount++;
+                return false;
+            }
+            _lastMileage = mileage;
+            _lastHandle = handle ?? "";
+            _lastElevation = elevation;
+            _hasLast = true;
+            return true;
+        }
+
+        public void Reset()
+        {
+            _hasLast = false;
+            SkippedCount = 0;
+        }
+    }
+
+    /// <summary>
+    /// V3.41.0 / G-15 · 采集完成状态判定结果（CAD-free）。
+    /// Complete=true 才可当"采集完成"落账；否则是部分结果，必须显式提示用户。
+    /// Severity：0=正常，1=部分（取消/截断），2=异常（执行出错）。
+    /// </summary>
+    public sealed class CollectionCompletenessDecision
+    {
+        public bool Complete;
+        public int Severity;
+        public string Message;
+    }
+
+    /// <summary>
+    /// V3.41.0 / G-15 · 采集完整性决策纯函数。
+    /// 把「异常 + 取消 + 嵌套截断 + 点数」四路输入映射为唯一的完成状态与回显消息，
+    /// 杜绝"吞异常返回部分点却称采集完成"的 fail-open。
+    /// </summary>
+    public static class CollectionCompleteness
+    {
+        public static CollectionCompletenessDecision Decide(
+            int pointCount, bool cancelled, bool hadError, bool nestedTruncated)
+        {
+            CollectionCompletenessDecision d = new CollectionCompletenessDecision();
+            string prefix = "采集" + pointCount.ToString() + " 个点";
+            if (hadError)
+            {
+                d.Complete = false;
+                d.Severity = 2;
+                d.Message = prefix + "，但执行发生异常，结果不完整，请勿直接保存；" +
+                            "建议先保存图纸副本后重试";
+            }
+            else if (cancelled)
+            {
+                d.Complete = false;
+                d.Severity = 1;
+                d.Message = prefix + "，但已被用户取消，结果不完整，请勿直接保存";
+            }
+            else if (nestedTruncated)
+            {
+                d.Complete = false;
+                d.Severity = 1;
+                d.Message = prefix + "，但嵌套实体超限被截断，结果不完整；" +
+                            "可在设置中提高上限或关闭块/参照采集后重试";
+            }
+            else
+            {
+                d.Complete = true;
+                d.Severity = 0;
+                d.Message = prefix + "，采集完成";
+            }
+            return d;
+        }
+    }
+
+    /// <summary>
     /// 长命令进度 / 取消 / 批量的纯逻辑契约（V3.3.0）。
     /// 这些规则不依赖 AutoCAD：进度必须单调不减、阶段只能前进、取消后立即停止；
     /// AutoCAD 侧只负责把状态显示到命令行 / ProgressMeter。

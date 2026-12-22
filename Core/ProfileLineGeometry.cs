@@ -55,12 +55,15 @@ namespace CadSectionTool.Core
                 double cross = dx1 * (cy - ay) - dy1 * (cx - ax);
                 double dot = dx1 * dx2 + dy1 * dy2;
 
-                // 按跨度缩放容差：世界坐标绝对值很大时，差值仍有浮点尾数。
-                double span = (cx - ax) * (cx - ax) + (cy - ay) * (cy - ay);
-                double eps = tol * Math.Max(1.0, span);
+                // V3.41.0 / G-11 · 共线判定用「点到直线距离」阈值，不再用 cross≤tol*span。
+                // 旧公式 eps=tol*span（span 为跨度平方）在 10km 剖面达 1e8，
+                // 会把 0.01 图面单位的真实凸点误删。距离 = |cross| / |AC|，与跨度线性无关。
+                double acLen = Math.Sqrt((cx - ax) * (cx - ax) + (cy - ay) * (cy - ay));
+                double perpDist = acLen > 1e-12 ? Math.Abs(cross) / acLen : Math.Abs(cross);
+                double dotTol = tol * Math.Max(1.0, acLen);
 
                 // 回头的点（dot < 0）绝不删除，否则折线形状会被改写。
-                if (Math.Abs(cross) <= eps && dot >= -eps)
+                if (perpDist <= tol && dot >= -dotTol)
                     continue;
 
                 keep.Add(i);

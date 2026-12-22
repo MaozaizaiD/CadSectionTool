@@ -548,15 +548,18 @@ namespace CadSectionTool.Core
                 int n = (int)Math.Ceiling(len / step);
                 n = Math.Max(2, Math.Min(n, 5000));
 
+                // V3.41.0 / G-07 · 按真实弧长取点，不用参数均分。
+                // AutoCAD 多段线参数在每段递增 1，长短段混合时参数均分会跳过整个
+                // bulge 大弧内部，导致里程系统性少算（999 短段+1 大弧场景少约 36%）。
                 for (int i = 0; i <= n; i++)
                 {
-                    double t = start + (end - start) * ((double)i / n);
-                    pts.Add(c.GetPointAtParameter(t));
+                    double dist = len * ((double)i / n);
+                    pts.Add(c.GetPointAtDist(dist));
                 }
             }
             catch (System.Exception ex)
             {
-                // 采样异常（极少见，如曲线参数非法）：退回首尾顶点，保证调用方拿到一条退化脊线。
+                // 采样异常（极少见，如曲线不支持按弧长取点）：退回首尾顶点，保证调用方拿到一条退化脊线。
                 Utils.Logger.Debug($"剖面线弧长采样异常，退回首尾顶点：{ex.Message}");
                 if (pts.Count < 2)
                 {

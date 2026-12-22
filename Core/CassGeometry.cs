@@ -154,6 +154,8 @@ namespace CadSectionTool.Core
         public double Mileage;   // 该点投影到剖面线的里程（米）
         public string Handle;
         public bool Excluded;
+        /// <summary>V3.41.0 / G-02 · 候选在原始 InputPoint 列表中的索引，用于精确回填引用（空 Handle 也稳定）。</summary>
+        public int SourceIndex = -1;
     }
 
     /// <summary>最近点结果。</summary>

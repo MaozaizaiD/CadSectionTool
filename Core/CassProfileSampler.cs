@@ -74,7 +74,10 @@ namespace CadSectionTool.Core
             public double DeltaMeters;
             public double StationRadiusMeters;
             public double MileageBucketMeters;
+            /// <summary>规则 C 的范围口径（与 UI 回显一致）：clamp(4Δ,20,100) 或手动值。</summary>
             public double RangeMeters;
+            /// <summary>V3.41.0 / G-01 · 当前规则实际取点半径；走廊/网格/过滤/去重共用。</summary>
+            public double EffectiveRadiusMeters;
             public double PointCountInCorridor;
             public double CorridorLengthMeters;
             public double AvgPointSpacingMeters;   // 平均点间距 = 走廊长 / 点数
@@ -121,9 +124,16 @@ namespace CadSectionTool.Core
             _stats.DeltaMeters = delta;
             _stats.StationRadiusMeters = CassStationPolicy.StationNearestRadius(delta);
             _stats.MileageBucketMeters = CassStationPolicy.MileageBucket(delta);
-            _stats.RangeMeters = _o.RangeMeters > 0.0
-                ? _o.RangeMeters
+            // V3.41.0 / G-01 · 规则 C 手动范围只在 WithinRange 生效；留空/非法走真正 0 哨兵，
+            // 由 ResolveEffectiveRadiusMeters 派生 clamp(4Δ,20,100)，不再回落到 CassStationPolicy.RangeMeters(0)=5。
+            double manualRange = _o.PickRule == CassPickRule.WithinRange && _o.RangeMeters > 0.0
+                ? _o.RangeMeters : 0.0;
+            double effectiveRadius = EffectiveRadius(delta, autoDelta, manualRange);
+            // RangeMeters 保持旧契约（规则 C 范围口径，UI 回显用）：手动值或 clamp(4Δ,20,100)。
+            _stats.RangeMeters = manualRange > 0.0
+                ? manualRange
                 : CassStationPolicy.RangeMeters(delta);
+            _stats.EffectiveRadiusMeters = effectiveRadius;
 
             // 2) 走廊长度（米）与顶点里程
             double lengthDrawing = PolylineLength(line);
@@ -132,7 +142,9 @@ namespace CadSectionTool.Core
             List<double> vertices = VertexMileageMeters(line, _k);
 
             // 3) 走廊包围盒（图面单位）预筛 + 网格索引
-            CorridorCull.Box2 corridor = CorridorBBox(line, _k, delta);
+            // V3.41.0 / G-01 · 走廊外扩用统一有效半径（+数值安全余量），不再用
+            // StationNearestRadius+1（Δ=5 时仅 16m，会裁掉规则 C 范围 20m 内的点）。
+            CorridorCull.Box2 corridor = CorridorBBox(line, _k, effectiveRadius);
             List<InputPoint> inCorridor = CullToCorridor(points, corridor);
             _stats.PointCountInCorridor = inCorridor.Count;
             _stats.AvgPointSpacingMeters = inCorridor.Count > 0 && L > 0 ? L / inCorridor.Count : 0;
@@ -145,7 +157,13 @@ namespace CadSectionTool.Core
             _stats.TotalStations = stations.Count;
 
             // 5) 每站取点
-            double radiusDrawing = RadiusForRule(delta) / _k;
+            // V3.41.0 / G-01 · 网格查询半径与走廊/过滤统一用有效半径。
+            double radiusDrawing = effectiveRadius / _k;
+            // V3.41.0 / G-02 · 物理点跨站位唯一：同一个输入点对象只允许命中一次。
+            // 用引用相等（InputPoint 是 class，Query 返回同一引用），空 Handle 也有稳定身份，
+            // 绝不因站位重叠把同一物理点重复输出给多个站位。UseMerge 只负责不同源同里程取舍。
+            System.Collections.Generic.HashSet<InputPoint> usedPoints =
+                new System.Collections.Generic.HashSet<InputPoint>();
             int hit = 0;
             for (int si = 0; si < stations.Count; si++)
             {
@@ -154,9 +172,19 @@ namespace CadSectionTool.Core
                 PlanarPoint station = PointAtMeters(line, s, _k);
 
                 List<InputPoint> nearby = grid.Query(station, radiusDrawing);
-                SamplePoint sp = PickAtStation(si, s, station, nearby, radiusDrawing);
+                // 剔除已使用的物理点，再交给取点逻辑。
+                List<InputPoint> fresh = new List<InputPoint>(nearby.Count);
+                for (int ni = 0; ni < nearby.Count; ni++)
+                {
+                    if (usedPoints.Contains(nearby[ni])) continue;
+                    fresh.Add(nearby[ni]);
+                }
+                InputPoint chosenPoint;
+                SamplePoint sp = PickAtStation(si, s, station, fresh, radiusDrawing, out chosenPoint);
                 if (sp != null)
                 {
+                    // 回填实际选中的输入点对象，登记为已使用（引用相等，空 Handle 也稳定）。
+                    if (chosenPoint != null) usedPoints.Add(chosenPoint);
                     hit++;
                     result.Add(sp);
                 }
@@ -175,34 +203,35 @@ namespace CadSectionTool.Core
 
         private double ResolveDelta(double autoDelta)
         {
-            switch (_o.DensityPreset)
-            {
-                case CassDensityPreset.Cass20m: return 20.0;
-                case CassDensityPreset.Manual:
-                    double m;
-                    if (double.TryParse(_o.ManualDeltaText, System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out m) &&
-                        !double.IsNaN(m) && !double.IsInfinity(m) && m > 0)
-                        return m;
-                    return autoDelta;
-                case CassDensityPreset.Auto:
-                default:
-                    return CassStationPolicy.ResolveManualOrAuto(_o.ManualDeltaText, autoDelta);
-            }
+            // V3.41.0 / G-13 · 统一走 CassStationPolicy 的唯一 Δ 解析入口，
+            // 与 collector 前筛、混合模式里程桶共用同一口径。
+            return CassStationPolicy.ResolveDeltaForOptions(
+                _o.PlanScale, _o.DensityPreset, _o.ManualDeltaText);
+        }
+
+        /// <summary>
+        /// V3.41.0 / G-01 · 有效半径单一入口。规则 A 用线上容差（可能 &gt; 0.05），
+        /// 其余交给 CassStationPolicy 的唯一解析函数。
+        /// </summary>
+        private double EffectiveRadius(double delta, double autoDelta, double manualRange)
+        {
+            if (_o.PickRule == CassPickRule.OnLine)
+                return Math.Max(_o.OnLineTolMeters, 0.05);
+            return CassStationPolicy.ResolveEffectiveRadiusMeters(
+                _o.PickRule, delta, autoDelta, manualRange);
         }
 
         private double RadiusForRule(double delta)
         {
-            if (_o.PickRule == CassPickRule.WithinRange)
-                return CassStationPolicy.RangeMeters(delta);
-            if (_o.PickRule == CassPickRule.OnLine)
-                return Math.Max(_o.OnLineTolMeters, 0.05);
+            // V3.41.0 / G-01 · 与 Sample 内统一口径：当前规则的实际取点半径。
+            if (_stats != null && _stats.EffectiveRadiusMeters > 0.0) return _stats.EffectiveRadiusMeters;
             return CassStationPolicy.StationNearestRadius(delta);
         }
 
         private SamplePoint PickAtStation(int stationIndex, double s, PlanarPoint station,
-            List<InputPoint> nearby, double radiusDrawing)
+            List<InputPoint> nearby, double radiusDrawing, out InputPoint chosenOut)
         {
+            chosenOut = null;
             // 构造几何候选
             List<CassCandidate> cands = new List<CassCandidate>(nearby.Count);
             for (int i = 0; i < nearby.Count; i++)
@@ -220,13 +249,15 @@ namespace CadSectionTool.Core
                 }
                 else if (_o.PickRule == CassPickRule.WithinRange)
                 {
-                    if (offsetMeters > _stats.RangeMeters) continue;
+                    // V3.41.0 / G-01 · 过滤半径与走廊/网格统一用有效半径。
+                    if (offsetMeters > _stats.EffectiveRadiusMeters) continue;
                 }
                 cands.Add(new CassCandidate
                 {
                     X = p.Position.X, Y = p.Position.Y,
                     Mileage = alongMeters,
-                    Handle = p.Handle ?? ""
+                    Handle = p.Handle ?? "",
+                    SourceIndex = i
                 });
             }
             if (cands.Count == 0) return null;
@@ -235,9 +266,15 @@ namespace CadSectionTool.Core
                 cands, station, s, radiusDrawing);
             if (near.Point == null) return null;
 
-            // 找到原始 InputPoint 以取高程两路来源
-            InputPoint chosen = FindByHandle(nearby, near.Point.Handle);
+            // 找到原始 InputPoint 以取高程两路来源。
+            // V3.41.0 / G-02 · 优先按 SourceIndex 精确定位（空 Handle 也稳定）；
+            // 旧路径按 Handle 查找仅作兼容回退。
+            InputPoint chosen = null;
+            if (near.Point.SourceIndex >= 0 && near.Point.SourceIndex < nearby.Count)
+                chosen = nearby[near.Point.SourceIndex];
+            if (chosen == null) chosen = FindByHandle(nearby, near.Point.Handle);
             if (chosen == null) return null;
+            chosenOut = chosen;
 
             CassProjection proj = CassGeometry.ProjectToPolyline(chosen.Position, _lineCache);
             double elevM = proj.DistanceAlong * _k;
@@ -318,9 +355,13 @@ namespace CadSectionTool.Core
             return null;
         }
 
-        private CorridorCull.Box2 CorridorBBox(IList<PlanarPoint> line, double k, double deltaMeters)
+        /// <summary>
+        /// V3.41.0 / G-01 · 走廊包围盒外扩：用统一有效半径（米）+1m 数值余量。
+        /// 参数 radiusMeters 为 EffectiveRadius 的结果，不再是 StationNearestRadius。
+        /// </summary>
+        private CorridorCull.Box2 CorridorBBox(IList<PlanarPoint> line, double k, double radiusMeters)
         {
-            double pad = (CassStationPolicy.StationNearestRadius(deltaMeters) + 1.0) / k;
+            double pad = (radiusMeters + 1.0) / k;
             double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
             for (int i = 0; i < line.Count; i++)
             {

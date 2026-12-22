@@ -182,6 +182,21 @@ namespace CadSectionTool.Core
                     j--;
                 }
             }
+            // V3.41.0 / G-12 · 注释承诺「同一里程只留垂距最小」，旧实现只排序不去重。
+            // 排序后按里程桶去重：同里程（1e-6 容差）只保留第一个（垂距最小、Handle 字典序最小）。
+            if (hits.Count > 1)
+            {
+                List<ElevationPointSample> dedup = new List<ElevationPointSample>(hits.Count);
+                List<double> dedupAlong = new List<double>(hits.Count);
+                for (int i = 0; i < hits.Count; i++)
+                {
+                    if (dedup.Count > 0 && Math.Abs(along[i] - dedupAlong[dedupAlong.Count - 1]) <= 1e-6)
+                        continue; // 同里程已由排序保证垂距最小者在前
+                    dedup.Add(hits[i]);
+                    dedupAlong.Add(along[i]);
+                }
+                return dedup;
+            }
             return hits;
         }
 
@@ -218,6 +233,41 @@ namespace CadSectionTool.Core
             if (seen <= limit) return true;
             note = "嵌套实体数超过上限 " + limit.ToString() +
                    "，已停止继续遍历；可在设置中提高上限或关闭块/参照采集";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// V3.41.0 / G-08 · 嵌套扫描计数状态机（CAD-free）。
+    /// 顶层实体全量读出、不占嵌套上限；只有块/参照展开的实体受 MaxEntities 约束。
+    /// 超限显式标记 Truncated 并给出可回显 Note，绝不静默当完整结果。
+    /// </summary>
+    public sealed class NestedScanCounter
+    {
+        private readonly int _limit;
+        public int TopLevelCount { get; private set; }
+        public int NestedCount { get; private set; }
+        public bool Truncated { get; private set; }
+        public string Note { get; private set; }
+
+        public NestedScanCounter(NestedScanPolicy policy)
+        {
+            _limit = policy == null || policy.MaxEntities <= 0 ? 20000 : policy.MaxEntities;
+            Note = "";
+        }
+
+        /// <summary>顶层实体：只累计总数，永不受嵌套上限约束。</summary>
+        public void CountTopLevel() { TopLevelCount++; }
+
+        /// <summary>嵌套实体：返回 true 表示可继续；超限返回 false 并标记截断。</summary>
+        public bool CountNested()
+        {
+            if (Truncated) return false;
+            NestedCount++;
+            if (NestedCount <= _limit) return true;
+            Truncated = true;
+            Note = "嵌套实体数超过上限 " + _limit.ToString() +
+                   "，嵌套内容可能不完整；可在设置中提高上限或关闭块/参照采集";
             return false;
         }
     }

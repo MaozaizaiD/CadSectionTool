@@ -152,6 +152,11 @@ namespace CadSectionTool.Services
                     return;
                 }
 
+                // V3.41.0 / G-03：第一遍只处理合法散点实体（DBPoint 等），
+                // 明确跳过 BlockReference —— 块参照的高程点由第二遍 RecognizeBlock（S1）识别，
+                // 否则第一遍会用空的 BlockName/MatchLevel=2 错误记录抢占 Handle，吞掉正确的 S1。
+                if (ent is BlockReference) return;
+
                 // 打散点：带 SOUTH/202101 编码的点实体（严格）；无编码需开关。
                 if (!codeHit && !_o.AllowUncoded) return;
                 Point3d pos;
@@ -162,7 +167,9 @@ namespace CadSectionTool.Services
                 {
                     Position = ToPlanar(pos),
                     EntityZ = pos.Z,
-                    HasZ = IsFinite(pos.Z) && Math.Abs(pos.Z) > _o.ZeroTolerance,
+                    // V3.41.0 / G-10：读到了有限 Z 即为有效实测，Z=0 不再丢弃。
+                    // 与 |z| 零值阈值分开：零值语义由 CassElevationResolver 的 zComparable 处理。
+                    HasZ = IsFinite(pos.Z),
                     Handle = SafeHex(SafeHandle(ent)),
                     Layer = layer,
                     BlockName = "",
@@ -201,7 +208,9 @@ namespace CadSectionTool.Services
                 {
                     Position = ToPlanar(pos),
                     EntityZ = pos.Z,
-                    HasZ = IsFinite(pos.Z) && Math.Abs(pos.Z) > _o.ZeroTolerance,
+                    // V3.41.0 / G-10：读到了有限 Z 即为有效实测，Z=0 不再丢弃。
+                    // 与 |z| 零值阈值分开：零值语义由 CassElevationResolver 的 zComparable 处理。
+                    HasZ = IsFinite(pos.Z),
                     Handle = SafeHex(SafeHandle(br)),
                     Layer = layer,
                     BlockName = effName,
@@ -287,7 +296,19 @@ namespace CadSectionTool.Services
         {
             if (rp.AuditCode == CassAuditCodes.AmbiguousAnnotation) return; // 歧义点不自动入剖面
             string key = string.IsNullOrEmpty(rp.Handle) ? Guid.NewGuid().ToString("N") : rp.Handle;
-            if (!_handles.Add(key)) return; // Handle 去重
+            if (!_handles.Add(key))
+            {
+                // V3.41.0 / G-03：Handle 已存在时不简单丢弃——保留信息更完整/优先级更高的记录。
+                // MatchLevel 1=S1(GC200块) 优于 2=S2(散点) 优于 3=S3。S1 到达时替换先到的 S2/S3。
+                for (int i = 0; i < _points.Count; i++)
+                {
+                    if (!string.Equals(_points[i].Handle, rp.Handle, StringComparison.Ordinal)) continue;
+                    if (rp.MatchLevel < _points[i].MatchLevel)
+                        _points[i] = rp;
+                    break;
+                }
+                return;
+            }
             _points.Add(rp);
         }
 

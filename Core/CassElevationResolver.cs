@@ -39,14 +39,19 @@ namespace CadSectionTool.Core
         /// <summary>
         /// 结合模式默认裁决。hasText/hasZ 表示该来源是否"存在且被解析成功"；
         /// textValue/zValue 即使无效也会传入，由本函数做有限性与零值判定。
-        /// ucsZ 用于 Z 零值判定（|Ez-ucsZ| > ZeroTolerance 才算有效 Z）。
+        /// V3.41.0 / G-10：读到了 Z=0 就是有效实测，HasZ 与 |z| 阈值分开。
+        /// ucsZ 仅用于判断"是否触发与注记的一致性/冲突裁决"——Z≈ucsZ 时不参与比较，
+        /// 但缺注记/仅 Z 模式仍保留该实测值（0 也是高程）。
         /// </summary>
         public static CassElevationDecision CombineTextFirst(
             bool hasText, double textValue,
             bool hasZ, double zValue, double ucsZ)
         {
             bool textValid = hasText && IsFinite(textValue);
-            bool zValid = hasZ && IsFinite(zValue) && Math.Abs(zValue - ucsZ) > ZeroTolerance;
+            // G-10：ZValid 只表示"读到了有限 Z"，不再因 Z≈ucsZ 而丢弃。
+            bool zValid = hasZ && IsFinite(zValue);
+            // 是否参与注记一致性/冲突比较：需要非零偏离 ucsZ。
+            bool zComparable = zValid && Math.Abs(zValue - ucsZ) > ZeroTolerance;
 
             CassElevationDecision d = new CassElevationDecision();
             d.TextValid = textValid;
@@ -63,8 +68,8 @@ namespace CadSectionTool.Core
                 return d;
             }
 
-            // ① 两者有效且一致
-            if (textValid && zValid)
+            // ① 两者有效且一致（Z 需可比，避免 Z=0 与注记 55.5 误判为硬冲突）
+            if (textValid && zComparable)
             {
                 double delta = Math.Abs(textValue - zValue);
                 d.ConflictDelta = delta;
@@ -94,8 +99,8 @@ namespace CadSectionTool.Core
                 return d;
             }
 
-            // ② 注记有、Z 无效 → 采用注记
-            if (textValid && !zValid)
+            // ② 注记有、Z 不可比（缺失或≈ucsZ，含实测 0）→ 采用注记
+            if (textValid)
             {
                 d.HasValue = true;
                 d.ChosenElevation = textValue;
@@ -104,7 +109,7 @@ namespace CadSectionTool.Core
                 return d;
             }
 
-            // ③ 注记缺、Z 有效 → 采用 Z
+            // ③ 注记缺、Z 有效（含实测 0）→ 采用 Z
             d.HasValue = true;
             d.ChosenElevation = zValue;
             d.ElevationSource = 0;
@@ -167,13 +172,13 @@ namespace CadSectionTool.Core
             return d;
         }
 
-        /// <summary>EntityZOnly：只认实体 Z（同样做零值判定）。</summary>
+        /// <summary>EntityZOnly：只认实体 Z。V3.41.0 / G-10：Z=0 是有效实测，不再因零值丢弃。</summary>
         public static CassElevationDecision EntityZOnly(
             bool hasZ, double zValue, double ucsZ)
         {
             CassElevationDecision d = new CassElevationDecision();
             d.TextValid = false;
-            d.ZValid = hasZ && IsFinite(zValue) && Math.Abs(zValue - ucsZ) > ZeroTolerance;
+            d.ZValid = hasZ && IsFinite(zValue);
             d.ZValue = zValue;
             if (!d.ZValid)
             {

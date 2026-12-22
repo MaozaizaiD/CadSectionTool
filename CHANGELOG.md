@@ -1,3 +1,11 @@
+## 3.39.0.21 - 2026-12-22（V3.41.0 深度审计第二轮 · CASS 与采集几何正确性 · 内部标记 V3.41.0）
+0. 依据深度审计方案与多轮迭代规划，执行第二轮 V3.41.0（G 系列 CASS 采集几何 15 项）。对外发布号 3.39.0、界面构建号 v3.39.0.21 不变；内部代码标记 V3.41.0。按冻结规则新建 `V3.39.0-GA-20261222-V341`，取代 V340 基线（不覆盖旧件）。
+1. **G-01/G-02 范围口径与物理点唯一**：抽出 `CassStationPolicy.ResolveEffectiveRadiusMeters` 单一真相，采样/前筛/网格/统计同口径；物理点跨站位引用去重、空 Handle 稳定回填。TDD 红→绿 + 最小复现双证据（原自动/手动范围漏点、单点输出 7 个重复点 → 均归零）。
+2. **G-03/G-04/G-05 识别与几何**：第一遍跳过 BlockReference 避免错误 S2 抢占 S1、AddPoint 保留更优记录；3D 曲线剖线抬到曲线 Z 中点做 XY 投影求交（恒定 Z=500 等高线不再整段漏采）；嵌套块局部包围盒经祖先组合矩阵变换到 WCS 后再预筛（`CorridorCull.TransformBox` CAD-free 行为测试）。
+3. **G-06/G-07/G-10/G-11/G-12 高程与抽稀**：零高程参与插值（0→10 中点=5）；弧长采样改 `GetPointAtDist`；CASS 实测 Z=0 保留（HasZ 与 \|z\| 阈值分开）；共线抽稀容差改点到直线距离（大跨度凸点不误删）；同里程只留垂距最小者。旧契约 AF3/C17 按新语义正确更新。
+4. **G-08/G-09/G-13/G-14/G-15 状态与完整性**：顶层实体不占嵌套上限且超限显式 Truncated；折点重复交点去重；混合里程桶用实际解析 Δ（统一 `ResolveDeltaForOptions`）；手动间距工程钳制 [0.5,500]m；异常/取消/截断 fail-visible，不再称「采集完成」。新增 CAD-free `NestedScanCounter` / `IntersectionDedupTracker` / `CollectionCompleteness`。
+5. **验证**：selfcheck 10/10 PASS（单测 1822→1854，FullUiProbe 12 Form/35 PNG ALL_OK，三目标 0 错 0 警）；六处 DLL 哈希一致；冻结清单 14/14 复核通过。真实脱敏 CASS DWG / 逐版真机 / A-B 双会话按边界挂账，不以静态结论冒充真机。
+
 ## 3.39.0.21 - 2026-12-22（V3.40.0 深度审计纠正版第一轮 · 状态隔离 + 门禁地基 · 内部标记 V3.40.0）
 0. 依据《CAD插件_深度审计与下一步开发方案_20261222.md》与多轮迭代规划，执行首版 V3.40.0（R1 状态隔离 + R5 门禁地基）。对外发布号 3.39.0、界面构建号 v3.39.0.21 不变；本条以内部代码标记 V3.40.0 记录。按冻结规则新建 `V3.39.0-GA-20261222-V340`，取代 0938 基线。
 1. **S-01 跨图串数据（P0）**：新增 CAD-free 纯函数 `Core/DocumentScopeGuards.cs`（`DocClaim` / `CommitDecision` / `DeferredCommit.Evaluate`）。非模态窗口打开时捕获 `(DocId, revision)`，确认时按 claim.DocId 落账；文档已关闭/版本已变/非活动图则拒绝提交并保留草稿，绝不把“当前活动文档”当提交目标。主面板、地质窗、数据编辑窗全部接入 `CommitForDoc` / `CheckClaimForUi`。

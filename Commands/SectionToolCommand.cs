@@ -1866,7 +1866,8 @@ namespace CadSectionTool.Commands
 
             // 会话标记：界面与外部调用据此判断数据来自哪条链，避免静默混用。
             data.ProfileName = Utils.QpEngineRules.EngineName;
-            message = "QP 链采集完成：" + data.PointCount + " 个交点。";
+            // V3.41.0 / G-15：透传采集链的完整性判定消息（异常/取消/截断不再称"采集完成"）。
+            message = rawMsg;
             return data;
         }
 
@@ -1975,9 +1976,12 @@ namespace CadSectionTool.Commands
             if (!cass.Ok) { message = "混合模式：CASS 链失败（" + cass.Message + "），仅用等高线交点。"; }
 
             // ③ 里程桶合并（CAD-free 纯函数）
-            double bucket = CadSectionTool.Core.CassStationPolicy.MileageBucket(options.PlanScale > 0
-                ? CadSectionTool.Core.CassStationPolicy.DefaultDeltaForPlanScale(options.PlanScale)
-                : 5.0);
+            // V3.41.0 / G-13 · 必须用实际解析 Δ（含手动/CASS20m），与 sampler/collector 同口径。
+            double hybridDelta = CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(
+                options.PlanScale,
+                (CadSectionTool.Core.CassDensityPreset)options.CassDensityPreset,
+                options.CassManualDeltaText ?? "");
+            double bucket = CadSectionTool.Core.CassStationPolicy.MileageBucket(hybridDelta);
             List<CadSectionTool.Core.CassHybridMerge.Point> a = new List<CadSectionTool.Core.CassHybridMerge.Point>(contour.Count);
             foreach (VbaPointData vp in contour)
                 a.Add(new CadSectionTool.Core.CassHybridMerge.Point
@@ -2088,8 +2092,12 @@ namespace CadSectionTool.Commands
                 options.TerrainLayers, options.GeologyLayers, options.AditLayers,
                 (ZeroElevationMode)options.ZeroElevationMode);
             progress.Finish();
-            message = "QP 链采集完成：" + points.Count + " 个交点。" +
-                      (progress.Cancelled ? "（已取消，结果可能不完整）" : "");
+            // V3.41.0 / G-15：异常/取消/嵌套截断统一走完整性决策，不再一律称"采集完成"。
+            bool nestedTruncated = QpRuntime.LastScan != null && QpRuntime.LastScan.NestedTruncated;
+            CadSectionTool.Core.CollectionCompletenessDecision completeness =
+                CadSectionTool.Core.CollectionCompleteness.Decide(
+                    points.Count, progress.Cancelled, interpreter.LastHadError, nestedTruncated);
+            message = "QP 链" + completeness.Message;
             return points;
         }
 

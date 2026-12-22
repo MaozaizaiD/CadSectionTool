@@ -39,9 +39,14 @@ namespace CadSectionTool.Services
                 double k = unit.LengthFactor;
 
                 // 1) 识别 CASS 高程点（走廊包围盒预筛）
+                // V3.41.0 / G-01 · 前筛 pad 与采样器共用统一有效半径，删除 60m 硬编码，
+                // 避免手动范围 >60m 时候选在进入采样器前就被裁掉。
                 double[] coords = ToCoords(vertices);
                 CorridorCull.Box2 corridorRaw = CorridorCull.ProfileBBox(coords);
-                double pad = 60.0 / k; // 最大规则 C 范围 100m 的一半 + 余量
+                double autoDelta = CassStationPolicy.DefaultDeltaForPlanScale(options.PlanScale);
+                double delta = ResolveCollectorDelta(options, autoDelta);
+                double effRadius = EffectiveCollectorRadius(options, delta, autoDelta);
+                double pad = (effRadius + 1.0) / k;
                 CorridorCull.Box2 corridor = CorridorCull.Expand(corridorRaw, pad);
 
                 CassPointReader.Options ro = new CassPointReader.Options
@@ -80,9 +85,11 @@ namespace CadSectionTool.Services
                     DensityPreset = (CassDensityPreset)options.CassDensityPreset,
                     PlanScale = options.PlanScale,
                     ManualDeltaText = options.CassManualDeltaText ?? "",
-                    // 规则 C：手动米数框解释为「范围米数」；留空/非法则按 clamp(4Δ,20,100) 派生。
+                    // V3.41.0 / G-01 · 规则 C 手动米数框解释为「范围米数」；
+                    // 留空/非法传真正的 0 哨兵，由 sampler 统一派生 clamp(4Δ,20,100)。
+                    // 旧代码 ResolveManualOrAuto(...,0) 把非正数回落成 5，导致自动范围=5m 漏点。
                     RangeMeters = (CassPickRule)options.CassPickRule == CassPickRule.WithinRange
-                        ? CassStationPolicy.ResolveManualOrAuto(options.CassManualDeltaText ?? "", 0.0)
+                        ? ParsePositiveOrZero(options.CassManualDeltaText)
                         : 0.0,
                     PickRule = (CassPickRule)options.CassPickRule,
                     CombineMode = (CassElevationCombineMode)options.CassCombineMode,
@@ -187,6 +194,35 @@ namespace CadSectionTool.Services
                 Utils.Logger.Error("写 CASS 审计 CSV 失败", ex);
                 return false;
             }
+        }
+
+        /// <summary>V3.41.0 / G-01：手动米数框只接受有效正数，否则返回 0 哨兵（自动派生）。</summary>
+        private static double ParsePositiveOrZero(string text)
+        {
+            double v;
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v) &&
+                !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0)
+                return v;
+            return 0.0;
+        }
+
+        /// <summary>V3.41.0 / G-13：采集器侧 Δ 解析统一走 CassStationPolicy 唯一入口。</summary>
+        private static double ResolveCollectorDelta(Utils.QpProfileOptions options, double autoDelta)
+        {
+            return CassStationPolicy.ResolveDeltaForOptions(
+                options.PlanScale,
+                (CassDensityPreset)options.CassDensityPreset,
+                options.CassManualDeltaText ?? "");
+        }
+
+        /// <summary>V3.41.0 / G-01：采集器前筛半径，与 sampler 共用同一有效半径解析。</summary>
+        private static double EffectiveCollectorRadius(Utils.QpProfileOptions options, double delta, double autoDelta)
+        {
+            CassPickRule rule = (CassPickRule)options.CassPickRule;
+            double manualRange = rule == CassPickRule.WithinRange
+                ? ParsePositiveOrZero(options.CassManualDeltaText) : 0.0;
+            return CassStationPolicy.ResolveEffectiveRadiusMeters(rule, delta, autoDelta, manualRange);
         }
 
         private static string IntervalSourceName(CassDensityPreset p)

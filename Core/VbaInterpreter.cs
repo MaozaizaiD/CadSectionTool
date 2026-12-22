@@ -57,6 +57,10 @@ namespace CadSectionTool.Core
         private readonly HashSet<string> _addedSampleHandles = new HashSet<string>();
         // V3.5.0：分类段要判「有没有真实高程值」，必须与求交时的 UCS 原点同源。
         private double _lastUcsZ = 0.0;
+        // V3.41.0 / G-15：采集执行异常标志。有异常时结果只是部分点，不得称"采集完成"。
+        public bool LastHadError { get; private set; }
+        // V3.41.0 / G-09：折点重复交点去重（legacy 逐段法相邻段共享顶点会各求交一次）。
+        private readonly IntersectionDedupTracker _intersectionDedup = new IntersectionDedupTracker(1e-6);
 
         public VbaInterpreter(Document doc)
         {
@@ -88,6 +92,7 @@ namespace CadSectionTool.Core
             _unit = QpRuntime.ResolveUnit(_activeOptions);
             QpRuntime.ReportUnit(_unit);
             _addedSampleHandles.Clear();
+            _intersectionDedup.Reset();  // V3.41.0 / G-09
 
             // V3.1.1：完整 UCS 帧（原点 + X/Y 方向），不再只读 UCSORG 的 Z 分量。
             UcsFrame ucsFrame = QpRuntime.ReadUcsFrame();
@@ -137,6 +142,8 @@ namespace CadSectionTool.Core
                         QpRuntime.LastScan.SkippedLayers = new List<string>(_scanner.SkippedLayers);
                         QpRuntime.LastScan.TopLevelEntityCount = _scanner.TopLevelEntityCount;
                         QpRuntime.LastScan.Note = _scanner.Note;
+                        QpRuntime.LastScan.NestedTruncated = _scanner.NestedTruncated;
+                        QpRuntime.LastScan.NestedVisitedCount = _scanner.NestedVisitedCount;
                         Utils.Logger.Info("采集前置扫描：块内曲线 " + _scanner.Curves.Count +
                                           " 条 / 高程注记 " + _scanner.Texts.Count +
                                           " 条 / 高程点 " + _scanner.ElevationPoints.Count + " 个");
@@ -374,6 +381,8 @@ namespace CadSectionTool.Core
             }
             catch (Exception ex)
             {
+                // V3.41.0 / G-15：异常不再被静默吞掉——显式标记，交调用方判为部分结果。
+                LastHadError = true;
                 Utils.Logger.Error("ExecuteInciSepL 执行异常", ex);
             }
             finally
@@ -911,25 +920,14 @@ namespace CadSectionTool.Core
             int extOption, ZeroElevationMode zeroMode, int colorIndex, double accumulatedLength,
             ProfileSpine distanceSpine = null, double extendDist = 0)
         {
-            sl.Elevation = 0;
             Curve curve = ent as Curve;
             if (curve == null) return;
-
-            Point3dCollection eplPt = new Point3dCollection();
-            try
-            {
-                curve.IntersectWith(sl, (Intersect)extOption, eplPt, IntPtr.Zero, IntPtr.Zero);
-            }
-            catch (Exception ex)
-            {
-                Utils.Logger.Debug($"3D 曲线求交失败：{ex.Message}");
-                return;
-            }
 
             // 原实现把垂直探测线硬编码为 Z=0..100，矿山地形高程超过 100 m 时
             // 永远求不到交点，zValue 恒为 0。这里按曲线自身 Z 包围盒动态取范围。
             double zMin = -1.0;
             double zMax = 100.0;
+            double curveZMid = 0.0;
             try
             {
                 Extents3d ext = curve.GeometricExtents;
@@ -939,9 +937,29 @@ namespace CadSectionTool.Core
                 {
                     zMin = lo;
                     zMax = hi;
+                    curveZMid = (ext.MinPoint.Z + ext.MaxPoint.Z) / 2.0;
                 }
             }
             catch { /* 包围盒不可用时保留保守默认值 */ }
+
+            // V3.41.0 / G-04 · 在 XY 投影平面求交：把剖线临时抬到曲线 Z 范围中点，
+            // 恒定 Z=500 的 3D 等高线/样条才会产生应有的 XY 穿越点；Z=0 固定剖线会整段漏采。
+            // 原 sl.Elevation=0 强制穿过 Z=0，非零高程实体不产生交点。
+            double savedElevation = sl.Elevation;
+            sl.Elevation = curveZMid;
+            Point3dCollection eplPt = new Point3dCollection();
+            try
+            {
+                curve.IntersectWith(sl, (Intersect)extOption, eplPt, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Debug($"3D 曲线求交失败：{ex.Message}");
+            }
+            finally
+            {
+                sl.Elevation = savedElevation;  // 恢复剖线，避免污染后续实体求交
+            }
 
             for (int fi = 0; fi < eplPt.Count; fi++)
             {
@@ -1057,6 +1075,11 @@ namespace CadSectionTool.Core
                 distance = Math.Sqrt(Math.Pow(pt.X - slsX, 2) + Math.Pow(pt.Y - slsY, 2)) * ps + accumulatedLength;
             ipElmnt[3] = distance;
             ipElmnt[4] = handle;
+
+            // V3.41.0 / G-09 · legacy 逐段法折点重复点去重（N9 脊线法不产生此类重复，跳过）。
+            // 只与上一落账点比，里程/Handle/高程全同才跳过，避免误删真实同里程点。
+            if (distanceSpine == null && !_intersectionDedup.TryAdd(distance, handle, elevation))
+                return;
 
             ipCol.Add(ipElmnt);
         }

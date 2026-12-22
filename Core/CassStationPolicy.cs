@@ -75,6 +75,22 @@ namespace CadSectionTool.Core
             return rule == 2 || density == 2;
         }
 
+        /// <summary>
+        /// V3.41.0 / G-14 · 手动间距的工程边界钳制：有效正数限 [0.5, 500] m。
+        /// 极小正数（如 1e-6）会让站位生成百万级、GridIndex span 溢出导致 OOM；
+        /// 超大值失去采集意义。非法值（NaN/∞/≤0）统一回落下限 0.5。
+        /// </summary>
+        public const double MinManualDelta = 0.5;
+        public const double MaxManualDelta = 500.0;
+
+        public static double ClampManualDelta(double delta)
+        {
+            if (double.IsNaN(delta) || double.IsInfinity(delta) || delta <= 0) return MinManualDelta;
+            if (delta < MinManualDelta) return MinManualDelta;
+            if (delta > MaxManualDelta) return MaxManualDelta;
+            return delta;
+        }
+
         /// <summary>每站最近点搜索半径 = clamp(3Δ, 10, 50) m。</summary>
         public static double StationNearestRadius(double delta)
         {
@@ -85,6 +101,61 @@ namespace CadSectionTool.Core
         public static double RangeMeters(double delta)
         {
             return Clamp(4.0 * SanitizeDelta(delta), 20.0, 100.0);
+        }
+
+        /// <summary>
+        /// V3.41.0 / G-01 · 取点半径的唯一真相。
+        /// 采集器前筛、sampler 的 CorridorBBox / GridIndex.Query / offset 过滤 / UI 汇总
+        /// 必须全部调用本函数，消除"三段范围不一致"导致的漏点。
+        /// 规则 C（WithinRange）：手动范围 &gt;0 用它，否则派生 clamp(4Δ,20,100)。
+        /// 规则 A（OnLine）：线上容差（由调用方用 onLineTol 覆盖，这里给最小值 0.05）。
+        /// 规则 B（StationNearest）：clamp(3Δ,10,50)。
+        /// delta 为已解析的站位间距；autoDelta 为比例尺默认（规则 C 派生用）。
+        /// </summary>
+        public static double ResolveEffectiveRadiusMeters(
+            CassPickRule rule, double delta, double autoDelta, double manualRange)
+        {
+            double d = SanitizeDelta(delta);
+            switch (rule)
+            {
+                case CassPickRule.WithinRange:
+                    if (!double.IsNaN(manualRange) && !double.IsInfinity(manualRange) && manualRange > 0.0)
+                        return manualRange;
+                    return RangeMeters(d > 0 ? d : autoDelta);
+                case CassPickRule.OnLine:
+                    return 0.05; // 实际线上容差由 Options.OnLineTolMeters 决定，此处仅为下限
+                case CassPickRule.StationNearest:
+                default:
+                    return StationNearestRadius(d);
+            }
+        }
+
+        /// <summary>
+        /// V3.41.0 / G-13 · 站位间距 Δ 的唯一解析入口。
+        /// sampler 取点、collector 前筛、混合模式里程桶合并必须共用本函数，
+        /// 消除「桶按比例尺默认 Δ、实际采样按手动 Δ」导致的重复/误删地形点。
+        /// Cass20m→20；Manual→有效正数钳制到 [0.5,500]，非法回落 auto；
+        /// Auto→若间距文本有正数则用它（兼容旧语义），否则 auto。
+        /// </summary>
+        public static double ResolveDeltaForOptions(
+            double planScale, CassDensityPreset preset, string manualText)
+        {
+            double autoDelta = planScale > 0.0 ? DefaultDeltaForPlanScale(planScale) : 5.0;
+            switch (preset)
+            {
+                case CassDensityPreset.Cass20m:
+                    return 20.0;
+                case CassDensityPreset.Manual:
+                    double m;
+                    if (double.TryParse(manualText, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out m) &&
+                        !double.IsNaN(m) && !double.IsInfinity(m) && m > 0.0)
+                        return ClampManualDelta(m);
+                    return autoDelta;
+                case CassDensityPreset.Auto:
+                default:
+                    return ResolveManualOrAuto(manualText ?? "", autoDelta);
+            }
         }
 
         /// <summary>同里程合并桶 = clamp(0.1Δ, 0.1, 1.0) m。</summary>
