@@ -35,8 +35,10 @@ toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "v3.39.0.21"
-internal_marker: "V3.42.0"
-freeze_baseline: "V3.39.0-GA-20261222-V342"
+internal_marker: "V3.43.0"
+freeze_baseline: "V3.39.0-GA-20261222-V343"
+release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
+gate_run_id: "b36283f261f7097e19e765042e844338a23bc2da4873b164adf396fba8ac5deb"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
@@ -52,8 +54,10 @@ primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"
 autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
 dll_md5_net8: 0ed55a7bc3be7660978d467995edb186
-dll_md5_net48_debug: 85f26f86...       # 完整值见 selfcheck.py EXPECT_MD5
+dll_md5_net48_debug: 85f26f86...       # 完整值见 release.json artifacts（不再从 selfcheck.py 读）
 dll_md5_net48_release: f9b407da...
+render_budget: "36 案例逐项审批基线：出框 6 / 压图例 2 已登记，目标 0 挂账"
+unit_test_result: "selfcheck_out/unit_test_result.json (cad-section-tool.unit-tests/1)"
 ```
 
 ---

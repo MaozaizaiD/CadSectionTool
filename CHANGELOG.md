@@ -1,3 +1,13 @@
+## 3.39.0.21 - 2026-12-22（V3.43.0 深度审计第四轮 · 门禁发布可信化 · 内部标记 V3.43.0）
+0. 依据深度审计方案与多轮迭代规划，执行第四轮 V3.43.0（Q 系列门禁可信化 + R6 本机可用项）。产品源码未改，三目标 DLL 沿用 V3.42.0 锁版；对外发布号 3.39.0 不变。按冻结规则新建 `V3.39.0-GA-20261222-V343`，不覆盖 V342 基线。
+1. **release.json 单一真相（Q-06/Q-04）**：新增 `release.json` + `release_manifest.py`（init/verify/seal），集中版本、门禁数、单测数、三目标 MD5/SHA256/大小、渲染预算、冻结清单；selfcheck / ci.py / ci_run_tests / ci_run_selfcheck / ci_verify_build / stage_delivery 全部改为从它读取，删除各处硬编码。封印 `gate_run_id` 只绑定结构化 gate 状态与 DLL 摘要，不受日志时间戳/detail 文本漂移影响。
+2. **渲染 QC 硬预算（Q-03）**：`render_suite.py` 删除旧 QC 内容寻址缓存路径，每次全新临时目录实跑两轮并逐文件 sha256 比对；缓存键含渲染器/QC 代码/渲染预算/manifest/全部 PNG 摘要，仅作取证不复用。`selfcheck.py` 按总计 + 逐案例（36）+ 逐功能域（10）四指标独立卡死 `out_of_frame/legend_overlap/title_overlap/overlap_area`，禁止一案改善抵消另一案恶化。当前出框 6、压图例 2 如实列入审批基线，目标 0 另列渲染改进挂账，不冒充已消除。
+3. **交付证据绑定（Q-04）**：`stage_delivery.py` 严格解析 `build_result.json`（verdict=PASS、fail=skip=0、gate_count=expect）并核对版本、封印 ID、结构化单测结果；同时核对源/部署包/交付包/冻结四处 DLL 的 SHA256、大小与版本；冻结目录只允许新建不允许覆盖。
+4. **单测结构化（Q-06）**：`Tests/Program.cs` 输出 `unit_test_result.json`（schema / passed / failed / 耗时 / 编译产物 SHA256 / 1873 条逐用例台账），selfcheck 与 CI 不再从自由文本搜 `passed:`；新增 `test_assertion_inventory.py` 披露源码护栏占比（词法统计 1718 处 Check 中 102 处为源码字符串护栏，5.9%），该类护栏不计入行为回归数。
+5. **故障注入实证（N4）**：三项注入均验证门禁会 FAIL——渲染预算收紧（out_of_frame 2>0）、渲染器 QC 代码被改（出框 +1）、封印 ID 篡改；恢复后全部回到 10/10 PASS。日志 `_v343_fault_injection.log`。
+6. **验证**：selfcheck 10/10 PASS（单测 1873/0，FullUiProbe 12 Form/35 PNG ALL_OK，36 案例两轮逐位一致），stage_delivery failed=0，冻结清单与四处摘要一致；live DLL MD5/SHA256 与封印一致；真实 CAD 会话工作流走查 14/14 PASS，测试后已关闭 CAD 现场。Q-01/Q-02/Q-05 地基沿用 V3.40/V3.42，本次未重复改动。
+7. **边界**：2016–2024 逐版真机、CASS 真实 DWG、de-DE 区域 CSV、Excel 重存公式、DPI 150/200%、读屏、签名/Autoloader/经典 Ribbon 仍按用户材料排期挂账；出框/压图例归零列入渲染改进挂账。未以静态结论冒充真机验收。
+
 ## 3.39.0.21 - 2026-12-22（V3.42.0 深度审计第三轮 · 数据 I/O 与地质正确性 · 内部标记 V3.42.0）
 0. 依据深度审计方案与多轮迭代规划，执行第三轮 V3.42.0（I 系列数据 I/O 与地质 9 项）。对外发布号 3.39.0、界面构建号 v3.39.0.21 不变；内部代码标记 V3.42.0。按冻结规则新建 `V3.39.0-GA-20261222-V342`，取代 V341 基线（不覆盖旧件）。
 1. **I-01/I-02 CSV 统一**：新增 CAD-free `Core/CsvCodec.cs`（RFC4180 状态机：引号内 CR/LF、双引号转义、未闭合引号校验、记录起始行号；安全写入：公式前缀防护 + 引号/换行转义；InvariantCulture 数值）。四个 CSV 服务全部接入；TXT 的 Tab/CR/LF 转义；导入端去防护。

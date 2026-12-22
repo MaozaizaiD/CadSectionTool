@@ -26,17 +26,37 @@ namespace CadSectionTool.UnitTests
     {
         private static int _passed;
         private static readonly List<string> _failures = new List<string>();
+        // V3.43.0 / Q-06：结构化逐用例台账（名字即稳定 ID），供门禁去重与追溯。
+        private static readonly List<string> _caseNames = new List<string>();
 
         private static void Check(string name, bool condition)
         {
+            _caseNames.Add(name);
             if (condition) _passed++;
             else _failures.Add(name);
         }
 
         private static void CheckNoThrow(string name, Action action)
         {
+            _caseNames.Add(name);
             try { action(); _passed++; }
             catch (Exception ex) { _failures.Add(name + " -> " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        private static string JsonEscape(string s)
+        {
+            if (s == null) return "";
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c == '\r') sb.Append("\\r");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c == '\t') sb.Append("\\t");
+                else if (c < 32) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         public static int Main(string[] args)
@@ -79,6 +99,7 @@ namespace CadSectionTool.UnitTests
                 return CadSectionTool.Tests.GeologyRenderSuite.WriteSuite(suiteDir);
             }
 
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             TestLayerPatternMatcher();
             TestGeometry();
             TestSectionData();
@@ -155,12 +176,51 @@ namespace CadSectionTool.UnitTests
             TestV342GeologyImport(args);
             TestV342ExportAndDesens(args);
 
+            sw.Stop();
             Console.WriteLine("==================== TEST SUMMARY ====================");
             Console.WriteLine("passed: " + _passed);
             Console.WriteLine("failed: " + _failures.Count);
             foreach (string f in _failures)
                 Console.WriteLine("  [FAIL] " + f);
             Console.WriteLine("=====================================================");
+
+            // V3.43.0 / Q-06：统一 JSON schema，门禁不再从自由文本搜 passed/failed。
+            try
+            {
+                string projectRoot = FindProjectRoot() ?? ".";
+                string repoRoot = Directory.GetParent(projectRoot)?.FullName ?? projectRoot;
+                string outDir = Path.Combine(repoRoot, "selfcheck_out");
+                if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+                string srcHash = "unknown";
+                try
+                {
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var fs = File.OpenRead(Assembly.GetExecutingAssembly().Location))
+                        srcHash = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                }
+                catch { }
+                var j = new StringBuilder();
+                j.Append("{\n  \"schema\": \"cad-section-tool.unit-tests/1\",\n");
+                j.Append("  \"passed\": ").Append(_passed).Append(",\n");
+                j.Append("  \"failed\": ").Append(_failures.Count).Append(",\n");
+                j.Append("  \"elapsed_ms\": ").Append(sw.ElapsedMilliseconds).Append(",\n");
+                j.Append("  \"source_sha256\": \"").Append(srcHash).Append("\",\n");
+                j.Append("  \"cases\": [");
+                for (int i = 0; i < _caseNames.Count; i++)
+                {
+                    if (i > 0) j.Append(",");
+                    j.Append("\n    \"").Append(JsonEscape(_caseNames[i])).Append("\"");
+                }
+                j.Append("\n  ],\n  \"failures\": [");
+                for (int i = 0; i < _failures.Count; i++)
+                {
+                    if (i > 0) j.Append(",");
+                    j.Append("\n    \"").Append(JsonEscape(_failures[i])).Append("\"");
+                }
+                j.Append("\n  ]\n}\n");
+                File.WriteAllText(Path.Combine(outDir, "unit_test_result.json"), j.ToString(), new UTF8Encoding(false));
+            }
+            catch { }
             return _failures.Count == 0 ? 0 : 1;
         }
 
