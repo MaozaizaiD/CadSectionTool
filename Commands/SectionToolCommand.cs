@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Runtime.CompilerServices;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
@@ -671,6 +673,18 @@ namespace CadSectionTool.Commands
             // 回退路径保持原行为，任何环境下 QP / QPPAL / PM 都能打开工作台。
             if (UI.MainPaletteHost.Show())
             {
+                // V3.40.0 / S-06 · 停靠宿主重试成功后，关闭并清理首次失败时创建的
+                // 独立回退窗体，避免同时存在两个 MainPaletteForm（各有 _busy/_currentData/事件订阅）。
+                if (_mainPalette != null)
+                {
+                    try
+                    {
+                        if (!_mainPalette.IsDisposed) { _mainPalette.Hide(); _mainPalette.Close(); }
+                        _mainPalette.Dispose();
+                    }
+                    catch (System.Exception ex) { Utils.Logger.Debug("关闭回退主面板失败：" + ex.Message); }
+                    _mainPalette = null;
+                }
                 ed.WriteMessage("\n[剖面工具] 工作台已显示（" + UI.MainPaletteHost.ModeText + "）。");
                 return;
             }
@@ -811,6 +825,20 @@ namespace CadSectionTool.Commands
         // C05 · 当前地质录入归属的文档键；换图时先存旧键再恢复新键，实现按文档隔离。
         private static string _activeGeologyKey = null;
 
+        // V3.40.0 / S-04 · 稳定文档身份：Document 实例 → 稳定 DocId。
+        // ConditionalWeakTable 以 Document 实例为弱引用键：SaveAs 后实例不变 → DocId 不变（消除脱钩），
+        // 文档关闭被 GC 后条目自动回收，不依赖 Name（可变字符串）。
+        // _docIdRegistry 承载分配/释放的确定性语义，行为由 CAD-free 单测覆盖。
+        private sealed class DocIdHolder { public readonly string Id; public DocIdHolder(string id) { Id = id; } }
+        private static readonly ConditionalWeakTable<Document, DocIdHolder> _docIds
+            = new ConditionalWeakTable<Document, DocIdHolder>();
+        private static readonly DocumentIdentityRegistry _docIdRegistry = new DocumentIdentityRegistry();
+        private static readonly object _docIdLock = new object();
+
+        // V3.40.0 / S-01 · 数据版本号：每次按文档落账递增，供延迟提交判定"是否已被其他窗口改动"。
+        private static readonly Dictionary<string, int> _dataRevisionById =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// C05 · 地质录入的按文档隔离边界。所有缓存读写与文档切换事件都调用它；
         /// 幂等：同文档/空文档直接返回。IsolationEnabled=false 时整体 no-op（回退旧跨文档工作集口径）。
@@ -862,6 +890,11 @@ namespace CadSectionTool.Commands
                 {
                     _sectionDataCache.Add(doc, data);
                 }
+                // V3.40.0 / S-01 · 每次落账递增该文档的数据版本号。
+                string revKey = SessionKeyOf(doc);
+                int rev;
+                _dataRevisionById.TryGetValue(revKey, out rev);
+                _dataRevisionById[revKey] = rev + 1;
             }
         }
 
@@ -902,15 +935,178 @@ namespace CadSectionTool.Commands
             }
         }
 
-        /// <summary>A2 · 会话键只用于隔离，不写日志、不落盘（避免带出图纸名）。</summary>
+        /// <summary>
+        /// A2 · 会话键只用于隔离，不写日志、不落盘（避免带出图纸名）。
+        /// V3.40.0 / S-04：改用按 Document 实例的稳定 DocId，不再依赖可变的 doc.Name。
+        /// SaveAs 改名后实例不变 → 键不变 → 会话/地质录入不再脱钩；
+        /// 关闭文档后 ConditionalWeakTable 自动回收，重开同名文件得到新身份（空状态）。
+        /// </summary>
         public static string SessionKeyOf(Document doc)
         {
             if (doc == null) return CadSectionTool.Core.SectionSession.NoDocumentKey;
-            try { return CadSectionTool.Core.SectionSession.KeyFor(doc.Name); }
+            try
+            {
+                DocIdHolder holder = _docIds.GetValue(doc, d =>
+                {
+                    lock (_docIdLock)
+                    {
+                        // handle 用 Document 实例的运行时哈希（实例级稳定、与 Name 无关），
+                        // 分配与显示名无关的确定性 DocId。
+                        string handle = RuntimeHelpers.GetHashCode(d).ToString(
+                            System.Globalization.CultureInfo.InvariantCulture);
+                        return new DocIdHolder(_docIdRegistry.IdFor(handle, SafeDocName(d)));
+                    }
+                });
+                return holder.Id;
+            }
             catch (System.Exception ex)
             {
-                Utils.Logger.Debug("会话键回退到匿名键：" + ex.Message);
+                Utils.Logger.Debug("稳定会话键回退到匿名键：" + ex.Message);
                 return CadSectionTool.Core.SectionSession.NoDocumentKey;
+            }
+        }
+
+        /// <summary>S-04 · 仅在需要显示时读取 doc.Name；读取失败不抛异常。</summary>
+        private static string SafeDocName(Document doc)
+        {
+            try { return doc.Name ?? string.Empty; }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>V3.40.0 / S-01 · 打开非模态窗口时捕获的归属声明（只含稳定 id/版本/显示名）。</summary>
+        public static DocClaim NewClaim(Document doc)
+        {
+            if (doc == null) return new DocClaim(SectionSession.NoDocumentKey, 0, string.Empty);
+            string id = SessionKeyOf(doc);
+            int rev;
+            lock (_cacheLock) { _dataRevisionById.TryGetValue(id, out rev); }
+            return new DocClaim(id, rev, SafeDocName(doc));
+        }
+
+        /// <summary>当前数据版本号（按 docId）。</summary>
+        public static int RevisionOf(string docId)
+        {
+            if (string.IsNullOrEmpty(docId)) return 0;
+            lock (_cacheLock)
+            {
+                int rev;
+                return _dataRevisionById.TryGetValue(docId, out rev) ? rev : 0;
+            }
+        }
+
+        /// <summary>按稳定 id 反查文档是否仍存活（在缓存中且未释放）。</summary>
+        public static bool IsDocAlive(string docId)
+        {
+            if (string.IsNullOrEmpty(docId)) return false;
+            lock (_cacheLock)
+            {
+                foreach (var kv in _sectionDataCache)
+                    if (kv.Key != null && !kv.Key.IsDisposed &&
+                        string.Equals(SessionKeyOf(kv.Key), docId, StringComparison.OrdinalIgnoreCase))
+                        return true;
+            }
+            // 缓存里没有数据时，只要能按 id 找到活动文档也算存活。
+            Document active = Application.DocumentManager.MdiActiveDocument;
+            return active != null && !active.IsDisposed &&
+                   string.Equals(SessionKeyOf(active), docId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>当前活动文档稳定 id（仅用于判定，不用于提交目标）。</summary>
+        public static string ActiveDocId()
+        {
+            return SessionKeyOf(Application.DocumentManager.MdiActiveDocument);
+        }
+
+        /// <summary>
+        /// V3.40.0 / S-01 · 只判定不落账：供地质窗等"提交动作由窗体自身完成"的场景，
+        /// 在点确定前校验归属文档仍是活动文档且仍存活。判定逻辑复用 DeferredCommit。
+        /// </summary>
+        public static CommitDecision CheckClaimForUi(DocClaim claim)
+        {
+            if (claim == null)
+                return new CommitDecision { AllowCommit = false, RefreshActivePanel = false, Verdict = "none" };
+            // 地质窗要求"打开时的文档仍是当前活动文档"才允许提交（切走即拒绝）。
+            bool stillActive = string.Equals(claim.DocId, ActiveDocId(), StringComparison.OrdinalIgnoreCase);
+            CommitDecision d = DeferredCommit.Evaluate(
+                claim, stillActive ? claim.DocId : "<other>",
+                RevisionOf(claim.DocId), IsDocAlive(claim.DocId));
+            // 地质录入的 revision 由窗体内部表格维护，不随剖面数据 revision 变化；
+            // 这里只拦"切图/关闭"，不因剖面数据变化拒绝地质录入。
+            if (d.Verdict == "stale")
+                d = new CommitDecision { AllowCommit = true, RefreshActivePanel = true, Verdict = "ok" };
+            return d;
+        }
+
+        /// <summary>
+        /// V3.40.0 / S-01 · 延迟提交统一入口：按 claim 捕获的文档落账，
+        /// 绝不把"当前活动文档"当提交目标；判定逻辑由 CAD-free 的 DeferredCommit 提供。
+        /// 返回判定结果供 UI 决定是否刷新面板/提示用户。
+        /// </summary>
+        public static CommitDecision CommitForDoc(DocClaim claim, SectionData data)
+        {
+            if (claim == null)
+                return new CommitDecision { AllowCommit = false, RefreshActivePanel = false, Verdict = "none" };
+            CommitDecision decision = DeferredCommit.Evaluate(
+                claim, ActiveDocId(), RevisionOf(claim.DocId), IsDocAlive(claim.DocId));
+            if (decision.AllowCommit)
+            {
+                // 按 claim 捕获的文档实例落账，不经过 GetDoc()。
+                Document owner = FindDocById(claim.DocId);
+                if (owner != null)
+                {
+                    SaveCurrentSectionData(owner, data);
+                    SectionSession.MarkData(claim.DocId, data == null ? 0 : data.PointCount);
+                }
+                else decision = new CommitDecision { AllowCommit = false, RefreshActivePanel = false, Verdict = "closed" };
+            }
+            return decision;
+        }
+
+        /// <summary>按稳定 id 反查文档实例（用于按 claim 落账，不依赖当前活动文档）。</summary>
+        private static Document FindDocById(string docId)
+        {
+            if (string.IsNullOrEmpty(docId)) return null;
+            try
+            {
+                foreach (Document d in Application.DocumentManager)
+                {
+                    if (d == null || d.IsDisposed) continue;
+                    if (string.Equals(SessionKeyOf(d), docId, StringComparison.OrdinalIgnoreCase))
+                        return d;
+                }
+            }
+            catch { /* 枚举过程中文档集合变化 */ }
+            return null;
+        }
+
+        /// <summary>
+        /// V3.40.0 / S-03 · 文档销毁时按稳定 id 清理会话/地质/缓存三处状态，
+        /// 并释放 DocId 映射，保证重开同名文件从空状态开始。
+        /// </summary>
+        public static void OnDocumentDestroyed(Document doc)
+        {
+            if (doc == null) return;
+            string key = SessionKeyOf(doc);
+            lock (_cacheLock) { if (_sectionDataCache.ContainsKey(doc)) _sectionDataCache.Remove(doc); }
+            if (!string.IsNullOrEmpty(key))
+            {
+                CadSectionTool.Core.SectionSession.Remove(key);
+                CadSectionTool.Core.GeologyDocumentScope.Drop(key);
+                lock (_docIdLock)
+                {
+                    string handle = RuntimeHelpers.GetHashCode(doc).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture);
+                    _docIdRegistry.Release(handle);
+                }
+            }
+            lock (_docIdLock)
+            {
+                try { _docIds.Remove(doc); } catch { /* 文档已被回收时忽略 */ }
+            }
+            if (string.Equals(_activeGeologyKey, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeGeologyKey = null;
+                CadSectionTool.Core.GeologyStore.DiscardClearUndo();
             }
         }
 
@@ -931,6 +1127,43 @@ namespace CadSectionTool.Commands
             GeologyDocumentScope.Drop(key);
             // R3 · 撤销令牌按文档生效：重置/换文档后禁止跨图恢复旧录入。
             GeologyStore.DiscardClearUndo();
+        }
+
+        /// <summary>
+        /// V3.40.0 / S-02 · 采集源切换：让【全部已打开文档】的旧点集失效，
+        /// 不只当前活动文档。失效目标由 CAD-free 的 SourceInvalidation 确定性给出。
+        /// 返回被失效的文档数（供 UI 日志回执）。
+        /// </summary>
+        public static int ClearAllDocumentsForSourceChange()
+        {
+            var openDocs = new List<Document>();
+            var ids = new List<string>();
+            try
+            {
+                foreach (Document d in Application.DocumentManager)
+                {
+                    if (d == null || d.IsDisposed) continue;
+                    openDocs.Add(d);
+                    ids.Add(SessionKeyOf(d));
+                }
+            }
+            catch { /* 枚举时文档集合变化 */ }
+
+            // 确定性失效目标（去重 + 覆盖活动文档）。
+            var targets = SourceInvalidation.InvalidateTargets(ids, SessionKeyOf(
+                Application.DocumentManager.MdiActiveDocument));
+            foreach (Document d in openDocs)
+            {
+                string id = SessionKeyOf(d);
+                if (!targets.Contains(id)) continue;
+                lock (_cacheLock) { if (_sectionDataCache.ContainsKey(d)) _sectionDataCache.Remove(d); }
+                SectionSession.Reset(id);
+                GeologyDocumentScope.Drop(id);
+                lock (_cacheLock) { _dataRevisionById[id] = RevisionOf(id) + 1; }
+            }
+            _activeGeologyKey = null;
+            GeologyStore.DiscardClearUndo();
+            return targets.Count;
         }
 
         /// <summary>插件卸载：清空文档缓存、会话状态与地质/样品静态录入，并关闭所有工具窗口。</summary>
@@ -1905,13 +2138,15 @@ namespace CadSectionTool.Commands
                     UI.AcadDialogHelper.ShowModeless(preview);
                     System.Windows.Forms.DialogResult answer = UI.AcadDialogHelper.Confirm(
                         "已显示剖面预览（" + data.PointCount + " 点）。是否按预览生成剖面图？");
-                    CadSectionTool.Core.SectionSession.MarkPreviewed(sessionKey);
+                    // V3.40.0 / S-08 · 只有"确认通过"才标记已预览；点「否」不得置位，
+                    // 否则下次命中 alreadyPreviewed 直接跳过确认、把取消当通过。
                     if (answer != System.Windows.Forms.DialogResult.Yes)
                     {
                         message = "用户取消预览确认，未生成剖面图（图纸零新增实体）";
                         UI.AcadDialogHelper.SafeClose(preview);
                         return false;
                     }
+                    CadSectionTool.Core.SectionSession.MarkPreviewed(sessionKey);
                     UI.AcadDialogHelper.SafeClose(preview);
                 }
             }

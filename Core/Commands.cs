@@ -31,6 +31,41 @@ namespace CadSectionTool.Core
         private static readonly ThreadExceptionEventHandler _threadExceptionHandler = OnThreadException;
         private static bool _crashHandlersAttached;
 
+        // V3.40.0 / S-03 · 文档销毁时按稳定 DocId 清理会话/地质/缓存三处状态。
+        // 事件在插件生命周期只订阅一次，退订成对；真正的清理逻辑在
+        // SectionToolCommand.OnDocumentDestroyed（其判据由 CAD-free 单测覆盖）。
+        private static readonly DocumentCollectionEventHandler _docDestroyedHandler = OnDocumentDestroyed;
+        private static bool _docDestroyedAttached;
+
+        private static void OnDocumentDestroyed(object sender, DocumentCollectionEventArgs e)
+        {
+            try
+            {
+                if (e == null || e.Document == null) return;
+                CadSectionTool.Commands.SectionToolCommand.OnDocumentDestroyed(e.Document);
+            }
+            catch (System.Exception ex) { Utils.Logger.Error("文档销毁清理失败", ex); }
+        }
+
+        private static void AttachDocumentLifecycle()
+        {
+            if (_docDestroyedAttached) return;
+            try
+            {
+                AcadApp.DocumentManager.DocumentToBeDestroyed += _docDestroyedHandler;
+                _docDestroyedAttached = true;
+            }
+            catch (System.Exception ex) { Utils.Logger.Error("订阅文档销毁事件失败", ex); }
+        }
+
+        private static void DetachDocumentLifecycle()
+        {
+            if (!_docDestroyedAttached) return;
+            try { AcadApp.DocumentManager.DocumentToBeDestroyed -= _docDestroyedHandler; }
+            catch (System.Exception ex) { Utils.Logger.Error("退订文档销毁事件失败", ex); }
+            finally { _docDestroyedAttached = false; }
+        }
+
         private static void OnDomainUnhandled(object sender, UnhandledExceptionEventArgs e)
         {
             try
@@ -81,6 +116,8 @@ namespace CadSectionTool.Core
             if (System.Threading.Interlocked.Exchange(ref _initializeGuard, 1) != 0) return;
             // A2 · 先装兜底再执行任何初始化逻辑，保证初始化期异常也能留痕。
             AttachCrashHandlers();
+            // V3.40.0 / S-03 · 订阅文档销毁事件，关闭/重开同名文件从空状态开始。
+            AttachDocumentLifecycle();
             // H3 · 把设置保存失败报告器接到 AutoCAD 命令行（服务层保持 CAD-free）。
             CadSectionTool.Services.SettingsService.ErrorReporter =
                 msg => CadSectionTool.UI.AcadDialogHelper.Error(msg);
@@ -121,6 +158,8 @@ namespace CadSectionTool.Core
             CadSectionTool.UI.MainPaletteHost.Shutdown();
             // 清理静态窗体、文档缓存与已关闭窗体的事件引用，避免卸载后残留窗口。
             CadSectionTool.Commands.SectionToolCommand.Shutdown();
+            // V3.40.0 / S-03 · 成对退订文档销毁事件。
+            DetachDocumentLifecycle();
             // A2 · 卸载时成对退订，避免重复 NETLOAD 叠加处理器。
             DetachCrashHandlers();
             // M5 · 复位初始化闸门：允许同一进程内再次 NETLOAD 后重新给出加载提示。

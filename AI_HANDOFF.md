@@ -51,9 +51,9 @@ published_commands: 23       # 另 2 条 DebugOnly: QPTEST / QPFULLTEST
 primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"
 autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
-dll_md5_net8: 47a5c5826874f560936d65cdbcf7df41
-dll_md5_net48_debug: 2e4206ec...       # 完整值见 selfcheck.py EXPECT_MD5
-dll_md5_net48_release: 3742fbfe...
+dll_md5_net8: 8be83f6af539bb9a7895135de8e771dc
+dll_md5_net48_debug: 8a807004...       # 完整值见 selfcheck.py EXPECT_MD5
+dll_md5_net48_release: 60dddbbf...
 ```
 
 ---
@@ -280,7 +280,7 @@ dotnet build CadSectionTool_net8.csproj -c Release -m:1 -nodeReuse:false
 - net48 Release：`bin\Release\CadSectionTool.dll`
 - net8 Release：`bin\Net8Release\CadSectionTool.dll`
 
-当前锁版 MD5（完整值见 `selfcheck.py` 的 `EXPECT_MD5`）：net48 Debug `2e4206ec…`、net48 Release `3742fbfe…`、net8 Release `47a5c5826874f560936d65cdbcf7df41`。三目标 0 错 0 警。
+当前锁版 MD5（完整值见 `selfcheck.py` 的 `EXPECT_MD5`）：net48 Debug `8a807004…`、net48 Release `60dddbbf…`、net8 Release `8be83f6af539bb9a7895135de8e771dc`。三目标 0 错 0 警。（V3.40.0 状态隔离纠正版 2026-12-22 重锁）
 
 ### 7.2 编译期注意
 

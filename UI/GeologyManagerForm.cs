@@ -7,6 +7,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.Geometry;
+using Autodesk.AutoCAD.ApplicationServices;
 using CadSectionTool.Core;
 using CadSectionTool.Services;
 
@@ -65,8 +66,26 @@ namespace CadSectionTool.UI
         /// <summary>「清空测斜」按钮置位：CommitTables 时不保留旧测斜序列。</summary>
         private bool _clearSurvey;
 
+        // V3.40.0 / S-01 · 打开地质窗时捕获归属文档；点确定时若已切图/文档已关，
+        // 拒绝写全局 GeologyStore，避免 A 的钻孔/产状被写进 B 的隔离作用域。
+        private readonly CadSectionTool.Core.DocClaim _claim;
+        private readonly Document _ownerDoc;
+
         public GeologyManagerForm()
         {
+            // V3.40.0 / S-01 · 在构造时捕获活动文档归属（只存稳定 id，不写日志/落盘）。
+            // 真机无文档或离屏探针（无 AutoCAD 运行时）下 DocumentManager 访问可能抛异常，
+            // 此时回退 null：NewClaim(null) 返回 NoDocumentKey，BtnOk 跳过闸门保持旧行为。
+            try
+            {
+                _ownerDoc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+            }
+            catch (System.Exception)
+            {
+                _ownerDoc = null;
+            }
+            _claim = CadSectionTool.Commands.SectionToolCommand.NewClaim(_ownerDoc);
+
             // UI 审查 L1：版本写法与主面板统一为小写 v3.39.0。
             Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（v3.39.0.21）";
             Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
@@ -1105,6 +1124,23 @@ namespace CadSectionTool.UI
 
         private void BtnOk_Click()
         {
+            // V3.40.0 / S-01 · 归属校验：捕获了有效文档时，若已切换到别的图或文档已关闭，
+            // 拒绝把本窗数据写入全局 GeologyStore，杜绝 A 的录入串到 B 的隔离作用域。
+            // 无有效文档（NoDocumentKey）时保持旧行为，不影响无文档入口。
+            if (_claim != null &&
+                !string.Equals(_claim.DocId, CadSectionTool.Core.SectionSession.NoDocumentKey,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                var decision = CadSectionTool.Commands.SectionToolCommand
+                    .CheckClaimForUi(_claim);
+                if (!decision.AllowCommit)
+                {
+                    CadSectionTool.UI.AcadDialogHelper.Info(
+                        "地质数据未保存：打开本窗口后已切换图纸或原图纸已关闭。\n" +
+                        "请切回原图纸后重新打开地质工具箱再确认。");
+                    return; // 保留表格草稿、不关闭窗口
+                }
+            }
             CommitTables();
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
             var snap = GeologyStore.Snapshot(verts);

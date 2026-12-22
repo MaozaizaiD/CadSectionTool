@@ -63,6 +63,7 @@
     <Compile Include="Core\ProfileRangePolicy.cs" />
     <Compile Include="Core\ElevationResolver.cs" />
     <Compile Include="Core\IntersectionCalculator.cs" />
+    <Compile Include="Core\DocumentScopeGuards.cs" />
     <Compile Include="Core\SectionData.cs" />
     <Compile Include="Core\ProfileSpine.cs" />
     <Compile Include="Core\TransactionHelper.cs" />

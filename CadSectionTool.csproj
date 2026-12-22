@@ -108,6 +108,7 @@
     <Compile Include="Services\GeologyCsvService.cs" />
     <Compile Include="Services\DataExportService.cs" />
     <Compile Include="Core\TransactionHelper.cs" />
+    <Compile Include="Core\DocumentScopeGuards.cs" />
     <Compile Include="Core\SectionData.cs" />
     <Compile Include="Core\ProfileSpine.cs" />
     <Compile Include="Core\ContourScanner.cs" />

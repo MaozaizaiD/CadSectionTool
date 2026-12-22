@@ -106,6 +106,10 @@ namespace CadSectionTool.UI
             InitializeComponent();
             InitUI();
             LoadSettingsToUI();
+            // V3.40.0 / S-02 · 构造后立即建立采集源基线，杜绝首次切换因 -1 基线不触发失效。
+            _lastSourceMode = CadSectionTool.Core.CassEnumGuard.SourceModeToIndex(
+                CadSectionTool.Core.CassEnumGuard.SourceModeForUi(
+                    SettingsService.Instance.Current.SourceMode));
             // [FullUiProbe] 探针进程没有 AutoCAD 活动文档：会话键固定为空串，
             // 文档切换事件订阅跳过。其余构造步骤与控件定义逐字保持产品源码。
             _sessionKey = "";
@@ -759,14 +763,33 @@ namespace CadSectionTool.UI
 
                 Log("打开数据编辑窗口...");
 
+                // V3.40.0 / S-01 · 打开时捕获归属声明（稳定 docId + 数据版本）。
+                // 确认时按 claim 落账，绝不把"当前活动文档"当提交目标：
+                // 切到 B 后 A 确认 → 写 A、不刷新 B；A 已关闭/版本已变 → 拒绝并保留草稿。
+                CadSectionTool.Core.DocClaim claim =
+                    CadSectionTool.Commands.SectionToolCommand.NewClaim(doc);
                 // 非模态工作窗口：编辑窗打开期间 CAD 绘图区保持可操作。
                 ProfileDataEditorForm form = new ProfileDataEditorForm(data);
                 AcadDialogHelper.ShowModelessSingleton(form, () =>
                 {
                     if (form.DialogResult == DialogResult.OK && form.Confirmed)
                     {
-                        CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, form.ResultData);
-                        SetCurrentData(form.ResultData);
+                        var decision = CadSectionTool.Commands.SectionToolCommand
+                            .CommitForDoc(claim, form.ResultData);
+                        if (!decision.AllowCommit)
+                        {
+                            Log("提交被拒绝（源文档已关闭或数据已被其他窗口改动），本次编辑未落账，请重新打开编辑。");
+                            form.Dispose();
+                            return;
+                        }
+                        // 仅当活动文档就是 claim 文档时才刷新面板，杜绝切图后污染 B 的显示。
+                        if (decision.RefreshActivePanel)
+                        {
+                            _currentData = form.ResultData;
+                            RefreshEffectiveRange();
+                            PrefillRulerRange(form.ResultData);
+                            RefreshDataGrid();
+                        }
                         Log($"数据已更新，当前 {form.ResultData.PointCount} 个交点。");
                         // V3.7.1：编辑器 → 主面板的编辑回执。表格已由 SetCurrentData 刷新，
                         // 这里补上同一口径的分类统计与语义重算点数，形成双向闭环。
@@ -1497,9 +1520,15 @@ namespace CadSectionTool.UI
             {
                 if (sourceChanged)
                 {
-                    ClearCurrentDataCore();
+                    // V3.40.0 / S-02 · 切源失效覆盖全部已打开文档，不只活动图；
+                    // 并同步清面板表格与地质录入，杜绝"切回旧源文档仍按新口径出图"。
+                    int invalidated = CadSectionTool.Commands.SectionToolCommand
+                        .ClearAllDocumentsForSourceChange();
+                    GeologyStore.Clear();
+                    _currentData = null;
+                    dataGridView.Rows.Clear();
                     Log("采集源已切换，" + DescribeSourceMode(SettingsService.Instance.Current) +
-                        "。旧采集数据已清空，请重新选择剖面线采集。");
+                        "。" + invalidated + " 张已打开图纸的旧采集数据已清空，请重新选择剖面线采集。");
                 }
                 var data = GetCurrentDataFromDoc(GetDoc());
                 if (data != null && _previewWindow != null && !_previewWindow.IsDisposed)
@@ -2040,11 +2069,17 @@ namespace CadSectionTool.UI
                 }
                 PreviewForm preview = new PreviewForm(data.Clone());
                 _previewWindow = preview;
+                // V3.40.0 / S-01 · 捕获预览归属：关闭旧预览窗时只标记捕获的文档，
+                // 不因切图后用 CurrentSessionKey() 把 B 误标为"已预览"。
+                CadSectionTool.Core.DocClaim previewClaim =
+                    CadSectionTool.Commands.SectionToolCommand.NewClaim(GetDoc());
                 AcadDialogHelper.ShowModeless(preview, () =>
                 {
                     if (_previewWindow == preview) _previewWindow = null;
                     // C2 · 预览标记写入会话，QpProfileEngine.Draw 的预览确认分支复用同一标记。
-                    CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
+                    // 仅当该文档仍存活时才标记，避免关闭后回写。
+                    if (CadSectionTool.Commands.SectionToolCommand.IsDocAlive(previewClaim.DocId))
+                        CadSectionTool.Core.SectionSession.MarkPreviewed(previewClaim.DocId);
                     AcadDialogHelper.SafeInvoke(this, () => RefreshStepState());
                     preview.Dispose();
                 });

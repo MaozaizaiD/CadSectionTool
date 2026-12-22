@@ -654,6 +654,8 @@ namespace CadSectionTool.UI
             }
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
+                if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
                 {
                     SectionPoint newPt = new SectionPoint();
@@ -684,6 +686,8 @@ namespace CadSectionTool.UI
             }
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
+                if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
                 {
                     SectionPoint newPt = new SectionPoint();
@@ -851,6 +855,8 @@ namespace CadSectionTool.UI
             BatchAdjustForm dlg = new BatchAdjustForm();
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
+                if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
                 {
                     foreach (DataGridViewRow row in dgvPoints.SelectedRows)
@@ -957,6 +963,9 @@ namespace CadSectionTool.UI
 
         private void RefreshGrid()
         {
+            // V3.40.0 / S-07 · 父窗已关闭/释放时，子窗的延迟回调不得再操作已释放控件，
+            // 否则抛 ObjectDisposedException 或让用户确认丢失。
+            if (IsDisposed || _currentData == null) return;
             // 重置绑定以刷新显示
             dgvPoints.DataSource = null;
             _bindingList = new BindingList<SectionPoint>(_currentData.Points);

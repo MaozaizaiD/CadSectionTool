@@ -129,6 +129,7 @@
     <Compile Include="..\..\Core\UiOptionCoverage.cs" Link="Src\Core\UiOptionCoverage.cs" />
     <Compile Include="..\..\Core\ElevationRangeForLog.cs" Link="Src\Core\ElevationRangeForLog.cs" />
     <Compile Include="..\..\Core\SectionSession.cs" Link="Src\Core\SectionSession.cs" />
+    <Compile Include="..\..\Core\DocumentScopeGuards.cs" Link="Src\Core\DocumentScopeGuards.cs" />
     <Compile Include="..\..\Core\StepState.cs" Link="Src\Core\StepState.cs" />
     <Compile Include="..\..\Core\LightPreflight.cs" Link="Src\Core\LightPreflight.cs" />
     <Compile Include="..\..\Core\CommandCatalog.cs" Link="Src\Core\CommandCatalog.cs" />

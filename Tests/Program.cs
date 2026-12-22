@@ -149,6 +149,7 @@ namespace CadSectionTool.UnitTests
             TestCassCore(args);
             TestP0P1HelpRibbon(args);
             TestHardeningA1ToA5(args);
+            TestV340StateIsolation(args);
 
             Console.WriteLine("==================== TEST SUMMARY ====================");
             Console.WriteLine("passed: " + _passed);
@@ -9907,6 +9908,57 @@ namespace CadSectionTool.UnitTests
                 Regex.IsMatch(pHost,
                     @"IsActive[\s\S]{0,240}_host != null && !_host\.IsDisposed");
             Check("重建前清理半死宿主、先隐藏再释放、IsActive 覆盖三件套（杜绝重复面板）", rebuildGuard);
+        }
+
+        // ------------------------------------------------------------------
+        // V3.40.0 · R1 状态隔离失败测试（TDD 红 → 绿）
+        // 深度审计方案 S-01/S-02/S-04 的行为级判据。骨架阶段这些断言【必须失败】，
+        // 修复 DeferredCommit/DocumentIdentityRegistry/SourceInvalidation 后转绿。
+        // ------------------------------------------------------------------
+        private static void TestV340StateIsolation(string[] args)
+        {
+            // --- S-01：切 B 后 A 确认，必须写 A 缓存，不得刷新 B 面板 ---
+            DocClaim claimA = new DocClaim("DOC-A", 3, "A.dwg");
+            // 场景1：A 仍是活动文档、版本未变 → 允许提交并刷新 A 面板。
+            CommitDecision same = DeferredCommit.Evaluate(claimA, "DOC-A", 3, true);
+            Check("V3.40.0 S-01 同文档确认：允许提交且刷新面板",
+                same.AllowCommit && same.RefreshActivePanel && same.Verdict == "ok");
+
+            // 场景2：切到 B 后 A 确认 → 允许提交到 A，但绝不刷新 B 面板。
+            CommitDecision switched = DeferredCommit.Evaluate(claimA, "DOC-B", 3, true);
+            Check("V3.40.0 S-01 切 B 后 A 确认：提交到 A 且不刷新 B 面板（B 数据不变）",
+                switched.AllowCommit && !switched.RefreshActivePanel);
+
+            // 场景3：A 已关闭 → 拒绝提交。
+            CommitDecision closed = DeferredCommit.Evaluate(claimA, "DOC-A", 3, false);
+            Check("V3.40.0 S-01 源文档已关闭：拒绝提交并保留草稿",
+                !closed.AllowCommit && !closed.RefreshActivePanel && closed.Verdict == "closed");
+
+            // 场景4：A 的数据版本已被其他窗口改动 → 拒绝提交（防止覆盖新值）。
+            CommitDecision stale = DeferredCommit.Evaluate(claimA, "DOC-A", 5, true);
+            Check("V3.40.0 S-01 版本已被改动：拒绝提交并保留草稿",
+                !stale.AllowCommit && stale.Verdict == "stale");
+
+            // --- S-04：稳定文档身份，SaveAs 改名后身份不变 ---
+            DocumentIdentityRegistry reg = new DocumentIdentityRegistry();
+            string idA1 = reg.IdFor("HANDLE-A", "A.dwg");
+            string idA2 = reg.IdFor("HANDLE-A", "A_SaveAs.dwg"); // 同一实例改名
+            Check("V3.40.0 S-04 SaveAs 改名后 DocId 不变（按 handle 记忆）",
+                !string.IsNullOrEmpty(idA1) && idA1 == idA2);
+            string idB = reg.IdFor("HANDLE-B", "B.dwg");
+            Check("V3.40.0 S-04 不同文档 DocId 不同", idB != idA1);
+            bool released = reg.Release("HANDLE-A");
+            string idA3 = reg.IdFor("HANDLE-A", "A.dwg");
+            Check("V3.40.0 S-04 关闭后释放，重开同名文件得到新身份（空状态）",
+                released && idA3 != idA1);
+            reg.Clear();
+
+            // --- S-02：切源失效必须覆盖全部已打开文档，不只活动文档 ---
+            List<string> targets = SourceInvalidation.InvalidateTargets(
+                new List<string> { "DOC-A", "DOC-B", "DOC-C" }, "DOC-A");
+            Check("V3.40.0 S-02 切源失效覆盖全部已打开文档（含非活动 B/C）",
+                targets != null && targets.Count == 3 &&
+                targets.Contains("DOC-A") && targets.Contains("DOC-B") && targets.Contains("DOC-C"));
         }
     }
 }

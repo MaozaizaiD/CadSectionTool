@@ -310,7 +310,7 @@ namespace CadSectionTool.UI
 
         }
 
-        private void SaveSettings()
+        private bool SaveSettings()
         {
             // 精度
             _settings.DistancePrecision = (int)numDistPrec.Value;
@@ -357,10 +357,23 @@ namespace CadSectionTool.UI
             SaveAnnotationSettings();
             SaveLayoutSettings();
 
+            // V3.40.0 / S-05 · 提交前把"外部快捷控件可写、本窗不管理"的字段从当前全局
+            // 同步回草稿，避免旧草稿整份 CopyFrom 回滚主面板/预览窗刚保存的修改。
+            // 这些字段由主面板快捷控件（ZeroElevationMode）与预览窗
+            // （HorizontalScale/VerticalScale）在非模态设置窗打开期间直接写全局。
+            var live = SettingsService.Instance.Current;
+            if (live != null)
+            {
+                _settings.ZeroElevationMode = live.ZeroElevationMode;
+                _settings.HorizontalScale = live.HorizontalScale;
+                _settings.VerticalScale = live.VerticalScale;
+            }
+
             // 只有点「确定」才把草稿提交到全局并写盘、广播刷新。
             SettingsService.Instance.Current.CopyFrom(_settings);
-            SettingsService.Instance.Save();
-            SettingsService.Instance.NotifySettingsUpdated();
+            bool saved = SettingsService.Instance.Save();
+            if (saved) SettingsService.Instance.NotifySettingsUpdated();
+            return saved;
         }
 
         #endregion
@@ -369,7 +382,14 @@ namespace CadSectionTool.UI
 
         private void btnOK_Click(object sender, EventArgs e)
         {
-            SaveSettings();
+            // V3.40.0 / S-09 · 保存失败时保留窗口与草稿、明确提示，不再谎报"已保存"并关窗。
+            bool saved = SaveSettings();
+            if (!saved)
+            {
+                AcadDialogHelper.Error("设置保存失败（配置文件写入被拒绝）。\n" +
+                    "本次修改未写入磁盘，请检查文件权限或稍后重试；窗口保持打开以保留草稿。");
+                return;
+            }
             this.DialogResult = DialogResult.OK;
             this.Close();
         }

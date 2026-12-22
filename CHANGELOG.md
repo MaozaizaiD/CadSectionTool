@@ -1,3 +1,16 @@
+## 3.39.0.21 - 2026-12-22（V3.40.0 深度审计纠正版第一轮 · 状态隔离 + 门禁地基 · 内部标记 V3.40.0）
+0. 依据《CAD插件_深度审计与下一步开发方案_20261222.md》与多轮迭代规划，执行首版 V3.40.0（R1 状态隔离 + R5 门禁地基）。对外发布号 3.39.0、界面构建号 v3.39.0.21 不变；本条以内部代码标记 V3.40.0 记录。按冻结规则新建 `V3.39.0-GA-20261222-V340`，取代 0938 基线。
+1. **S-01 跨图串数据（P0）**：新增 CAD-free 纯函数 `Core/DocumentScopeGuards.cs`（`DocClaim` / `CommitDecision` / `DeferredCommit.Evaluate`）。非模态窗口打开时捕获 `(DocId, revision)`，确认时按 claim.DocId 落账；文档已关闭/版本已变/非活动图则拒绝提交并保留草稿，绝不把“当前活动文档”当提交目标。主面板、地质窗、数据编辑窗全部接入 `CommitForDoc` / `CheckClaimForUi`。
+2. **S-02 切源失效不完整（P0）**：`SourceInvalidation.InvalidateTargets()` 遍历全部已打开文档；`ClearAllDocumentsSectionData()` 一次清全；`MainPaletteForm` 构造即初始化 `_lastSourceMode`，切源立即失效所有文档的旧点集。
+3. **S-04 稳定文档身份**：`ConditionalWeakTable<Document, DocIdHolder>` + `DocumentIdentityRegistry` 生成与显示名无关的 `DOC-NNNNNN`；`SessionKeyOf()` 改用稳定 DocId，SaveAs 改名不脱钩；订阅 `DocumentToBeDestroyed` 退订清理，重开同名文件为空状态。
+4. **S-05/S-06/S-07/S-08/S-09**：设置窗 `SaveSettings()` 改 bool、失败不关窗并同步外部可写字段；PaletteSet 成功路径关闭旧回退窗体；`ProfileDataEditorForm` 子窗回调加 `IsDisposed` 防御；`UsePreviewConfirm` 仅用户答 Yes 后标记已预览。
+5. **Q-01/Q-02 门禁地基**：`unit_test_cmd()` 每次显式 `dotnet build`，构建失败返回必失败命令（rc=97）硬 FAIL，绝不复用旧 exe；新鲜度扫描 csproj 全部 Compile 输入（含链接源码）；构建结果记入 gates；`EXPECT_UNIT_TESTS=1822`。
+6. **探针兼容 HOTFIX**：离屏 FullUiProbe 无 AutoCAD 运行时，geology 构造访问 DocumentManager 抛空引用；`GeologyManagerForm` 构造包裹 try-catch 回退 null；`FullUiProbe.csproj` 纳入 `DocumentScopeGuards.cs` 编译链接。
+7. **工程接线**：`DocumentScopeGuards.cs` 接入 net48 / net8 / 单测 / FullUiProbe 四套工程；`selfcheck.py` docstring 路径 `\U` 转义语法错误修复（改正斜杠）。
+8. 验证：三目标重编 0 错 0 警；单测 1814→**1822/0**（新增 S-01/S-02/S-04 行为测试，TDD 红→绿）；selfcheck 10/10 PASS；FullUiProbe 12 窗体/35 PNG ALL_OK；RENDER_SUITE 36/36；stage_delivery failed checks 0。
+9. 新锁版：net48 Debug `8a807004…`/783360、Release `60dddbbf…`/718848、net8 Release `8be83f6a…`/724480；selfcheck.py 与 deploy_v3390.ps1 同步。六处 MD5 一致（三目标编译 / 源码侧 bundle / Delivery bundle）。
+10. 边界：A/B 双会话真机与逐版真机按边界挂账，本轮以 CAD-free 行为测试 + 源码接线断言覆盖，不以静态结论冒充真机验证。
+
 ## 3.39.0.21 - 2026-12-22（ESC 白屏 / 重复面板修复 · 代码标记 V3.42.7）
 0. 修复主面板按 Esc 变白：停靠宿主下 MainPaletteForm 是 PaletteSet 子控件，Esc 触发 Close() 会销毁控件树。Esc 关闭改为仅对顶层窗体生效。修复再次输入 QP 出现两个窗口：Ensure() 重建前统一清理半死 PaletteSet/View/Host，先隐藏再释放；IsActive 覆盖三件套。对外发布号 3.39.0 不变；界面构建号 v3.39.0.20→v3.39.0.21，内部代码标记 V3.42.6→V3.42.7。
 
