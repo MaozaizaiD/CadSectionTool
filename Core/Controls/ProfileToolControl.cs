@@ -179,6 +179,12 @@ namespace CadSectionTool.Core
             _txtProfileLinetype.Enabled = false;
             _chkShowGridParam.Enabled = false;
             _chkBufferPercent.Enabled = false;
+
+            // V3.48.0 H1 · 诊断面板同属 PaletteSet 停靠态、固定像素绝对坐标布局，
+            // 与主面板同构：必须关闭字体自动缩放并锁定 96 DPI 基准像素，
+            // 否则 150% 缩放下 Point 字体被 GDI 放大 1.5 倍撑破固定像素控件（裁切/压盖/箭头错位）。
+            this.AutoScaleMode = AutoScaleMode.None;
+            CadSectionTool.UI.AcadDialogHelper.LockFontsToBaselinePixels(this);
         }
 
         private void InitializeWorker()

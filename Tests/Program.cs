@@ -3966,7 +3966,8 @@ namespace CadSectionTool.UnitTests
                 "PreviewTuning.StatusLines(",
                 "PreviewTuning.LegendRows()",
                 "DrawModePanel(e.Graphics, rect)",
-                "m.Elevation.ToString(\"F2\")"
+                // V3.48.0 L1/L2 · 显示数值固定 InvariantCulture
+                "m.Elevation.ToString(\"F2\", System.Globalization.CultureInfo.InvariantCulture)"
             };
             Check("E3 预览横幅 / 模式卡 / 车道 / 数值标签全部接线",
                 AllTokens(previewUi, previewTokens));
@@ -4181,7 +4182,19 @@ namespace CadSectionTool.UnitTests
             Check("C9 卸载脚本同时清理用户目录 / 全用户目录 / 旧版路径",
                 uninst.Contains("Autodesk\\ApplicationPlugins\\CadSectionTool.bundle") &&
                 uninst.Contains("C:\\Program Files\\Autodesk\\ApplicationPlugins") &&
-                uninst.Contains("Applications\\CadSectionTool.bundle"));
+                uninst.Contains("Applications\\CadSectionTool.bundle") &&
+                // V3.48.0 E1 · 5 份辅助 bat 统一 GBK + chcp 936 + CRLF（与交付 bat 同源防闪退）
+                (new[] { "运行C05文档切换.bat", "运行C08面板重试.bat", "运行F03业务真机.bat",
+                         "运行R2烟测.bat", "一键编译并测试.bat" }).All(f =>
+                {
+                    string fp = Path.Combine(root, "..", f);
+                    if (!File.Exists(fp)) return false;
+                    byte[] b = File.ReadAllBytes(fp);
+                    string s = System.Text.Encoding.GetEncoding(936).GetString(b);
+                    return s.Contains("chcp 936") && !s.Contains("chcp 65001") &&
+                           b.Count(x => x == '\r') == b.Count(x => x == '\n') &&
+                           b.Count(x => x == '\n') > 0;
+                }));
 
             // ---- D. 反向护栏：移除任一 token 必须失败 ----
             foreach (string t in hostNew)
@@ -7711,9 +7724,9 @@ namespace CadSectionTool.UnitTests
                 cad.Contains("_profileTextStyleId = textStyleId;") &&
                 cad.Contains("if (_profileTextStyleId != ObjectId.Null) text.TextStyleId = _profileTextStyleId;"));
             Check("V3.28.8 Z3 预览图面文字统一宋体",
-                pre.Contains("new Font(\"宋体\", 8F)") &&
-                pre.Contains("new Font(\"宋体\", 7F)") &&
-                pre.Contains("new Font(\"宋体\", 9F, FontStyle.Bold)"));
+                pre.Contains("PxFont(\"宋体\", 8F)") &&
+                pre.Contains("PxFont(\"宋体\", 7F)") &&
+                pre.Contains("PxFont(\"宋体\", 9F, FontStyle.Bold)"));
         }
 
         /// <summary>
@@ -8959,7 +8972,16 @@ namespace CadSectionTool.UnitTests
                 Rd("Tests/FullUiProbe/Src/MainPaletteForm.probe.cs").Contains("AcadDialogHelper.LockFontsToBaselinePixels(this)") &&
                 Rd("UI/AcadDialogHelper.cs").Contains("public static void LockFontsToBaselinePixels(Control root)") &&
                 Rd("UI/AcadDialogHelper.cs").Contains("System.Drawing.GraphicsUnit.Point") &&
-                Rd("UI/AcadDialogHelper.cs").Contains("System.Drawing.GraphicsUnit.Pixel"));
+                Rd("UI/AcadDialogHelper.cs").Contains("System.Drawing.GraphicsUnit.Pixel") &&
+                // V3.48.0 H1/H2/H3/H5 · 诊断面板接线 + 字体锁定工具举一反三加固
+                Rd("Core/Controls/ProfileToolControl.cs").Contains("this.AutoScaleMode = AutoScaleMode.None;") &&
+                Rd("Core/Controls/ProfileToolControl.cs").Contains("AcadDialogHelper.LockFontsToBaselinePixels(this)") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("LockGridFonts(") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("LockToolStripFonts(") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("HookControlAdded(") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("ReleaseRetiredFonts(") &&
+                // V3.48.0 H4 · 离屏绘图字体显式基准像素
+                Rd("UI/PreviewForm.cs").Contains("private static Font PxFont(string family, float pointSize"));
             Check("V3391 宿主下限清空、Resize/激活后均同步客户区",
                 hostSrc.Contains("_host.MinimumSize = Size.Empty;") &&
                 hostSrc.Contains("_host.Resize += (s, e) => _view.FitToHostClientSize(_host.ClientSize);") &&
@@ -8970,7 +8992,14 @@ namespace CadSectionTool.UnitTests
                 !CadSectionTool.Core.DpiFontPolicy.NeedsFontLock(96F) &&
                 CadSectionTool.Core.DpiFontPolicy.NeedsFontLock(144F) &&
                 Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(12F, false) - 12F) < 0.01F &&
-                Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(9F, true) - 12F) < 0.01F);
+                Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(9F, true) - 12F) < 0.01F &&
+                // V3.48.0 E3/E4 · CSV 解码器统一接线 + 日志显式 UTF-8
+                Rd("UI/BatchForm.cs").Contains("CadSectionTool.Utils.CsvTextDecoder.Decode(") &&
+                Rd("Utils/Logger.cs").Contains("new System.Text.UTF8Encoding(false)") &&
+                Rd("Utils/Logger.cs").Contains("File.AppendAllText(LogFilePath, logLine, LogEncoding)") &&
+                // V3.48.0 L1/L2 · 显示/日志浮点固定 InvariantCulture（抽样锁定防回退）
+                Rd("UI/MainPaletteForm.cs").Contains("p.Distance.ToString(\"F2\", System.Globalization.CultureInfo.InvariantCulture)") &&
+                Rd("Core/ProgressContract.cs").Contains("percent.ToString(\"F1\", System.Globalization.CultureInfo.InvariantCulture)"));
 
             // ===== M2 · 架构边界门禁化：CAD-free 策略层纯净性 =====
             // 白名单仅含「纯判据/策略」文件；GeologyDocumentScope 等需 AutoCAD 类型的文件不在其列。

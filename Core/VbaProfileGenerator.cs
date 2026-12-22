@@ -305,7 +305,7 @@ namespace CadSectionTool.Core
                             outOfRange++;
                     if (outOfRange > 0)
                         Utils.Logger.Info("成图端忽略缓冲带交点：" + outOfRange +
-                            " 个（成果里程 0~" + totalLen.ToString("F2") + "）");
+                            " 个（成果里程 0~" + totalLen.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "）");
 
                     List<object[]> dxCol = new List<object[]>();
                     List<object[]> dzCol = new List<object[]>();
@@ -357,7 +357,7 @@ namespace CadSectionTool.Core
                         (zkCol == null || zkCol.Count == 0))
                     {
                         Utils.Logger.Warning("DrawDWG: 过滤后没有任何可出图实体（成果长度 " +
-                            totalLen.ToString("F2") + "，输入点 " + points.Count +
+                            totalLen.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "，输入点 " + points.Count +
                             "），放弃成图，图纸零新增实体。");
                         return false;
                     }

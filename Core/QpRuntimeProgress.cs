@@ -36,7 +36,7 @@ namespace CadSectionTool.Core
                 {
                     Editor ed = Application.DocumentManager.MdiActiveDocument.Editor;
                     ed.WriteMessage("\n[剖面工具] " + phase.ToString() + " " +
-                                    percent.ToString("F0") + "%");
+                                    percent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "%");
                 }
                 catch (System.Exception ignoredEx)
                 { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }

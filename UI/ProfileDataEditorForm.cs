@@ -292,9 +292,9 @@ namespace CadSectionTool.UI
             // V3.30.0 · 定位后在剖面点处画临时同心圆并闪烁，避免缩放后找不到点。
             if (ok) StartPointFlash(view);
             Utils.Logger.Info("剖面点编辑双击定位：序号 " + pt.Index +
-                "，里程 " + pt.Distance.ToString("F2") +
-                "，中心 (" + view.CenterX.ToString("F2") + ", " + view.CenterY.ToString("F2") +
-                ")，视窗高 " + view.Height.ToString("F2") + (ok ? "，已缩放+闪烁剖面点" : "，CAD 无活动文档"));
+                "，里程 " + pt.Distance.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                "，中心 (" + view.CenterX.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ", " + view.CenterY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                ")，视窗高 " + view.Height.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + (ok ? "，已缩放+闪烁剖面点" : "，CAD 无活动文档"));
         }
 
         /// <summary>
@@ -338,9 +338,9 @@ namespace CadSectionTool.UI
                     _flashTimer.Tick += FlashTimer_Tick;
                 }
                 _flashTimer.Start();
-                Utils.Logger.Info("剖面点临时闪烁圆：中心 (" + view.CenterX.ToString("F2") +
-                    ", " + view.CenterY.ToString("F2") + ")，半径 " + r1.ToString("F2") +
-                    "/" + r2.ToString("F2"));
+                Utils.Logger.Info("剖面点临时闪烁圆：中心 (" + view.CenterX.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                    ", " + view.CenterY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + ")，半径 " + r1.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                    "/" + r2.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
             }
             catch (Exception ex)
             {
@@ -473,12 +473,12 @@ namespace CadSectionTool.UI
             // X坐标列（索引3）与 Y坐标列（索引4）都是嵌套属性，统一在这里格式化。
             if (e.ColumnIndex == 3)
             {
-                e.Value = pt.Position.X.ToString("F2");
+                e.Value = pt.Position.X.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                 e.FormattingApplied = true;
             }
             else if (e.ColumnIndex == 4)
             {
-                e.Value = pt.Position.Y.ToString("F2");
+                e.Value = pt.Position.Y.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                 e.FormattingApplied = true;
             }
             // V3.7.1：SectionPoint 未实现 INotifyPropertyChanged，绑定列不会自动重读。

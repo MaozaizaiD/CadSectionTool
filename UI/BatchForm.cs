@@ -191,7 +191,12 @@ namespace CadSectionTool.UI
 
                 try
                 {
-                    var lines = System.IO.File.ReadAllLines(dlg.FileName);
+                    // V3.48.0 E3 · 统一走 CsvTextDecoder（UTF-16/UTF-8 BOM/UTF-8/GBK 自动识别），
+                    // 避免 File.ReadAllLines 默认 UTF-8 把中文 Windows GBK 分组 ID 解成乱码。
+                    string csvText = CadSectionTool.Utils.CsvTextDecoder.Decode(
+                        System.IO.File.ReadAllBytes(dlg.FileName));
+                    var lines = csvText.Replace("\r\n", "\n").Replace('\r', '\n')
+                                       .Split(new[] { '\n' }, StringSplitOptions.None);
                     var groups = new Dictionary<string, List<Point3d>>();
                     int skipped = 0;
                     foreach (var raw in lines)

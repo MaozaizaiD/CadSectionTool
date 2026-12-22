@@ -348,8 +348,8 @@ namespace CadSectionTool.UI
                     s.RulerMinElevationText, s.RulerMaxElevationText, s.RulerRangeAuto);
             if (ov.Error.Length > 0) Log("标尺范围：" + ov.Error + "（暂按自动范围出图）");
             else if (ov.Enabled)
-                Log("标尺范围已设为 " + ov.Min.ToString("F1") + " ~ " +
-                    ov.Max.ToString("F1") + " m（重新出图生效）");
+                Log("标尺范围已设为 " + ov.Min.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " ~ " +
+                    ov.Max.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " m（重新出图生效）");
             else Log("标尺范围：自动按有效高程计算");
             UpdateRulerInputsEnabled();
             SettingsService.Instance.Save();
@@ -694,7 +694,7 @@ namespace CadSectionTool.UI
 
                 SectionData lineInfo = new SectionData(vertices);
                 Log("折线剖面已定义：" + vertices.Count + " 个顶点，长度=" +
-                    lineInfo.TotalLength.ToString("F2"));
+                    lineInfo.TotalLength.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
 
                 string collectMsg;
                 CadSectionTool.Utils.Logger.StartPhase("交点采集");
@@ -1300,10 +1300,10 @@ namespace CadSectionTool.UI
                 SectionPoint p = _currentData.Points[i];
                 int row = dataGridView.Rows.Add(
                     i + 1,
-                    p.Distance.ToString("F2"),
-                    p.Elevation.ToString("F2"),
-                    p.Position.X.ToString("F2"),
-                    p.Position.Y.ToString("F2"),
+                    p.Distance.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                    p.Elevation.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                    p.Position.X.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                    p.Position.Y.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
                     CadSectionTool.Core.ZeroElevationChoice.ClassText((int)p.PointClass),
                     CadSectionTool.Core.ZeroElevationChoice.PointStateText(
                         p.HasElevationValue, p.LabelSource));

@@ -509,7 +509,7 @@ namespace CadSectionTool.UI
                     if (v < lo) lo = v;
                     if (v > hi) hi = v;
                 }
-                if (lo <= hi) range = "高程 " + lo.ToString("F0") + "~" + hi.ToString("F0") + " m";
+                if (lo <= hi) range = "高程 " + lo.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "~" + hi.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m";
             }
             string[] lines = PreviewTuning.StatusLines(
                 ZeroElevationChoice.Describe((int)_currentMode), range, plan.CountsText(),
@@ -585,10 +585,22 @@ namespace CadSectionTool.UI
                 g.FillRectangle(bar, new Rectangle(rect.Left, rect.Top, 6, h));
             using (var line = new Pen(Color.FromArgb(220, 228, 236)))
                 g.DrawLine(line, rect.Left, rect.Top + h - 1, rect.Right, rect.Top + h - 1);
-            using (var font = new Font("微软雅黑", 9.5F, FontStyle.Bold))
+            using (var font = PxFont("微软雅黑", 9.5F, FontStyle.Bold))
             using (var brush = new SolidBrush(accent))
                 g.DrawString(PreviewTuning.BannerText((int)_currentMode), font, brush,
                     rect.Left + 18, rect.Top + 8);
+        }
+
+        /// <summary>
+        /// V3.48.0 H4 · 离屏位图 GDI 绘图字体显式锁定 96 DPI 基准像素（GraphicsUnit.Pixel）。
+        /// 预览绘制在固定 96 DPI 的 Bitmap 上，100% 下与 Point 字号逐像素一致；
+        /// 显式 Pixel 单位消除字体换算随宿主 DPI 漂移的歧义，与停靠态字体锁定策略同源。
+        /// </summary>
+        private static Font PxFont(string family, float pointSize, FontStyle style = FontStyle.Regular)
+        {
+            return new Font(family,
+                CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(pointSize), style,
+                GraphicsUnit.Pixel);
         }
 
         private static Color AccentColor(string key)
@@ -620,9 +632,9 @@ namespace CadSectionTool.UI
 
             int x = panel.Left + 10;
             int y = panel.Top + 8;
-            using (var titleFont = new Font("微软雅黑", 9F, FontStyle.Bold))
-            using (var font = new Font("微软雅黑", 8.5F))
-            using (var small = new Font("微软雅黑", 8F))
+            using (var titleFont = PxFont("微软雅黑", 9F, FontStyle.Bold))
+            using (var font = PxFont("微软雅黑", 8.5F))
+            using (var small = PxFont("微软雅黑", 8F))
             using (var dark = new SolidBrush(Color.FromArgb(40, 52, 66)))
             using (var gray = new SolidBrush(Color.FromArgb(110, 122, 136)))
             {
@@ -828,9 +840,9 @@ namespace CadSectionTool.UI
             dots.Sort((a, b) => a.Layer.CompareTo(b.Layer));
 
             // V3.28.8 · 预览端图面文字与 CAD 统一为宋体（UI 控件字体仍用微软雅黑）。
-            using (var font = new Font("宋体", 8F))
-            using (var small = new Font("宋体", 7F))
-            using (var big = new Font("宋体", 9F, FontStyle.Bold))
+            using (var font = PxFont("宋体", 8F))
+            using (var small = PxFont("宋体", 7F))
+            using (var big = PxFont("宋体", 9F, FontStyle.Bold))
             {
                 foreach (var ln in lines)
                 {
@@ -867,7 +879,9 @@ namespace CadSectionTool.UI
                     {
                         float px = Math.Max(7f, (float)(lab.AbsHeight / 2.0 * 8.0));
                         // V3.28.6 · 与 CAD v8 标签统一为宋体（原微软雅黑导致两端字形不一致）。
-                        f = new Font("宋体", px);
+                        // V3.48.0 H4 · px 在 100% 下等价于原 Point 字号，显式转 96 DPI 基准像素避免随 DPI 漂移。
+                        f = new Font("宋体",
+                            CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(px), GraphicsUnit.Pixel);
                     }
                     using (var bg = new SolidBrush(Color.FromArgb(210, Color.White)))
                     {
@@ -949,7 +963,7 @@ namespace CadSectionTool.UI
                 case PreviewMarkerKind.ZeroTerrain:
                     color = Color.FromArgb(196, 96, 8);
                     // 「保留高程值」模式把被保留的数值直接写出来，这是本模式独有的可见差异。
-                    text = "0值 " + m.Elevation.ToString("F2");
+                    text = "0值 " + m.Elevation.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                     break;
                 default:
                     return;
@@ -976,7 +990,7 @@ namespace CadSectionTool.UI
                     g.FillEllipse(brush, m.X - 3, m.TerrainY - 3, 6, 6);
             }
             if (string.IsNullOrEmpty(text)) return;
-            using (var font = new Font("微软雅黑", 8F))
+            using (var font = PxFont("微软雅黑", 8F))
             using (var brush = new SolidBrush(color))
             using (var bg = new SolidBrush(Color.FromArgb(238, Color.White)))
             {
@@ -1015,7 +1029,7 @@ namespace CadSectionTool.UI
             // V3.40.2 · 用户明确要求标尺背景全透明：不画任何面板底色或边框，
             // 尺条与读数直接叠在画面上，既遮不住地形线，也不会出现"白框切断读数"。
 
-            using (var font = new Font("宋体", 7.5F))
+            using (var font = PxFont("宋体", 7.5F))
             using (var text = new SolidBrush(Color.FromArgb(40, 52, 66)))
             using (var black = new SolidBrush(Color.FromArgb(40, 52, 66)))
             using (var white = new SolidBrush(Color.White))
@@ -1071,7 +1085,7 @@ namespace CadSectionTool.UI
 
         private static void DrawCenteredHint(Graphics g, Rectangle rect, string text)
         {
-            using (var font = new Font("微软雅黑", 10F))
+            using (var font = PxFont("微软雅黑", 10F))
             using (var brush = new SolidBrush(Color.DimGray))
             using (var sf = new StringFormat
             { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })

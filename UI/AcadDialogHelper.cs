@@ -462,14 +462,25 @@ namespace CadSectionTool.UI
         /// 把整棵控件树的字体换算为 96 DPI 等效像素字号后，字高与布局恒定同尺度，
         /// 100% 下与原来逐像素一致（9pt→12px），任意 DPI 下都不裁切、不压盖。
         /// 仅用于停靠态；独立窗体保留 AutoScaleMode.Font 的等比放大。
+        ///
+        /// V3.48.0 举一反三加固（H2/H3/H5）：
+        /// - H2 补 DataGridView 单元格/列头/行头样式字体与独立菜单带字体（均不随 Control.Font 继承）；
+        /// - H3 订阅 ControlAdded，运行期动态加入的控件同样按基准像素锁定；
+        /// - H5 仅释放被替换且不再被任何控件引用的旧 Font，避免误释放共享字体。
         /// </summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> _dpiLockHooked =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
+
         public static void LockFontsToBaselinePixels(Control root)
         {
             if (root == null || root.IsDisposed) return;
-            LockFontRecursive(root);
+            var retired = new System.Collections.Generic.HashSet<System.Drawing.Font>();
+            LockFontRecursive(root, retired);
+            ReleaseRetiredFonts(root, retired);
+            HookControlAdded(root);
         }
 
-        private static void LockFontRecursive(Control c)
+        private static void LockFontRecursive(Control c, System.Collections.Generic.HashSet<System.Drawing.Font> retired)
         {
             if (c == null || c.IsDisposed) return;
             System.Drawing.Font f = c.Font;
@@ -478,24 +489,143 @@ namespace CadSectionTool.UI
                 float px = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(f.Size);
                 c.Font = new System.Drawing.Font(f.FontFamily, px, f.Style,
                     System.Drawing.GraphicsUnit.Pixel);
+                retired.Add(f);
             }
             // ToolStrip / StatusStrip 的 ToolStripItem 字体不会随 Control.Font 自动继承更改，
             // 需显式锁定未单独设字体的项（显式设置的项也一并按 Point→Pixel 换算）。
             System.Windows.Forms.ToolStrip strip = c as System.Windows.Forms.ToolStrip;
-            if (strip != null)
+            if (strip != null) LockToolStripFonts(strip, retired);
+            // H2 · DataGridView 的单元格/列头/行头样式字体独立于 Control.Font，需逐个换算。
+            System.Windows.Forms.DataGridView grid = c as System.Windows.Forms.DataGridView;
+            if (grid != null) LockGridFonts(grid, retired);
+            // H2 · 控件的快捷菜单不带入 Controls 树，单独锁定。
+            System.Windows.Forms.ContextMenuStrip ctx = c.ContextMenuStrip;
+            if (ctx != null) LockToolStripFonts(ctx, retired);
+            foreach (Control child in c.Controls) LockFontRecursive(child, retired);
+        }
+
+        private static void LockToolStripFonts(System.Windows.Forms.ToolStrip strip,
+            System.Collections.Generic.HashSet<System.Drawing.Font> retired)
+        {
+            foreach (System.Windows.Forms.ToolStripItem item in strip.Items)
             {
-                foreach (System.Windows.Forms.ToolStripItem item in strip.Items)
+                System.Drawing.Font iff = item.Font;
+                if (iff != null && iff.Unit == System.Drawing.GraphicsUnit.Point)
                 {
-                    System.Drawing.Font iff = item.Font;
-                    if (iff != null && iff.Unit == System.Drawing.GraphicsUnit.Point)
-                    {
-                        float ipx = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(iff.Size);
-                        item.Font = new System.Drawing.Font(iff.FontFamily, ipx, iff.Style,
-                            System.Drawing.GraphicsUnit.Pixel);
-                    }
+                    float ipx = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(iff.Size);
+                    item.Font = new System.Drawing.Font(iff.FontFamily, ipx, iff.Style,
+                        System.Drawing.GraphicsUnit.Pixel);
+                    retired.Add(iff);
                 }
+                // 子菜单项的下拉容器也要锁定。
+                System.Windows.Forms.ToolStripDropDownItem ddi = item as System.Windows.Forms.ToolStripDropDownItem;
+                if (ddi != null && ddi.DropDown != null) LockToolStripFonts(ddi.DropDown, retired);
             }
-            foreach (Control child in c.Controls) LockFontRecursive(child);
+        }
+
+        private static void LockGridFonts(System.Windows.Forms.DataGridView grid,
+            System.Collections.Generic.HashSet<System.Drawing.Font> retired)
+        {
+            LockCellStyleFont(grid.DefaultCellStyle, retired);
+            LockCellStyleFont(grid.ColumnHeadersDefaultCellStyle, retired);
+            LockCellStyleFont(grid.RowHeadersDefaultCellStyle, retired);
+            foreach (System.Windows.Forms.DataGridViewColumn col in grid.Columns)
+                LockCellStyleFont(col.DefaultCellStyle, retired);
+            foreach (System.Windows.Forms.DataGridViewRow row in grid.Rows)
+                LockCellStyleFont(row.DefaultCellStyle, retired);
+        }
+
+        private static void LockCellStyleFont(System.Windows.Forms.DataGridViewCellStyle style,
+            System.Collections.Generic.HashSet<System.Drawing.Font> retired)
+        {
+            if (style == null) return;
+            System.Drawing.Font f = style.Font;
+            if (f != null && f.Unit == System.Drawing.GraphicsUnit.Point)
+            {
+                float px = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(f.Size);
+                style.Font = new System.Drawing.Font(f.FontFamily, px, f.Style,
+                    System.Drawing.GraphicsUnit.Pixel);
+                retired.Add(f);
+            }
+        }
+
+        /// <summary>H5 · 仅释放被替换且不再被整棵控件树任何位置引用的旧 Font，防止误释放共享字体。</summary>
+        private static void ReleaseRetiredFonts(Control root,
+            System.Collections.Generic.HashSet<System.Drawing.Font> retired)
+        {
+            if (retired.Count == 0) return;
+            var stillUsed = new System.Collections.Generic.HashSet<System.Drawing.Font>();
+            CollectReferencedFonts(root, stillUsed);
+            foreach (System.Drawing.Font f in retired)
+            {
+                if (stillUsed.Contains(f)) continue;
+                try { f.Dispose(); } catch (System.Exception) { /* 字体已释放或由系统持有，忽略 */ }
+            }
+        }
+
+        private static void CollectReferencedFonts(Control c,
+            System.Collections.Generic.HashSet<System.Drawing.Font> used)
+        {
+            if (c == null || c.IsDisposed) return;
+            if (c.Font != null) used.Add(c.Font);
+            System.Windows.Forms.ToolStrip strip = c as System.Windows.Forms.ToolStrip;
+            if (strip != null) CollectToolStripFonts(strip, used);
+            System.Windows.Forms.DataGridView grid = c as System.Windows.Forms.DataGridView;
+            if (grid != null) CollectGridFonts(grid, used);
+            System.Windows.Forms.ContextMenuStrip ctx = c.ContextMenuStrip;
+            if (ctx != null) CollectToolStripFonts(ctx, used);
+            foreach (Control child in c.Controls) CollectReferencedFonts(child, used);
+        }
+
+        private static void CollectToolStripFonts(System.Windows.Forms.ToolStrip strip,
+            System.Collections.Generic.HashSet<System.Drawing.Font> used)
+        {
+            foreach (System.Windows.Forms.ToolStripItem item in strip.Items)
+            {
+                if (item.Font != null) used.Add(item.Font);
+                System.Windows.Forms.ToolStripDropDownItem ddi = item as System.Windows.Forms.ToolStripDropDownItem;
+                if (ddi != null && ddi.DropDown != null) CollectToolStripFonts(ddi.DropDown, used);
+            }
+        }
+
+        private static void CollectGridFonts(System.Windows.Forms.DataGridView grid,
+            System.Collections.Generic.HashSet<System.Drawing.Font> used)
+        {
+            AddStyleFont(grid.DefaultCellStyle, used);
+            AddStyleFont(grid.ColumnHeadersDefaultCellStyle, used);
+            AddStyleFont(grid.RowHeadersDefaultCellStyle, used);
+            foreach (System.Windows.Forms.DataGridViewColumn col in grid.Columns)
+                AddStyleFont(col.DefaultCellStyle, used);
+            foreach (System.Windows.Forms.DataGridViewRow row in grid.Rows)
+                AddStyleFont(row.DefaultCellStyle, used);
+        }
+
+        private static void AddStyleFont(System.Windows.Forms.DataGridViewCellStyle style,
+            System.Collections.Generic.HashSet<System.Drawing.Font> used)
+        {
+            if (style != null && style.Font != null) used.Add(style.Font);
+        }
+
+        /// <summary>H3 · 运行期动态加入的控件同样锁定，用弱表防重复挂接。</summary>
+        private static void HookControlAdded(Control root)
+        {
+            if (root == null || root.IsDisposed) return;
+            lock (_dpiLockHooked)
+            {
+                if (_dpiLockHooked.TryGetValue(root, out _)) return;
+                _dpiLockHooked.Add(root, new object());
+            }
+            root.ControlAdded += (s, e) =>
+            {
+                if (e.Control == null || e.Control.IsDisposed) return;
+                var r = new System.Collections.Generic.HashSet<System.Drawing.Font>();
+                LockFontRecursive(e.Control, r);
+                // 共享字体可能被父树其他控件引用，引用检查必须上升到最顶层根。
+                Control top = e.Control;
+                while (top.Parent != null) top = top.Parent;
+                ReleaseRetiredFonts(top, r);
+                HookControlAdded(e.Control);
+            };
         }
 
         /// <summary>

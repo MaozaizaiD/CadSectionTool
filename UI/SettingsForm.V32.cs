@@ -412,9 +412,9 @@ namespace CadSectionTool.UI
             bool ok = _settings.ValidateStyle(out reason);
             AcadDialogHelper.Info(
                 (ok ? "图式校验通过" : "图式校验失败：" + reason) + "\n\n" +
-                "样例：刻度字高 " + GetHeight("TickLabel").ToString("F2") +
-                " / 标注字高 " + GetHeight("BoreholeLabel").ToString("F2") +
-                " / 平峒字高 " + GetHeight("AditLabel").ToString("F2") + "\n" +
+                "样例：刻度字高 " + GetHeight("TickLabel").ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                " / 标注字高 " + GetHeight("BoreholeLabel").ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
+                " / 平峒字高 " + GetHeight("AditLabel").ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "\n" +
                 "钻孔落在「" + GetLayer("Borehole") + "」层，轴标题单位 " + _settings.UnitLabel + "\n" +
                 "出图时所有 TEXT 与图层均按以上配置生成。");
         }

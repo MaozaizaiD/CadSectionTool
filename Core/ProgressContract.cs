@@ -155,9 +155,9 @@ namespace CadSectionTool.Core
             if (state == null) { reason = "进度状态为空"; return false; }
             if (state.Cancelled) { reason = "任务已取消，忽略后续进度"; return false; }
             if (double.IsNaN(percent) || double.IsInfinity(percent) || percent < 0 || percent > 100)
-            { reason = "进度百分比越界：" + percent.ToString("F1"); return false; }
+            { reason = "进度百分比越界：" + percent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture); return false; }
             if (percent + 1e-9 < state.Percent)
-            { reason = "进度倒退：" + state.Percent.ToString("F1") + " → " + percent.ToString("F1"); return false; }
+            { reason = "进度倒退：" + state.Percent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " → " + percent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture); return false; }
             if ((int)phase < (int)state.Phase)
             { reason = "阶段回跳：" + state.Phase.ToString() + " → " + phase.ToString(); return false; }
             if ((int)phase > (int)state.Phase + 1)

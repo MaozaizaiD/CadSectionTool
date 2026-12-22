@@ -285,7 +285,7 @@ namespace CadSectionTool.Core
                     }
                     if (bufferedCount > 0)
                         Utils.Logger.Info("缓冲带交点未进成果表：" + bufferedCount +
-                            " 个（真实里程 0~" + realLength.ToString("F2") + "）");
+                            " 个（真实里程 0~" + realLength.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + "）");
                     sipCol = inRange;
 
                     int dfi = 0, pfi = 0;
@@ -342,7 +342,7 @@ namespace CadSectionTool.Core
                                 {
                                     spd.Label = "";
                                     Utils.Logger.Debug("PM 点带真实高程值，按规则不写 pm 标注；" +
-                                        "Elev=" + rawElev.ToString("F2"));
+                                        "Elev=" + rawElev.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
                                 }
                                 break;
                             case "ZK":
@@ -1196,7 +1196,7 @@ namespace CadSectionTool.Core
 
                         ipCol.Add(ipElmnt);
                         Utils.Logger.Info("钻孔点: 孔号=" + info.HoleId +
-                            ", 孔口高程=" + elevation.ToString("F2") +
+                            ", 孔口高程=" + elevation.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
                             ", 来源=" + (info.HasCollarElevation ? "块属性" : "块插入点Z"));
                     }
                 }

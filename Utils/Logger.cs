@@ -23,6 +23,9 @@ namespace CadSectionTool.Utils
 
         private static string _logFilePath;
         private static readonly object _lockObj = new object();
+        // V3.48.0 E4 · 日志显式 UTF-8 无 BOM：不依赖 Encoding.Default（随系统 ANSI 代码页变化，
+        // de-DE 下中文会写坏），且与真机/门禁读取端 decode("utf-8") 一致。
+        private static readonly System.Text.Encoding LogEncoding = new System.Text.UTF8Encoding(false);
         private static bool _initialized = false;
         private static LogLevel _currentLevel = LogLevel.Debug;
         private static bool _outputToCommandLine = true;
@@ -274,7 +277,7 @@ namespace CadSectionTool.Utils
                             startMsg += $"日志级别: {_currentLevel}\n";
                             startMsg += $"命令行输出: {_outputToCommandLine}\n";
                             startMsg += $"------------------------\n";
-                            File.AppendAllText(LogFilePath, startMsg);
+                            File.AppendAllText(LogFilePath, startMsg, LogEncoding);
                             _initialized = true;
                         }
                     }
@@ -292,7 +295,7 @@ namespace CadSectionTool.Utils
                         _linesSinceRotationCheck = 0;
                         TryRotateLocked();
                     }
-                    File.AppendAllText(LogFilePath, logLine);
+                    File.AppendAllText(LogFilePath, logLine, LogEncoding);
                 }
 
                 if (_outputToCommandLine && (level == "ERROR" || level == "FATAL"))
@@ -330,7 +333,7 @@ namespace CadSectionTool.Utils
                 // 滚动后写会话起点标记，便于按 offset 只读本次日志的脚本识别新段。
                 string head = "\n========== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
                               + " 日志滚动后续写 ==========\n";
-                File.AppendAllText(path, head);
+                File.AppendAllText(path, head, LogEncoding);
             }
             catch { /* 静默：日志通道不得因自身滚动失败而递归报错 */ }
         }
