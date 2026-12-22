@@ -35,10 +35,10 @@ toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "v3.39.0.21"
-internal_marker: "V3.44.0"
-freeze_baseline: "V3.39.0-GA-20261222-V344"
+internal_marker: "V3.45.0"
+freeze_baseline: "V3.39.0-GA-20261222-V345"
 release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
-gate_run_id: "c19454ec2d3bbb61a912dab354cec2af40ae8c7ca7321cc6aab5e04b6ae0af58"
+gate_run_id: "3e0e6830419f8a08d93cf7e857f5b9188af034415f84781b527c9d91fa7b4a63"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
@@ -57,7 +57,9 @@ autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
 dll_md5_net8: 0ed55a7bc3be7660978d467995edb186
 dll_md5_net48_debug: 85f26f86...       # 完整值见 release.json artifacts（不再从 selfcheck.py 读）
 dll_md5_net48_release: f9b407da...
-render_budget: "36 案例逐项审批基线：出框 6 / 压图例 2 已登记，目标 0 挂账"
+render_budget: "36 案例逐项审批基线：V3.45 图面单位口径修复后出框 4（window_outside 故意告警，不可归零）/ 压图例 0；4 假阳性已消除"
+render_qc_fix: "V3.45 render_geology_case.py quality() 用图面单位判定出框/压图例，消除 x 压缩 2.84px/单位 vs 字高 7.5px/单位 2.465 倍失配；产品 DLL 未改；故障注入证明非护绿"
+excel_dede_verify: "_v345_excel_verify.py + _v345_reimport_verify.py，Excel 16.0 de-DE 真机闭环（公式未求值/中文完整/数值不拆列/重存契约 5/5）"
 unit_test_result: "selfcheck_out/unit_test_result.json (cad-section-tool.unit-tests/1)"
 ```
 
