@@ -50,11 +50,13 @@ namespace CadSectionTool.Services
                 return report;
             }
 
-            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            if (lines.Length > 0 && lines[0].Length > 0 && lines[0][0] == '\uFEFF')
-                lines[0] = lines[0].Substring(1);
+            // V3.42.0/I-01 · 统一 RFC4180 状态机，引号内换行不拆行。
+            List<string> codecErrors;
+            List<CsvRecord> records = CsvCodec.Parse(text, out codecErrors);
+            for (int e = 0; e < codecErrors.Count; e++) report.Errors.Add(codecErrors[e]);
+            if (records.Count == 0) return report;
 
-            string[] header = SplitCsvLine(lines[0]);
+            string[] header = records[0].Fields;
             int hi = FindColumn(header, HoleNames);
             int mi = FindColumn(header, MileageNames);
             int ei = FindColumn(header, ElevationNames);
@@ -79,28 +81,29 @@ namespace CadSectionTool.Services
 
             if (mi < 0) return report;
 
-            for (int i = startRow; i < lines.Length; i++)
+            for (int i = startRow; i < records.Count; i++)
             {
-                if (string.IsNullOrWhiteSpace(lines[i])) continue;
-                string[] cells = SplitCsvLine(lines[i]);
+                string[] cells = records[i].Fields;
+                int lineNo = records[i].StartLine;
+                string joined = string.Join(",", cells);
                 // P0/A1 · ToCsv 会把「分段平均品位表」追加到同一文件尾部。该表列语义
                 // 与样品明细不同（里程止/平均品位/主岩性/样品数），若逐行按明细列位
                 // 回导会生成伪样品。遇到分区标题即停止，只回导明细表。
                 if (cells.Length > 0 &&
-                    (cells[0].Trim() == "里程起" ||
-                     lines[i].IndexOf("分段平均品位表", StringComparison.Ordinal) >= 0))
+                    (CsvCodec.Unescape(cells[0]).Trim() == "里程起" ||
+                     joined.IndexOf("分段平均品位表", StringComparison.Ordinal) >= 0))
                     break;
                 if (cells.Length <= mi)
                 {
                     report.Skipped++;
-                    report.Errors.Add("第 " + (i + 1).ToString() + " 行列数不足，已跳过");
+                    report.Errors.Add("第 " + lineNo.ToString() + " 行列数不足，已跳过");
                     continue;
                 }
                 double mileage;
                 if (!TryNumber(cells[mi], out mileage))
                 {
                     report.Skipped++;
-                    report.Errors.Add("第 " + (i + 1).ToString() + " 行里程不是数值，已跳过");
+                    report.Errors.Add("第 " + lineNo.ToString() + " 行里程不是数值，已跳过");
                     continue;
                 }
                 // V3.26.0 · 高程列缺失或留空 → 吸附地形；填了但非数值 → 坏行跳过。
@@ -114,7 +117,7 @@ namespace CadSectionTool.Services
                         if (!TryNumber(rawE, out elevation))
                         {
                             report.Skipped++;
-                            report.Errors.Add("第 " + (i + 1).ToString() + " 行高程不是数值，已跳过");
+                            report.Errors.Add("第 " + lineNo.ToString() + " 行高程不是数值，已跳过");
                             continue;
                         }
                         autoElevation = false;
@@ -126,13 +129,28 @@ namespace CadSectionTool.Services
                     Elevation = elevation,
                     AutoElevation = autoElevation
                 };
-                if (hi >= 0 && hi < cells.Length) s.HoleId = cells[hi].Trim();
+                if (hi >= 0 && hi < cells.Length) s.HoleId = CsvCodec.Unescape(cells[hi]).Trim();
+                // V3.42.0/I-06 · 品位列非空但非数值必须报错，不得静默当缺测。
                 if (gi >= 0 && gi < cells.Length)
                 {
+                    string rawG = (cells[gi] ?? "").Trim();
                     double g;
-                    if (TryNumber(cells[gi], out g)) s.Grade = g;
+                    if (rawG.Length == 0)
+                    {
+                        // 留空才是缺测。
+                    }
+                    else if (TryNumber(rawG, out g))
+                    {
+                        s.Grade = g;
+                    }
+                    else
+                    {
+                        report.Skipped++;
+                        report.Errors.Add("第 " + lineNo.ToString() + " 行品位非空但不是数值（" + rawG + "），已跳过");
+                        continue;
+                    }
                 }
-                if (li >= 0 && li < cells.Length) s.Lithology = cells[li].Trim();
+                if (li >= 0 && li < cells.Length) s.Lithology = CsvCodec.Unescape(cells[li]).Trim();
                 report.Rows.Add(s);
             }
             return report;
@@ -161,19 +179,23 @@ namespace CadSectionTool.Services
         public static string ToCsv(IList<SamplePoint> samples, ProfileSpine spine)
         {
             var sb = new StringBuilder();
-            sb.Append("孔号,里程,高程,品位,岩性\r\n");
+            // V3.42.0/I-03 · 追加第 6 列「越界标记」：源里程保留原值，越界只标记不改写。
+            // 旧 5 列 CSV 仍可原样回导（Parse 按别名映射，多出的列被忽略）。
+            sb.Append("孔号,里程,高程,品位,岩性,越界标记\r\n");
             if (samples != null)
             {
                 var projected = SampleProjection.ProjectAll(spine, samples);
                 foreach (var p in projected)
                 {
-                    sb.Append(Csv(p.HoleId ?? "")).Append(',')
-                      .Append(p.Mileage.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+                    sb.Append(CsvCodec.Escape(p.HoleId ?? "")).Append(',')
+                      // V3.42.0/I-03 · 导出用源里程（显式值原样 / 无显式值反算），不再用夹取后的图面里程。
+                      .Append(CsvCodec.Num(p.SourceMileage, 3)).Append(',')
                       // V3.26.0 · 吸附地形的样品导出留空高程，回导时仍保持吸附语义。
                       .Append((p.Source != null && p.Source.AutoElevation)
-                          ? "" : p.Elevation.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+                          ? "" : CsvCodec.Num(p.Elevation, 3)).Append(',')
                       .Append(SampleProjection.FormatGrade(p.Grade, 3)).Append(',')
-                      .Append(Csv(p.Lithology ?? "")).Append("\r\n");
+                      .Append(CsvCodec.Escape(p.Lithology ?? "")).Append(',')
+                      .Append(p.WithinExtent ? "" : "越界").Append("\r\n");
                 }
             }
             sb.Append("\r\n");
@@ -185,10 +207,10 @@ namespace CadSectionTool.Services
                 var segs = SampleProjection.SegmentAverageGrade(projected);
                 foreach (var seg in segs)
                 {
-                    sb.Append(seg.MileageStart.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                      .Append(seg.MileageEnd.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
+                    sb.Append(CsvCodec.Num(seg.MileageStart, 3)).Append(',')
+                      .Append(CsvCodec.Num(seg.MileageEnd, 3)).Append(',')
                       .Append(SampleProjection.FormatGrade(seg.AverageGrade, 3)).Append(',')
-                      .Append(Csv(seg.DominantLithology ?? "")).Append(',')
+                      .Append(CsvCodec.Escape(seg.DominantLithology ?? "")).Append(',')
                       .Append(seg.SampleCount.ToString()).Append("\r\n");
                 }
             }
@@ -199,13 +221,6 @@ namespace CadSectionTool.Services
         {
             // R2/P1-14 · 编码识别收敛到单一真源（UTF-16 / UTF-8 BOM / GBK）。
             return CadSectionTool.Utils.CsvTextDecoder.Decode(raw);
-        }
-
-        private static string Csv(string s)
-        {
-            if (s != null && (s.IndexOf(',') >= 0 || s.IndexOf('"') >= 0))
-                return "\"" + s.Replace("\"", "\"\"") + "\"";
-            return s ?? "";
         }
 
         private static bool TryNumber(string raw, out double value)
@@ -226,24 +241,5 @@ namespace CadSectionTool.Services
             return -1;
         }
 
-        private static string[] SplitCsvLine(string line)
-        {
-            var cells = new List<string>();
-            var cur = new StringBuilder();
-            bool quoted = false;
-            for (int i = 0; i < line.Length; i++)
-            {
-                char ch = line[i];
-                if (ch == '"')
-                {
-                    if (quoted && i + 1 < line.Length && line[i + 1] == '"') { cur.Append('"'); i++; }
-                    else quoted = !quoted;
-                }
-                else if (ch == ',' && !quoted) { cells.Add(cur.ToString()); cur.Length = 0; }
-                else cur.Append(ch);
-            }
-            cells.Add(cur.ToString());
-            return cells.ToArray();
-        }
     }
 }

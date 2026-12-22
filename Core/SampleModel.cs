@@ -82,6 +82,11 @@ namespace CadSectionTool.Core
     {
         public SamplePoint Source { get; set; }
         public double Mileage { get; set; }
+        /// <summary>
+        /// V3.42.0/I-03 · 导出用源里程：显式里程原样保留，坐标反算的记录用反算值。
+        /// 与 <see cref="Mileage"/>（图面夹取后）分离，避免导出把越界里程夹断或空脊线写 0。
+        /// </summary>
+        public double SourceMileage { get; set; }
         public double Elevation { get; set; }
 
         /// <summary>原始里程是否落在剖面线跨度内（含小容差）。越界样品仍给出夹取后的里程用于绘制，但标记为非范围内。</summary>
@@ -133,12 +138,15 @@ namespace CadSectionTool.Core
                 // 无有效脊线：能直接给定里程才认为有效。
                 if (sample.Mileage.HasValue)
                 {
+                    // V3.42.0/I-03 · 源里程原样保留（导出用），图面里程仍归零避免画到错误位置。
+                    result.SourceMileage = sample.Mileage.Value;
                     result.Mileage = Clamp(sample.Mileage.Value, 0, 0);
                     result.WithinExtent = Math.Abs(sample.Mileage.Value) <= ExtentTol;
                 }
                 else
                 {
                     result.Mileage = 0;
+                    result.SourceMileage = 0;
                     result.WithinExtent = false;
                 }
                 return result;
@@ -148,22 +156,25 @@ namespace CadSectionTool.Core
             if (sample.Mileage.HasValue)
             {
                 raw = sample.Mileage.Value;
+                result.SourceMileage = raw; // 显式里程原样保留，不夹断。
                 result.WithinExtent = raw >= -ExtentTol && raw <= spine.TotalLength + ExtentTol;
             }
             else if (sample.Position.HasValue)
             {
                 raw = spine.ArcLengthAt(sample.Position.Value);
+                result.SourceMileage = raw; // 坐标反算值（本无显式里程）。
                 result.WithinExtent = true; // 反算结果恒在 [0,TotalLength] 内
             }
             else
             {
                 // 既无里程也无坐标：无法定位。
                 result.Mileage = 0;
+                result.SourceMileage = 0;
                 result.WithinExtent = false;
                 return result;
             }
 
-            result.Mileage = Clamp(raw, 0, spine.TotalLength);
+            result.Mileage = Clamp(raw, 0, spine.TotalLength); // 图面夹取不变。
             return result;
         }
 

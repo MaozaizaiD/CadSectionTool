@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using CadSectionTool.Models;
 using CadSectionTool.Core;
@@ -40,14 +41,14 @@ namespace CadSectionTool.Services
                 for (int i = 0; i < points.Count; i++)
                 {
                     SectionPoint p = points[i];
-                    sb.AppendLine(string.Format(
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "{0}\t{1}\t{2}\t{3}\t{4}\t{5}",
                         i + 1,
-                        p.Distance.ToString("F" + distPrecision),
-                        p.Elevation.ToString("F" + elevPrecision),
-                        p.Position.X.ToString("F" + coordPrecision),
-                        p.Position.Y.ToString("F" + coordPrecision),
-                        p.Annotation ?? ""));
+                        CsvCodec.Num(p.Distance, distPrecision),
+                        CsvCodec.Num(p.Elevation, elevPrecision),
+                        CsvCodec.Num(p.Position.X, coordPrecision),
+                        CsvCodec.Num(p.Position.Y, coordPrecision),
+                        EscapeTab(p.Annotation ?? "")));
                 }
 
                 File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
@@ -82,18 +83,15 @@ namespace CadSectionTool.Services
                 for (int i = 0; i < points.Count; i++)
                 {
                     SectionPoint p = points[i];
-                    string anno = p.Annotation ?? "";
-                    if (anno.Contains(",") || anno.Contains("\""))
-                        anno = "\"" + anno.Replace("\"", "\"\"") + "\"";
-
-                    sb.AppendLine(string.Format(
+                    // V3.42.0/I-02 · 统一安全编码：公式前缀防护 + 引号/换行转义；数值 InvariantCulture。
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "{0},{1},{2},{3},{4},{5}",
                         i + 1,
-                        p.Distance.ToString("F" + distPrecision),
-                        p.Elevation.ToString("F" + elevPrecision),
-                        p.Position.X.ToString("F" + coordPrecision),
-                        p.Position.Y.ToString("F" + coordPrecision),
-                        anno));
+                        CsvCodec.Num(p.Distance, distPrecision),
+                        CsvCodec.Num(p.Elevation, elevPrecision),
+                        CsvCodec.Num(p.Position.X, coordPrecision),
+                        CsvCodec.Num(p.Position.Y, coordPrecision),
+                        CsvCodec.Escape(p.Annotation ?? "")));
                 }
 
                 File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
@@ -161,10 +159,10 @@ namespace CadSectionTool.Services
                     SectionPoint p = points[i];
                     sb.AppendLine("<Row>");
                     sb.AppendLine($"<Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{i + 1}</Data></Cell>");
-                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Distance.ToString($"F{distPrecision}")}</Data></Cell>");
-                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Elevation.ToString($"F{elevPrecision}")}</Data></Cell>");
-                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Position.X.ToString($"F{coordPrecision}")}</Data></Cell>");
-                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{p.Position.Y.ToString($"F{coordPrecision}")}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(p.Distance, distPrecision)}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(p.Elevation, elevPrecision)}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(p.Position.X, coordPrecision)}</Data></Cell>");
+                    sb.AppendLine($"<Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(p.Position.Y, coordPrecision)}</Data></Cell>");
                     sb.AppendLine($"<Cell><Data ss:Type=\"String\">{EscapeXml(p.Annotation ?? "")}</Data></Cell>");
                     sb.AppendLine("</Row>");
                 }
@@ -177,11 +175,11 @@ namespace CadSectionTool.Services
                 var stats = CalculateStatistics(points);
                 sb.AppendLine("<Row><Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">统计项目</Data></Cell><Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">数值</Data></Cell></Row>");
                 sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">交点数量</Data></Cell><Cell ss:StyleID=\"Center\"><Data ss:Type=\"Number\">{stats.PointCount}</Data></Cell></Row>");
-                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">总距离</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.TotalDistance.ToString($"F{distPrecision}")}</Data></Cell></Row>");
-                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最小高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.MinElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
-                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.MaxElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
-                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">平均高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.AvgElevation.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
-                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高差</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{stats.ElevationDiff.ToString($"F{elevPrecision}")}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">总距离</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(stats.TotalDistance, distPrecision)}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最小高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(stats.MinElevation, elevPrecision)}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(stats.MaxElevation, elevPrecision)}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">平均高程</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(stats.AvgElevation, elevPrecision)}</Data></Cell></Row>");
+                sb.AppendLine($"<Row><Cell><Data ss:Type=\"String\">最大高差</Data></Cell><Cell ss:StyleID=\"Data\"><Data ss:Type=\"Number\">{CsvCodec.Num(stats.ElevationDiff, elevPrecision)}</Data></Cell></Row>");
                 sb.AppendLine("</Table>");
                 sb.AppendLine("</Worksheet>");
 
@@ -205,6 +203,19 @@ namespace CadSectionTool.Services
                        .Replace(">", "&gt;")
                        .Replace("\"", "&quot;")
                        .Replace("'", "&apos;");
+        }
+
+        /// <summary>
+        /// V3.42.0/I-02 · TXT 制表符分隔字段转义：Tab/CR/LF 转成可见转义序列，避免改变列数或断行；
+        /// 危险公式首字符前置制表符防护（Excel 打开 TXT 时同样会执行公式）。
+        /// </summary>
+        private static string EscapeTab(string text)
+        {
+            string s = text ?? "";
+            s = s.Replace("\t", "\\t").Replace("\r", "\\r").Replace("\n", "\\n");
+            if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@'))
+                s = "\t" + s;
+            return s;
         }
 
         #endregion
@@ -237,12 +248,12 @@ namespace CadSectionTool.Services
                         totalDist += vertices[i].DistanceTo(vertices[i - 1]);
                     }
 
-                    sb.AppendLine(string.Format(
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "{0}\t{1}\t{2}\t{3}",
                         i + 1,
-                        vertices[i].X.ToString("F" + coordPrecision),
-                        vertices[i].Y.ToString("F" + coordPrecision),
-                        totalDist.ToString("F2")));
+                        CsvCodec.Num(vertices[i].X, coordPrecision),
+                        CsvCodec.Num(vertices[i].Y, coordPrecision),
+                        CsvCodec.Num(totalDist, 2)));
                 }
 
                 File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);

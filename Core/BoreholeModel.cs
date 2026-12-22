@@ -114,6 +114,13 @@ namespace CadSectionTool.Core
         public List<SurveyStation> Survey { get; set; } = new List<SurveyStation>();
         public List<LithologyInterval> Intervals { get; set; } = new List<LithologyInterval>();
 
+        /// <summary>
+        /// V3.42.0/I-04 · 本条孔口记录从 CSV 实际读到的列键（如 mileage / x / depth / az）。
+        /// 仅用于 Apply 合并时判断「哪些列显式出现」；缺列不得清空已有钻孔的可选字段。
+        /// 不参与持久化与出图。
+        /// </summary>
+        public HashSet<string> ImportedColumns { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
         public Borehole()
         {
             HoleId = "";
@@ -133,6 +140,7 @@ namespace CadSectionTool.Core
                 TotalDepth = TotalDepth,
                 CollarAzimuth = CollarAzimuth, CollarInclination = CollarInclination
             };
+            if (ImportedColumns != null) b.ImportedColumns = new HashSet<string>(ImportedColumns, StringComparer.Ordinal);
             if (Survey != null) foreach (var s in Survey) b.Survey.Add(s.Clone());
             if (Intervals != null) foreach (var i in Intervals) b.Intervals.Add(i.Clone());
             return b;

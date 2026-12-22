@@ -85,11 +85,13 @@ namespace CadSectionTool.Services
                 return report;
             }
 
-            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            if (lines.Length > 0 && lines[0].Length > 0 && lines[0][0] == '\uFEFF')
-                lines[0] = lines[0].Substring(1);
+            // V3.42.0/I-01 · 统一 RFC4180 状态机，引号内换行不拆行。
+            List<string> codecErrors;
+            List<CsvRecord> records = CsvCodec.Parse(text, out codecErrors);
+            for (int e = 0; e < codecErrors.Count; e++) report.Errors.Add(codecErrors[e]);
+            if (records.Count == 0) return report;
 
-            string[] header = SplitCsvLine(lines[0]);
+            string[] header = records[0].Fields;
             Dictionary<string, int> map = MapColumns(header, kind);
             bool hasHeader = map.Count > 0;
             int startRow = hasHeader ? 1 : 0;
@@ -112,11 +114,10 @@ namespace CadSectionTool.Services
                 return report;
             }
 
-            for (int i = startRow; i < lines.Length; i++)
+            for (int i = startRow; i < records.Count; i++)
             {
-                if (string.IsNullOrWhiteSpace(lines[i])) continue;
-                string[] cells = SplitCsvLine(lines[i]);
-                if (!ParseRow(cells, map, kind, report, i + 1))
+                string[] cells = records[i].Fields;
+                if (!ParseRow(cells, map, kind, report, records[i].StartLine))
                     report.Skipped++;
             }
             return report;
@@ -167,94 +168,149 @@ namespace CadSectionTool.Services
             throw last;
         }
 
-        /// <summary>把导入结果按孔号归并进会话态。返回新增/更新的钻孔数。</summary>
+        /// <summary>
+        /// 把导入结果按孔号归并进会话态。返回新增/更新的钻孔数。
+        /// V3.42.0/I-08 · 事务化：先深拷贝工作副本，全部处理成功后再一次性替换静态列表；
+        /// 报告含错误（Errors.Count&gt;0）时整批不落库，避免中途失败留下部分修改。
+        /// </summary>
         public static int Apply(GeologyCsvReport report)
         {
             if (report == null) return 0;
-            if (GeologyStore.Attitudes == null) GeologyStore.Attitudes = new List<AttitudeRecord>();
-            if (GeologyStore.Boreholes == null) GeologyStore.Boreholes = new List<Borehole>();
+            // I-08 · 有解析错误的报告整批拒绝，不落任何部分修改。
+            if (report.Errors != null && report.Errors.Count > 0) return 0;
 
-            // P0/A2 · 幂等：同一份 CSV 再次导入不得重复追加产状。
-            // 按「里程+倾向+倾角」内容去重；保留首次录入顺序。
-            foreach (var a in report.Attitudes)
-            {
-                bool dup = false;
-                for (int i = 0; i < GeologyStore.Attitudes.Count; i++)
-                {
-                    var e = GeologyStore.Attitudes[i];
-                    if (e != null && Math.Abs(e.Mileage - a.Mileage) < 1e-6 &&
-                        Math.Abs(e.DipAzimuth - a.DipAzimuth) < 1e-6 &&
-                        Math.Abs(e.TrueDip - a.TrueDip) < 1e-6 &&
-                        string.Equals(e.Lithology ?? "", a.Lithology ?? "", StringComparison.Ordinal))
-                    { dup = true; break; }
-                }
-                if (!dup) GeologyStore.Attitudes.Add(a);
-            }
+            var workAttitudes = GeologyStore.Attitudes == null
+                ? new List<AttitudeRecord>()
+                : new List<AttitudeRecord>(GeologyStore.Attitudes);
+            var workBoreholes = new List<Borehole>();
+            if (GeologyStore.Boreholes != null)
+                foreach (var b in GeologyStore.Boreholes)
+                    workBoreholes.Add(b == null ? null : b.Clone());
 
-            var index = new Dictionary<string, Borehole>(StringComparer.OrdinalIgnoreCase);
-            foreach (var b in GeologyStore.Boreholes)
-                if (b != null && !index.ContainsKey(b.HoleId ?? "")) index.Add(b.HoleId ?? "", b);
+            try
+            {
+                // P0/A2 · 幂等：同一份 CSV 再次导入不得重复追加产状。
+                // 按内容去重（里程+倾向+倾角+岩性），保留首次录入顺序。
+                foreach (var a in report.Attitudes)
+                {
+                    if (a == null) continue;
+                    bool dup = false;
+                    for (int i = 0; i < workAttitudes.Count; i++)
+                    {
+                        var e = workAttitudes[i];
+                        if (e != null && Math.Abs(e.Mileage - a.Mileage) < 1e-6 &&
+                            Math.Abs(e.DipAzimuth - a.DipAzimuth) < 1e-6 &&
+                            Math.Abs(e.TrueDip - a.TrueDip) < 1e-6 &&
+                            string.Equals(e.Lithology ?? "", a.Lithology ?? "", StringComparison.Ordinal))
+                        { dup = true; break; }
+                    }
+                    if (!dup) workAttitudes.Add(a);
+                }
 
-            foreach (var c in report.Collars)
-            {
-                Borehole target;
-                if (index.TryGetValue(c.HoleId ?? "", out target))
-                {
-                    target.CollarMileage = c.CollarMileage;
-                    target.HasWorldXY = c.HasWorldXY;
-                    target.FootprintProjection = c.FootprintProjection;
-                    target.AutoCollarElevation = c.AutoCollarElevation;
-                    target.CollarX = c.CollarX; target.CollarY = c.CollarY; target.CollarZ = c.CollarZ;
-                    target.TotalDepth = c.TotalDepth;
-                    target.CollarAzimuth = c.CollarAzimuth; target.CollarInclination = c.CollarInclination;
-                }
-                else
-                {
-                    GeologyStore.Boreholes.Add(c);
-                    index[c.HoleId ?? ""] = c;
-                }
-            }
+                var index = new Dictionary<string, Borehole>(StringComparer.OrdinalIgnoreCase);
+                foreach (var b in workBoreholes)
+                    if (b != null && !index.ContainsKey(b.HoleId ?? "")) index.Add(b.HoleId ?? "", b);
 
-            // P0/A2 · 按内容去重，保证同一份 CSV 重复导入幂等；不清空已有数据，
-            // 避免多文件分批录入时后导入的测斜站/分层把先导入的覆盖掉。
-            foreach (var row in report.SurveyRows)
-            {
-                var bh = EnsureBorehole(index, row.Item1);
-                bool dup = false;
-                foreach (var s in bh.Survey)
+                foreach (var c in report.Collars)
                 {
-                    if (s != null && Math.Abs(s.Depth - row.Item2.Depth) < 1e-6 &&
-                        Math.Abs(s.Azimuth - row.Item2.Azimuth) < 1e-6 &&
-                        Math.Abs(s.Inclination - row.Item2.Inclination) < 1e-6)
-                    { dup = true; break; }
+                    if (c == null) continue;
+                    Borehole target;
+                    if (index.TryGetValue(c.HoleId ?? "", out target))
+                    {
+                        // V3.42.0/I-04 · 只在源 CSV 显式出现的列上覆盖，缺列保留已有值。
+                        MergeCollar(target, c);
+                    }
+                    else
+                    {
+                        workBoreholes.Add(c);
+                        index[c.HoleId ?? ""] = c;
+                    }
                 }
-                if (!dup) bh.Survey.Add(row.Item2);
-            }
-            foreach (var row in report.IntervalRows)
-            {
-                var bh = EnsureBorehole(index, row.Item1);
-                bool dup = false;
-                foreach (var it in bh.Intervals)
+
+                foreach (var row in report.SurveyRows)
                 {
-                    if (it != null && Math.Abs(it.FromDepth - row.Item2.FromDepth) < 1e-6 &&
-                        Math.Abs(it.ToDepth - row.Item2.ToDepth) < 1e-6 &&
-                        string.Equals(it.Code ?? "", row.Item2.Code ?? "", StringComparison.Ordinal) &&
-                        string.Equals(it.Name ?? "", row.Item2.Name ?? "", StringComparison.Ordinal))
-                    { dup = true; break; }
+                    var bh = EnsureBorehole(index, row.Item1, workBoreholes);
+                    bool dup = false;
+                    foreach (var s in bh.Survey)
+                    {
+                        if (s != null && Math.Abs(s.Depth - row.Item2.Depth) < 1e-6 &&
+                            Math.Abs(s.Azimuth - row.Item2.Azimuth) < 1e-6 &&
+                            Math.Abs(s.Inclination - row.Item2.Inclination) < 1e-6)
+                        { dup = true; break; }
+                    }
+                    if (!dup) bh.Survey.Add(row.Item2);
                 }
-                if (!dup) bh.Intervals.Add(row.Item2);
+                foreach (var row in report.IntervalRows)
+                {
+                    var bh = EnsureBorehole(index, row.Item1, workBoreholes);
+                    bool dup = false;
+                    foreach (var it in bh.Intervals)
+                    {
+                        if (it != null && Math.Abs(it.FromDepth - row.Item2.FromDepth) < 1e-6 &&
+                            Math.Abs(it.ToDepth - row.Item2.ToDepth) < 1e-6 &&
+                            string.Equals(it.Code ?? "", row.Item2.Code ?? "", StringComparison.Ordinal) &&
+                            string.Equals(it.Name ?? "", row.Item2.Name ?? "", StringComparison.Ordinal))
+                        {
+                            // V3.42.0/I-05 · 同深度同岩性但品位不同 = 修正品位，更新全字段而非丢弃。
+                            bool sameGrade = (!it.Grade.HasValue && !row.Item2.Grade.HasValue) ||
+                                (it.Grade.HasValue && row.Item2.Grade.HasValue &&
+                                 Math.Abs(it.Grade.Value - row.Item2.Grade.Value) < 1e-6);
+                            if (sameGrade) { dup = true; break; }
+                            it.Grade = row.Item2.Grade;
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) bh.Intervals.Add(row.Item2);
+                }
+
+                // 全部成功，一次性提交。
+                GeologyStore.Attitudes = workAttitudes;
+                GeologyStore.Boreholes = workBoreholes;
+                return GeologyStore.Boreholes.Count;
             }
-            return GeologyStore.Boreholes.Count;
+            catch
+            {
+                // 任何异常都不改动会话态。
+                return 0;
+            }
         }
 
-        private static Borehole EnsureBorehole(Dictionary<string, Borehole> index, string holeId)
+        /// <summary>V3.42.0/I-04 · 只覆盖源 CSV 显式出现的列；缺列保留目标已有值。</summary>
+        private static void MergeCollar(Borehole target, Borehole src)
+        {
+            var cols = src.ImportedColumns;
+            // 旧调用方（手工构造 report）没有列标志时，保持旧行为：全字段覆盖。
+            if (cols == null || cols.Count == 0)
+            {
+                target.CollarMileage = src.CollarMileage;
+                target.HasWorldXY = src.HasWorldXY;
+                target.FootprintProjection = src.FootprintProjection;
+                target.AutoCollarElevation = src.AutoCollarElevation;
+                target.CollarX = src.CollarX; target.CollarY = src.CollarY; target.CollarZ = src.CollarZ;
+                target.TotalDepth = src.TotalDepth;
+                target.CollarAzimuth = src.CollarAzimuth; target.CollarInclination = src.CollarInclination;
+                return;
+            }
+            if (cols.Contains("mileage")) target.CollarMileage = src.CollarMileage;
+            if (cols.Contains("x") || cols.Contains("y")) { target.HasWorldXY = src.HasWorldXY; target.CollarX = src.CollarX; target.CollarY = src.CollarY; }
+            if (cols.Contains("z")) { target.CollarZ = src.CollarZ; target.AutoCollarElevation = src.AutoCollarElevation; }
+            if (cols.Contains("depth")) target.TotalDepth = src.TotalDepth;
+            if (cols.Contains("az")) target.CollarAzimuth = src.CollarAzimuth;
+            if (cols.Contains("inc")) target.CollarInclination = src.CollarInclination;
+            if (cols.Contains("projection")) target.FootprintProjection = src.FootprintProjection;
+            if (cols.Contains("continuity")) target.ForceIntervalContinuity = src.ForceIntervalContinuity;
+        }
+
+        private static Borehole EnsureBorehole(Dictionary<string, Borehole> index, string holeId,
+            List<Borehole> workBoreholes)
         {
             string key = holeId ?? "";
             Borehole bh;
             if (!index.TryGetValue(key, out bh))
             {
                 bh = new Borehole { HoleId = key };
-                GeologyStore.Boreholes.Add(bh);
+                workBoreholes.Add(bh);
                 index[key] = bh;
             }
             return bh;
@@ -508,7 +564,7 @@ namespace CadSectionTool.Services
                     { report.Errors.Add("第 " + lineNo + " 行里程与 X/Y 均缺失"); return false; }
                     double tz;
                     bool autoZ = !TryNumber(Str(cells, m, "z"), out tz);
-                    report.Collars.Add(new Borehole
+                    var collar = new Borehole
                     {
                         HoleId = Str(cells, m, "hole"),
                         CollarMileage = mileage,
@@ -521,7 +577,16 @@ namespace CadSectionTool.Services
                         TotalDepth = OptNum(cells, m, "depth", 0),
                         CollarAzimuth = OptNullable(cells, m, "az"),
                         CollarInclination = OptNullable(cells, m, "inc")
-                    });
+                    };
+                    // V3.42.0/I-04 · 记录本行实际出现的列键，供 Apply 只覆盖出现的列。
+                    foreach (var kv in m)
+                    {
+                        if (kv.Key == "hole") continue;
+                        if (kv.Value >= 0 && kv.Value < cells.Length &&
+                            (cells[kv.Value] ?? "").Trim().Length > 0)
+                            collar.ImportedColumns.Add(kv.Key);
+                    }
+                    report.Collars.Add(collar);
                     return true;
                 }
                 case GeologyCsvKind.Survey:
@@ -597,7 +662,8 @@ namespace CadSectionTool.Services
         {
             int i;
             if (!m.TryGetValue(key, out i) || i < 0 || i >= cells.Length) return "";
-            return (cells[i] ?? "").Trim();
+            // V3.42.0/I-02 · 去导出端的公式防护前导制表符。
+            return CsvCodec.Unescape(cells[i]).Trim();
         }
 
         private static bool Num(string[] cells, Dictionary<string, int> m, string key, out double v)
@@ -627,16 +693,12 @@ namespace CadSectionTool.Services
 
         private static string N(double v, int decimals = 3)
         {
-            if (decimals < 0) decimals = 0;
-            if (decimals > 6) decimals = 6;
-            return v.ToString("F" + decimals, CultureInfo.InvariantCulture);
+            return CsvCodec.Num(v, decimals);
         }
 
         private static string Csv(string s)
         {
-            if (s != null && (s.IndexOf(',') >= 0 || s.IndexOf('"') >= 0))
-                return "\"" + s.Replace("\"", "\"\"") + "\"";
-            return s ?? "";
+            return CsvCodec.Escape(s);
         }
 
         private static string Decode(byte[] raw)
@@ -645,24 +707,5 @@ namespace CadSectionTool.Services
             return CadSectionTool.Utils.CsvTextDecoder.Decode(raw);
         }
 
-        private static string[] SplitCsvLine(string line)
-        {
-            var cells = new List<string>();
-            var cur = new StringBuilder();
-            bool quoted = false;
-            for (int i = 0; i < line.Length; i++)
-            {
-                char ch = line[i];
-                if (ch == '"')
-                {
-                    if (quoted && i + 1 < line.Length && line[i + 1] == '"') { cur.Append('"'); i++; }
-                    else quoted = !quoted;
-                }
-                else if (ch == ',' && !quoted) { cells.Add(cur.ToString()); cur.Length = 0; }
-                else cur.Append(ch);
-            }
-            cells.Add(cur.ToString());
-            return cells.ToArray();
-        }
     }
 }

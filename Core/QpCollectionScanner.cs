@@ -443,7 +443,7 @@ namespace CadSectionTool.Core
         {
             try
             {
-                if (mat == null) return null;
+                // Matrix3d 是值类型，永不为 null；旧版 `mat == null` 永假并触发 CS8073，已删除。
                 return new double[]
                 {
                     mat[0, 0], mat[0, 1], mat[0, 3],

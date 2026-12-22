@@ -336,5 +336,32 @@ namespace CadSectionTool.Core
                                    (Boreholes != null && Boreholes.Count > 0))) ||
                    (ShowSamples && Samples != null && Samples.Count > 0);
         }
+
+        /// <summary>
+        /// V3.42.0/I-07 · 导出专用快照：显示开关全开，数据列表共享引用（只读导出，不改动原数据）。
+        /// 地质成果表必须导出全部录入内容，不受界面 Show* 显示开关影响。
+        /// </summary>
+        public GeologySnapshot ForExport()
+        {
+            return new GeologySnapshot
+            {
+                Attitudes = this.Attitudes,
+                Boreholes = this.Boreholes,
+                Samples = this.Samples,
+                Terrain = this.Terrain,
+                SectionAzimuth = this.SectionAzimuth,
+                ShowAttitudes = true,
+                ShowBoreholes = true,
+                ShowStrata = true,
+                ShowSamples = true,
+                OffsetTolerance = this.OffsetTolerance,
+                StrataDipAzimuth = this.StrataDipAzimuth,
+                StrataTrueDip = this.StrataTrueDip,
+                SymbolPixels = this.SymbolPixels,
+                LegendPosition = this.LegendPosition,
+                DetailedBorehole = this.DetailedBorehole,
+                BoreholeLabelColorIndex = this.BoreholeLabelColorIndex
+            };
+        }
     }
 }

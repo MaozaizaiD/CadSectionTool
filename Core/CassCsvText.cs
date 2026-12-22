@@ -123,13 +123,51 @@ namespace CadSectionTool.Core
             return sb.ToString();
         }
 
-        /// <summary>脱敏坐标：按 0.001° 网格取整（约百米量级）。</summary>
+        /// <summary>
+        /// 旧脱敏坐标：按 0.001 图面单位网格取整（保留旧行为与旧 CSV 兼容）。
+        /// 注意：图面单位若为米，此网格仅毫米级，不构成有效脱敏；新导出请用 <see cref="RoundGridMeters"/>。
+        /// </summary>
         public static string RoundGrid(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value)) return "";
             double grid = 0.001;
             double rounded = Math.Round(value / grid) * grid;
             return rounded.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// V3.42.0/I-09 · 米制坐标脱敏：按明确的粗网格（默认 10m）取整，返回整数米字符串。
+        /// 对本项目的 CGCS2000 第36带坐标（东坐标 365xxxxxx 米）直接按米取整，
+        /// 误差上限为半个网格，可从网格参数推算，不再把图面单位误当经纬度。
+        /// </summary>
+        public static string RoundGridMeters(double value, double gridMeters = 10.0)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return "";
+            if (gridMeters <= 0 || double.IsNaN(gridMeters) || double.IsInfinity(gridMeters)) gridMeters = 10.0;
+            double rounded = Math.Round(value / gridMeters) * gridMeters;
+            return Math.Round(rounded).ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// V3.42.0/I-09 · 强匿名假名：HMAC-SHA256（盐作密钥）全 32 字节，64 位十六进制。
+        /// 与仅取前 4 字节、明文拼盐的 <see cref="SafeHashSalted"/> 不同，适合需要匿名化保证的场景；
+        /// 盐不随摘要明文写出时应另行保存，避免泄漏。
+        /// </summary>
+        public static string StrongPseudonym(string text, string salt)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            try
+            {
+                byte[] key = Encoding.UTF8.GetBytes(string.IsNullOrEmpty(salt) ? "cadpm" : salt);
+                using (var hmac = new HMACSHA256(key))
+                {
+                    byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(text));
+                    StringBuilder sb = new StringBuilder(64);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                    return sb.ToString();
+                }
+            }
+            catch { return new string('0', 64); }
         }
 
         public static string F4(double value)

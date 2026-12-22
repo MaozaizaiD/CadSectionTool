@@ -58,6 +58,7 @@
     <Compile Include="..\Core\CassHybridMerge.cs" Link="Src\CassHybridMerge.cs" />
     <Compile Include="..\Core\CassPointMeta.cs" Link="Src\CassPointMeta.cs" />
     <Compile Include="..\Core\CassCsvText.cs" Link="Src\CassCsvText.cs" />
+    <Compile Include="..\Core\CsvCodec.cs" Link="Src\CsvCodec.cs" />
     <Compile Include="..\Services\CassAuditCsv.cs" Link="Src\CassAuditCsv.cs" />
     <Compile Include="..\Core\ProfileLineGeometry.cs" Link="Src\ProfileLineGeometry.cs" />
     <Compile Include="..\Core\LabelLeader.cs" Link="Src\LabelLeader.cs" />

@@ -123,6 +123,7 @@
     <Compile Include="..\..\Core\CassHybridMerge.cs" Link="Src\Core\CassHybridMerge.cs" />
     <Compile Include="..\..\Core\CassPointMeta.cs" Link="Src\Core\CassPointMeta.cs" />
     <Compile Include="..\..\Core\CassCsvText.cs" Link="Src\Core\CassCsvText.cs" />
+    <Compile Include="..\..\Core\CsvCodec.cs" Link="Src\Core\CsvCodec.cs" />
     <Compile Include="..\..\Core\ProfileLineGeometry.cs" Link="Src\Core\ProfileLineGeometry.cs" />
     <Compile Include="..\..\Core\LabelLeader.cs" Link="Src\Core\LabelLeader.cs" />
     <Compile Include="..\..\Core\PhaseTiming.cs" Link="Src\Core\PhaseTiming.cs" />

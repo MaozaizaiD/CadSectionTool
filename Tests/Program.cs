@@ -150,6 +150,10 @@ namespace CadSectionTool.UnitTests
             TestP0P1HelpRibbon(args);
             TestHardeningA1ToA5(args);
             TestV340StateIsolation(args);
+            TestV342CsvCodec(args);
+            TestV342SampleMileage(args);
+            TestV342GeologyImport(args);
+            TestV342ExportAndDesens(args);
 
             Console.WriteLine("==================== TEST SUMMARY ====================");
             Console.WriteLine("passed: " + _passed);
@@ -8477,7 +8481,7 @@ namespace CadSectionTool.UnitTests
                 geoCsv.Contains("按内容去重") &&
                 geoCsv.Contains("if (!dup) bh.Survey.Add") &&
                 geoCsv.Contains("if (!dup) bh.Intervals.Add") &&
-                geoCsv.Contains("if (!dup) GeologyStore.Attitudes.Add"));
+                geoCsv.Contains("if (!dup) workAttitudes.Add"));
         }
 
         /// <summary>
@@ -9092,7 +9096,7 @@ namespace CadSectionTool.UnitTests
                 aCsv.Contains("private static readonly string[] LayerNames =") &&
                 aCsv.Contains("{ \"所在图层\", \"采集图层\", \"图层\", \"layer\", \"contourlayer\" }") &&
                 aCsv.Contains("int li = FindColumn(header, LayerNames);") &&
-                aCsv.Contains("row.LayerName = cells[li].Trim();") &&
+                aCsv.Contains("row.LayerName = CsvCodec.Unescape(cells[li]).Trim();") &&
                 aCsv.Contains("0值高程,所在图层\\r\\n"));
             Check("A方案 A2 导入回填 ContourLayer、导出写回 LayerName",
                 aCmd.Contains("point.ContourLayer = row.LayerName ?? \"\";") &&
@@ -10161,6 +10165,212 @@ namespace CadSectionTool.UnitTests
             Check("V3.40.0 S-02 切源失效覆盖全部已打开文档（含非活动 B/C）",
                 targets != null && targets.Count == 3 &&
                 targets.Contains("DOC-A") && targets.Contains("DOC-B") && targets.Contains("DOC-C"));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.42.0 · N1 CSV 契约（I-01 / I-02 / I-06）行为测试。
+        // 全部针对现有公开 API 断言，修复前失败、修复后通过。
+        // ------------------------------------------------------------------
+        private static void TestV342CsvCodec(string[] args)
+        {
+            // I-01a：点导入 CSV 中带引号的孔号含 CRLF 换行，必须解析为单个字段而非拆出伪行。
+            string csvA = "里程,高程,钻孔编号\r\n1.000,10.000,\"ZK\r\n1\"\r\n2.000,20.000,ZK2\r\n";
+            var repA = CsvImportService.Parse(csvA);
+            Check("V3.42.0 I-01a 引号内换行字段不拆行（点导入）",
+                repA.Rows.Count == 2 && repA.Errors.Count == 0 &&
+                repA.Rows[0].BoreholeId.Contains("ZK") && repA.Rows[0].BoreholeId.Contains("1"));
+
+            // I-01b：样品 CSV 中带引号的多行岩性字段不得拆行。
+            string csvB = "孔号,里程,高程,品位,岩性\r\nS1,1.0,10,0.5,\"花岗岩\r\n斑岩\"\r\nS2,2.0,20,0.6,灰岩\r\n";
+            var repB = SampleCsvService.Parse(csvB);
+            Check("V3.42.0 I-01b 引号内换行字段不拆行（样品导入）",
+                repB.Rows.Count == 2 && repB.Errors.Count == 0);
+
+            // I-01c：产状 CSV 中带引号的多行岩性字段不得拆行。
+            string csvC = "编号,里程,倾向方位角,真倾角,岩性\r\nA1,1.0,30,45,\"片岩\r\n夹石英\"\r\n";
+            var repC = GeologyCsvService.Parse(csvC, GeologyCsvKind.Attitude);
+            Check("V3.42.0 I-01c 引号内换行字段不拆行（产状导入）",
+                repC.Attitudes.Count == 1 && repC.Errors.Count == 0);
+
+            // I-06：品位非空但非法（abc）必须报错，不得静默当缺测入表。
+            string csvD = "孔号,里程,高程,品位,岩性\r\nS1,1.0,10,abc,灰岩\r\n";
+            var repD = SampleCsvService.Parse(csvD);
+            Check("V3.42.0 I-06 非法品位报错而非静默当缺测",
+                repD.Errors.Count > 0 && repD.Rows.Count == 0);
+
+            // I-02：导出文本字段的危险公式前缀必须防护（前置制表符），且内嵌换行/逗号安全转义。
+            var rows = new List<ImportRow>
+            {
+                new ImportRow { Mileage = 1, Elevation = 10, BoreholeId = "=SUM(1)",
+                                PointClass = "a,b", ElevationSource = "@cmd", LayerName = "L\n1" }
+            };
+            string exp = CsvImportService.ToCsvWithSources(rows);
+            Check("V3.42.0 I-02 导出公式前缀被防护（前置制表符）", exp.Contains("\t=SUM(1)"));
+            Check("V3.42.0 I-02 导出多行/逗号字段被安全引号包裹",
+                exp.Contains("\"a,b\"") && exp.Contains("\"L\n1\"") && exp.Contains("\"\t@cmd\""));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.42.0 · N2 样品源里程保真（I-03）行为测试。修复前失败。
+        // ------------------------------------------------------------------
+        private static void TestV342SampleMileage(string[] args)
+        {
+            // I-03a：显式里程样品在空脊线下导出不得变成 0。
+            var samples = new List<SamplePoint>
+            {
+                new SamplePoint { HoleId = "S1", Mileage = 20.0, Elevation = 100, Grade = 0.5 },
+                new SamplePoint { HoleId = "S2", Mileage = 40.0, Elevation = 110, Grade = 0.6 },
+                new SamplePoint { HoleId = "S3", Mileage = 60.0, Elevation = 120, Grade = 0.7 }
+            };
+            string csvNull = SampleCsvService.ToCsv(samples, null);
+            Check("V3.42.0 I-03a 空脊线导出保留显式里程 20/40/60（不写 0）",
+                csvNull.Contains("20.000") && csvNull.Contains("40.000") && csvNull.Contains("60.000") &&
+                !csvNull.Contains(",0.000,"));
+
+            // I-03b：越界里程（150 > 总长 100）导出保留原值 150，不夹断为 100。
+            string pts = "0,0,0;100,0,0";
+            var spine = BuildSpineFromPoints(pts);
+            var over = new List<SamplePoint>
+            {
+                new SamplePoint { HoleId = "S1", Mileage = 150.0, Elevation = 88, Grade = 0.5 }
+            };
+            string csvOver = SampleCsvService.ToCsv(over, spine);
+            string[] overLines = csvOver.Split('\n');
+            // 第 2 列是里程：应为源值 150.000，而非被夹断的 100.000。
+            string[] overCols = overLines.Length > 1 ? overLines[1].Split(',') : new string[0];
+            Check("V3.42.0 I-03b 越界里程导出保留原值 150（不夹断为 100）",
+                overCols.Length >= 2 && overCols[1] == "150.000" &&
+                overLines[1].Contains(",越界"));
+
+            // I-03c：无显式里程、只有坐标的样品，仍用坐标反算里程（本无显式值）。
+            var coordOnly = new List<SamplePoint>
+            {
+                new SamplePoint { HoleId = "C1", Position = new Autodesk.AutoCAD.Geometry.Point3d(25, 0, 0),
+                                  Elevation = 100, Grade = 0.4 }
+            };
+            string csvCoord = SampleCsvService.ToCsv(coordOnly, spine);
+            Check("V3.42.0 I-03c 无显式里程样品用坐标反算（25）",
+                csvCoord.Contains("25.000"));
+
+            // I-03d：ProjectedSample 暴露源里程，供导出与绘图分离。
+            var pj = SampleProjection.Project(null, samples[0]);
+            Check("V3.42.0 I-03d 投影结果含源里程字段（导出用）",
+                pj != null && Math.Abs(pj.SourceMileage - 20.0) < 1e-9);
+        }
+
+        private static ProfileSpine BuildSpineFromPoints(string pts)
+        {
+            var list = new List<Autodesk.AutoCAD.Geometry.Point3d>();
+            foreach (var tok in pts.Split(';'))
+            {
+                var t = tok.Split(',');
+                list.Add(new Autodesk.AutoCAD.Geometry.Point3d(
+                    double.Parse(t[0], CultureInfo.InvariantCulture),
+                    double.Parse(t[1], CultureInfo.InvariantCulture),
+                    double.Parse(t[2], CultureInfo.InvariantCulture)));
+            }
+            return new ProfileSpine(list);
+        }
+
+        // ------------------------------------------------------------------
+        // V3.42.0 · N3 地质导入合并/去重/原子性（I-04 / I-05 / I-08）行为测试。
+        // ------------------------------------------------------------------
+        private static void TestV342GeologyImport(string[] args)
+        {
+            // 备份会话态，测试结束还原，避免污染其它测试。
+            var oldAtt = GeologyStore.Attitudes;
+            var oldBore = GeologyStore.Boreholes;
+
+            // I-04：简洁孔口 CSV（只有孔号/里程/孔口标高）重导入不得清空已有钻孔的可选字段。
+            GeologyStore.Attitudes = new List<AttitudeRecord>();
+            var full = new Borehole
+            {
+                HoleId = "ZK1", CollarMileage = 10, HasWorldXY = true,
+                CollarX = 36500123, CollarY = 2790123, CollarZ = 500,
+                TotalDepth = 120, CollarAzimuth = 30, CollarInclination = 75,
+                FootprintProjection = true
+            };
+            GeologyStore.Boreholes = new List<Borehole> { full };
+            string simpleCsv = "孔号,里程,孔口标高\r\nZK1,12,510\r\n";
+            var repSimple = GeologyCsvService.Parse(simpleCsv, GeologyCsvKind.Collar);
+            GeologyCsvService.Apply(repSimple);
+            Borehole after = GeologyStore.Boreholes.Find(b => b.HoleId == "ZK1");
+            Check("V3.42.0 I-04 简洁孔口重导入保留坐标/孔深/孔斜/投影开关",
+                after != null && after.HasWorldXY && Math.Abs(after.CollarX - 36500123) < 1e-6 &&
+                Math.Abs(after.TotalDepth - 120) < 1e-6 && after.CollarAzimuth.HasValue &&
+                Math.Abs(after.CollarAzimuth.Value - 30) < 1e-6 && after.FootprintProjection);
+            Check("V3.42.0 I-04 简洁孔口重导入仍更新出现的列（里程/孔口标高）",
+                after != null && Math.Abs(after.CollarMileage.Value - 12) < 1e-6 &&
+                Math.Abs(after.CollarZ - 510) < 1e-6);
+
+            // I-05：同深度同岩性但品位不同的两条分层，不得因去重键不含品位而丢弃修正品位。
+            GeologyStore.Attitudes = new List<AttitudeRecord>();
+            var bh = new Borehole { HoleId = "ZK2" };
+            GeologyStore.Boreholes = new List<Borehole> { bh };
+            string intervalCsv = "孔号,自,至,岩性代号,品位\r\nZK2,0,5, granite, 1.00\r\nZK2,0,5, granite, 2.50\r\n";
+            var repIv = GeologyCsvService.Parse(intervalCsv, GeologyCsvKind.Interval);
+            GeologyCsvService.Apply(repIv);
+            Borehole bh2 = GeologyStore.Boreholes.Find(b => b.HoleId == "ZK2");
+            Check("V3.42.0 I-05 同深度异品位分层不被去重丢弃（修正品位 2.50 生效）",
+                bh2 != null && bh2.Intervals.Count == 1 &&
+                bh2.Intervals[0].Grade.HasValue && Math.Abs(bh2.Intervals[0].Grade.Value - 2.50) < 1e-6);
+
+            // I-08：导入报告中带一个坏行（解析错误）时，Apply 不留下部分修改（事务化）。
+            GeologyStore.Attitudes = new List<AttitudeRecord>();
+            GeologyStore.Boreholes = new List<Borehole>();
+            var repMixed = new GeologyCsvReport();
+            repMixed.Attitudes.Add(new AttitudeRecord { Id = "A1", Mileage = 1, DipAzimuth = 30, TrueDip = 45 });
+            repMixed.Errors.Add("第 2 行坏数据"); // 模拟存在坏行的报告
+            int added = GeologyCsvService.Apply(repMixed);
+            Check("V3.42.0 I-08 含错误报告不落部分修改（原子性）",
+                added == 0 && GeologyStore.Attitudes.Count == 0 && GeologyStore.Boreholes.Count == 0);
+
+            // 还原会话态。
+            GeologyStore.Attitudes = oldAtt;
+            GeologyStore.Boreholes = oldBore;
+        }
+
+        // ------------------------------------------------------------------
+        // V3.42.0 · N4 导出全量快照 + 脱敏口径（I-07 / I-09）行为测试。
+        // ------------------------------------------------------------------
+        private static void TestV342ExportAndDesens(string[] args)
+        {
+            // I-07：显示开关全关时，导出成果表仍须包含全部产状/钻孔/分层。
+            var snap = new GeologySnapshot
+            {
+                ShowAttitudes = false, ShowBoreholes = false, ShowStrata = false, ShowSamples = false,
+                SectionAzimuth = 0
+            };
+            snap.Attitudes.Add(new AttitudeRecord { Id = "A1", Mileage = 10, Elevation = 100, DipAzimuth = 30, TrueDip = 45 });
+            var bh = new Borehole { HoleId = "ZK1", CollarMileage = 20, CollarZ = 100, TotalDepth = 50 };
+            bh.Intervals.Add(new LithologyInterval { FromDepth = 0, ToDepth = 10, Code = "GR", Name = "花岗岩", Grade = 0.5 });
+            snap.Boreholes.Add(bh);
+            var exportSnap = snap.ForExport();
+            Check("V3.42.0 I-07 导出快照显示开关全开",
+                exportSnap != null && exportSnap.ShowAttitudes && exportSnap.ShowBoreholes &&
+                exportSnap.ShowStrata && exportSnap.ShowSamples && !snap.ShowAttitudes);
+            var ctx = new GeologyPlotContext
+            {
+                SMin = 0, SMax = 100, MinE = 0, MaxE = 200, SymbolMeters = 0, SectionLength = 100
+            };
+            var plot = GeologyPlot.Build(exportSnap, ctx);
+            string csv = GeologyCsvService.ToCsv(exportSnap, plot);
+            Check("V3.42.0 I-07 显示全关时导出仍含产状/钻孔/分层",
+                csv.Contains("A1") && csv.Contains("ZK1") && csv.Contains("花岗岩"));
+
+            // I-09：米制坐标脱敏按明确粗网格取整（10m），误差不超过半个网格。
+            string g10 = CassCsvText.RoundGridMeters(36500123.4, 10.0);
+            string g100 = CassCsvText.RoundGridMeters(36500123.4, 100.0);
+            Check("V3.42.0 I-09 米制粗网格脱敏 10m 正确",
+                g10 == "36500120" && Math.Abs(double.Parse(g10, CultureInfo.InvariantCulture) - 36500123.4) <= 5);
+            Check("V3.42.0 I-09 米制粗网格脱敏 100m 正确",
+                g100 == "36500100" && Math.Abs(double.Parse(g100, CultureInfo.InvariantCulture) - 36500123.4) <= 50);
+            // 强匿名假名：HMAC-SHA256 全 32 字节，64 位十六进制，不同盐不同值。
+            string strong1 = CassCsvText.StrongPseudonym("36500000.1234", "saltA");
+            string strong2 = CassCsvText.StrongPseudonym("36500000.1234", "saltB");
+            Check("V3.42.0 I-09 强假名 64 位十六进制且随盐变化",
+                strong1.Length == 64 && strong2.Length == 64 && strong1 != strong2 &&
+                strong1.All(c => Uri.IsHexDigit(c)));
         }
     }
 }

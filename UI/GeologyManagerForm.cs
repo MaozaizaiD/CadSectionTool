@@ -890,9 +890,13 @@ namespace CadSectionTool.UI
                     return;
                 }
                 CommitTables();
+                // V3.42.0/I-08 · 含错误行的报告整批不落库；如实提示用户，避免"成功提示但什么都没导入"。
+                bool rejected = report.Errors != null && report.Errors.Count > 0;
                 GeologyCsvService.Apply(report);
                 LoadFromStore();
-                if (report.Skipped > 0 || report.Errors.Count > 0)
+                if (rejected)
+                    AcadDialogHelper.Info("导入未执行（文件含错误行，为避免部分修改已整批拒绝）：" + report.Summary());
+                else if (report.Skipped > 0)
                     AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
             }
         }
@@ -1032,8 +1036,8 @@ namespace CadSectionTool.UI
         {
             CommitTables();
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
-            var snap = GeologyStore.Snapshot(verts);
-            var plot = BuildPlot();
+            var snap = GeologyStore.Snapshot(verts).ForExport(); // I-07：导出用全量快照，不受显示开关影响
+            var plot = BuildPlot(true);
             SaveText("地质成果表_产状_钻孔_分层_样品.csv", "导出地质成果表",
                 GeologyCsvService.ToCsv(snap, plot));
         }
@@ -1090,8 +1094,11 @@ namespace CadSectionTool.UI
             _txtPreview.Text = sb.ToString();
         }
 
-        /// <summary>用当前会话状态编译绘图指令（与预览/成图器同一真源）。</summary>
-        private GeologyPlotResult BuildPlot()
+        /// <summary>
+        /// 用当前会话状态编译绘图指令（与预览/成图器同一真源）。
+        /// V3.42.0/I-07 · forExport=true 时用全量快照（显示开关全开），导出成果表不受 Show* 影响。
+        /// </summary>
+        private GeologyPlotResult BuildPlot(bool forExport = false)
         {
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
             var spine = new ProfileSpine(new List<Point3d>(verts));
@@ -1106,6 +1113,7 @@ namespace CadSectionTool.UI
             double pad = Math.Max((maxE - minE) * 0.15, 1.0);
             minE -= pad; maxE += pad;
             var snap = GeologyStore.Snapshot(verts);
+            if (forExport) snap = snap.ForExport();
             var ctx = new GeologyPlotContext
             {
                 SMin = 0, SMax = sMax, MinE = minE, MaxE = maxE,

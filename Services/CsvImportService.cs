@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using CadSectionTool.Core;
 
 namespace CadSectionTool.Services
 {
@@ -76,9 +77,13 @@ namespace CadSectionTool.Services
                 return report;
             }
 
-            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            if (lines[0].Length > 0 && lines[0][0] == '\uFEFF') lines[0] = lines[0].Substring(1);
-            string[] header = SplitCsvLine(lines[0]);
+            // V3.42.0/I-01 · 统一 RFC4180 状态机：引号内 CR/LF 不再拆行，返回记录起始行号。
+            List<string> codecErrors;
+            List<CsvRecord> records = CsvCodec.Parse(text, out codecErrors);
+            for (int e = 0; e < codecErrors.Count; e++) report.Errors.Add(codecErrors[e]);
+            if (records.Count == 0) return report;
+
+            string[] header = records[0].Fields;
             int mi = FindColumn(header, MileageNames);
             int ei = FindColumn(header, ElevationNames);
             int bi = FindColumn(header, BoreholeNames);
@@ -97,29 +102,30 @@ namespace CadSectionTool.Services
                                ", 所在图层=" + (li < 0 ? "无" : li.ToString());
             if (mi < 0 || ei < 0) return report;
 
-            for (int i = 1; i < lines.Length; i++)
+            for (int i = 1; i < records.Count; i++)
             {
-                if (string.IsNullOrWhiteSpace(lines[i])) continue;
-                string[] cells = SplitCsvLine(lines[i]);
+                string[] cells = records[i].Fields;
+                int lineNo = records[i].StartLine;
                 if (cells.Length <= Math.Max(mi, ei))
                 {
                     report.Skipped++;
-                    report.Errors.Add("第 " + (i + 1).ToString() + " 行列数不足，已跳过");
+                    report.Errors.Add("第 " + lineNo.ToString() + " 行列数不足，已跳过");
                     continue;
                 }
                 double mileage, elevation;
                 if (!TryNumber(cells[mi], out mileage) || !TryNumber(cells[ei], out elevation))
                 {
                     report.Skipped++;
-                    report.Errors.Add("第 " + (i + 1).ToString() + " 行里程或高程不是数值，已跳过");
+                    report.Errors.Add("第 " + lineNo.ToString() + " 行里程或高程不是数值，已跳过");
                     continue;
                 }
                 ImportRow row = new ImportRow { Mileage = mileage, Elevation = elevation };
-                if (bi >= 0 && bi < cells.Length) row.BoreholeId = cells[bi].Trim();
-                if (pi >= 0 && pi < cells.Length) row.PointClass = cells[pi].Trim();
-                if (si >= 0 && si < cells.Length) row.ElevationSource = cells[si].Trim();
+                // V3.42.0/I-02 · 去导出端的公式防护前导制表符。
+                if (bi >= 0 && bi < cells.Length) row.BoreholeId = CsvCodec.Unescape(cells[bi]).Trim();
+                if (pi >= 0 && pi < cells.Length) row.PointClass = CsvCodec.Unescape(cells[pi]).Trim();
+                if (si >= 0 && si < cells.Length) row.ElevationSource = CsvCodec.Unescape(cells[si]).Trim();
                 if (zi >= 0 && zi < cells.Length) row.IsZeroElevation = ParseZeroFlag(cells[zi]);
-                if (li >= 0 && li < cells.Length) row.LayerName = cells[li].Trim();
+                if (li >= 0 && li < cells.Length) row.LayerName = CsvCodec.Unescape(cells[li]).Trim();
                 report.Rows.Add(row);
             }
             return report;
@@ -158,9 +164,9 @@ namespace CadSectionTool.Services
             sb.Append("里程,高程,钻孔编号\r\n");
             if (rows != null)
                 for (int i = 0; i < rows.Count; i++)
-                    sb.Append(rows[i].Mileage.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                      .Append(rows[i].Elevation.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                      .Append(Csv(rows[i].BoreholeId ?? "")).Append("\r\n");
+                    sb.Append(CsvCodec.Num(rows[i].Mileage, 3)).Append(',')
+                      .Append(CsvCodec.Num(rows[i].Elevation, 3)).Append(',')
+                      .Append(CsvCodec.Escape(rows[i].BoreholeId ?? "")).Append("\r\n");
             return sb.ToString();
         }
 
@@ -180,13 +186,13 @@ namespace CadSectionTool.Services
                 for (int i = 0; i < rows.Count; i++)
                 {
                     ImportRow r = rows[i];
-                    sb.Append(r.Mileage.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                      .Append(r.Elevation.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                      .Append(Csv(r.BoreholeId ?? "")).Append(',')
-                      .Append(Csv(r.PointClass ?? "")).Append(',')
-                      .Append(Csv(r.ElevationSource ?? "")).Append(',')
+                    sb.Append(CsvCodec.Num(r.Mileage, 3)).Append(',')
+                      .Append(CsvCodec.Num(r.Elevation, 3)).Append(',')
+                      .Append(CsvCodec.Escape(r.BoreholeId ?? "")).Append(',')
+                      .Append(CsvCodec.Escape(r.PointClass ?? "")).Append(',')
+                      .Append(CsvCodec.Escape(r.ElevationSource ?? "")).Append(',')
                       .Append(r.IsZeroElevation ? "是" : "否").Append(',')
-                      .Append(Csv(r.LayerName ?? "")).Append("\r\n");
+                      .Append(CsvCodec.Escape(r.LayerName ?? "")).Append("\r\n");
                 }
             return sb.ToString();
         }
@@ -195,12 +201,6 @@ namespace CadSectionTool.Services
         {
             string s = (raw ?? "").Trim().ToLowerInvariant();
             return s == "是" || s == "1" || s == "true" || s == "y" || s == "yes";
-        }
-
-        private static string Csv(string s)
-        {
-            if (s.IndexOf(',') >= 0 || s.IndexOf('"') >= 0) return "\"" + s.Replace("\"", "\"\"") + "\"";
-            return s;
         }
 
         private static bool TryNumber(string raw, out double value)
@@ -221,25 +221,5 @@ namespace CadSectionTool.Services
             return -1;
         }
 
-        /// <summary>支持带引号的 CSV 行；不做完整 RFC4180 解析，但能正确处理逗号在引号内的情况。</summary>
-        private static string[] SplitCsvLine(string line)
-        {
-            List<string> cells = new List<string>();
-            StringBuilder cur = new StringBuilder();
-            bool quoted = false;
-            for (int i = 0; i < line.Length; i++)
-            {
-                char ch = line[i];
-                if (ch == '"')
-                {
-                    if (quoted && i + 1 < line.Length && line[i + 1] == '"') { cur.Append('"'); i++; }
-                    else quoted = !quoted;
-                }
-                else if (ch == ',' && !quoted) { cells.Add(cur.ToString()); cur.Length = 0; }
-                else cur.Append(ch);
-            }
-            cells.Add(cur.ToString());
-            return cells.ToArray();
-        }
     }
 }
