@@ -61,6 +61,10 @@ namespace CadSectionTool.UnitTests
 
         public static int Main(string[] args)
         {
+            // V3.47.0 · 安装/卸载 bat 改为 GBK/ANSI，单测在 net10 下需入口即注册
+            // 代码页提供程序，否则 TestV3170Workbench 的 Encoding.GetEncoding(936) 抛异常。
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+
             // V3.27.0 · 模拟案例出图渲染：导出与产品同源的绘制指令 JSON，供人工检查图面表达。
             // 同时导出「简版（默认）」与「详细版」两份，覆盖钻孔标注详略两种模式。
             if (args != null && args.Length > 0 && args[0] == "--render-geology-case")
@@ -4119,8 +4123,11 @@ namespace CadSectionTool.UnitTests
             string pt = Rd("Tests/UnitTests.csproj");
             string pkg = File.ReadAllText(Path.Combine(root, "..", "部署包",
                 "CadSectionTool.bundle", "PackageContents.xml"));
-            string inst = File.ReadAllText(Path.Combine(root, "..", "部署包", "安装.bat"));
-            string uninst = File.ReadAllText(Path.Combine(root, "..", "部署包", "卸载.bat"));
+            // V3.47.0 · 安装/卸载脚本改为 GBK(ANSI) 编码 + CRLF，消除中文 Windows 双击闪退。
+            string inst = File.ReadAllText(Path.Combine(root, "..", "部署包", "安装.bat"),
+                System.Text.Encoding.GetEncoding(936));
+            string uninst = File.ReadAllText(Path.Combine(root, "..", "部署包", "卸载.bat"),
+                System.Text.Encoding.GetEncoding(936));
 
             string[] hostNew =
             {
@@ -7182,7 +7189,8 @@ namespace CadSectionTool.UnitTests
             // M4：安装/卸载脚本标题都必须是当前版本，卸载脚本旧版号会随包交付。
             string[] bats = { "部署包/安装.bat", "部署包/卸载.bat",
                               "部署包/ACAD2025-2026/安装.bat", "部署包/ACAD2025-2026/卸载.bat" };
-            bool batOk = bats.All(b => RdUp(b).Contains("v3.39.0"));
+            bool batOk = bats.All(b => File.ReadAllText(
+                Path.Combine(root, "..", b), System.Text.Encoding.GetEncoding(936)).Contains("v3.39.0"));
             Check("V3.28.3 M4 四份安装/卸载脚本标题均为 v3.39.0", batOk);
 
             // M5：安装说明必须指向 Autoloader 用户插件目录，不再让用户手工编译或复制到旧位置。
@@ -8945,11 +8953,24 @@ namespace CadSectionTool.UnitTests
                 mainFormSrc.Contains("this.AutoScaleMode = AutoScaleMode.None;") &&
                 mainFormSrc.Contains("this.MinimumSize = System.Drawing.Size.Empty;") &&
                 mainFormSrc.Contains("public void FitToHostClientSize(System.Drawing.Size hostClient)") &&
-                mainFormSrc.Contains("PaletteHostPolicy.NeedsHostFit("));
+                mainFormSrc.Contains("PaletteHostPolicy.NeedsHostFit(") &&
+                // V3.47.0 · 高 DPI 停靠态字体锁定接线（消除 150% 缩放裁切/压盖/错位）
+                mainFormSrc.Contains("AcadDialogHelper.LockFontsToBaselinePixels(this)") &&
+                Rd("Tests/FullUiProbe/Src/MainPaletteForm.probe.cs").Contains("AcadDialogHelper.LockFontsToBaselinePixels(this)") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("public static void LockFontsToBaselinePixels(Control root)") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("System.Drawing.GraphicsUnit.Point") &&
+                Rd("UI/AcadDialogHelper.cs").Contains("System.Drawing.GraphicsUnit.Pixel"));
             Check("V3391 宿主下限清空、Resize/激活后均同步客户区",
                 hostSrc.Contains("_host.MinimumSize = Size.Empty;") &&
                 hostSrc.Contains("_host.Resize += (s, e) => _view.FitToHostClientSize(_host.ClientSize);") &&
-                hostSrc.Contains("_view.FitToHostClientSize(_host.ClientSize);"));
+                hostSrc.Contains("_view.FitToHostClientSize(_host.ClientSize);") &&
+                // V3.47.0 · Point→96DPI 基准像素换算与幂等（纯函数行为验证）
+                Math.Abs(CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(9F) - 12F) < 0.01F &&
+                Math.Abs(CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(8F) - 10.666667F) < 0.01F &&
+                !CadSectionTool.Core.DpiFontPolicy.NeedsFontLock(96F) &&
+                CadSectionTool.Core.DpiFontPolicy.NeedsFontLock(144F) &&
+                Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(12F, false) - 12F) < 0.01F &&
+                Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(9F, true) - 12F) < 0.01F);
 
             // ===== M2 · 架构边界门禁化：CAD-free 策略层纯净性 =====
             // 白名单仅含「纯判据/策略」文件；GeologyDocumentScope 等需 AutoCAD 类型的文件不在其列。

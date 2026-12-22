@@ -40,6 +40,10 @@ namespace CadSectionTool.UI
             // 让 Dock=Fill 真正按宿主客户区收缩；独立窗体仍保留 Font 自动缩放。
             this.AutoScaleMode = AutoScaleMode.None;
             this.MinimumSize = System.Drawing.Size.Empty;
+            // V3.47.0 · 停靠态字体锁定 96 DPI 基准像素：控件坐标已固定，字体若仍用 Point
+            // 会在 150% 缩放下被放大 1.5 倍撑破容器（标题裁切/按钮压盖/箭头错位/列头挤压）。
+            // 必须在构造完成后（全部控件已建好）调用，独立窗体仍保留 AutoScaleMode.Font。
+            AcadDialogHelper.LockFontsToBaselinePixels(this);
             this.SetStyle(ControlStyles.SupportsTransparentBackColor, true);
             this.BackColor = CadSectionTool.Core.UiDesignTokens.Surface;
         }

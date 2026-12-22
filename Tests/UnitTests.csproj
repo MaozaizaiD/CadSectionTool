@@ -107,5 +107,6 @@
     <Compile Include="..\Services\ProfileTemplateService.cs" Link="Src\ProfileTemplateService.cs" />
     <Compile Include="..\Services\CsvImportService.cs" Link="Src\CsvImportService.cs" />
     <Compile Include="..\Core\DocumentScopeGuards.cs" Link="Src\DocumentScopeGuards.cs" />
+    <Compile Include="..\Core\DpiFontPolicy.cs" Link="Src\DpiFontPolicy.cs" />
   </ItemGroup>
 </Project>

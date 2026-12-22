@@ -455,6 +455,50 @@ namespace CadSectionTool.UI
         }
 
         /// <summary>
+        /// V3.47.0 · 停靠态字体锁定到 96 DPI 基准像素（GraphicsUnit.Pixel）。
+        /// 主面板停靠态为 AutoScaleMode=None + 固定像素布局，控件坐标/尺寸不随系统 DPI 放大；
+        /// 若字体仍是 Point 单位，150% 下字高被 GDI 放大 1.5 倍撑破固定像素容器 →
+        /// 标题被裁、按钮压盖、NumericUpDown 箭头错位、表格列头挤压。
+        /// 把整棵控件树的字体换算为 96 DPI 等效像素字号后，字高与布局恒定同尺度，
+        /// 100% 下与原来逐像素一致（9pt→12px），任意 DPI 下都不裁切、不压盖。
+        /// 仅用于停靠态；独立窗体保留 AutoScaleMode.Font 的等比放大。
+        /// </summary>
+        public static void LockFontsToBaselinePixels(Control root)
+        {
+            if (root == null || root.IsDisposed) return;
+            LockFontRecursive(root);
+        }
+
+        private static void LockFontRecursive(Control c)
+        {
+            if (c == null || c.IsDisposed) return;
+            System.Drawing.Font f = c.Font;
+            if (f != null && f.Unit == System.Drawing.GraphicsUnit.Point)
+            {
+                float px = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(f.Size);
+                c.Font = new System.Drawing.Font(f.FontFamily, px, f.Style,
+                    System.Drawing.GraphicsUnit.Pixel);
+            }
+            // ToolStrip / StatusStrip 的 ToolStripItem 字体不会随 Control.Font 自动继承更改，
+            // 需显式锁定未单独设字体的项（显式设置的项也一并按 Point→Pixel 换算）。
+            System.Windows.Forms.ToolStrip strip = c as System.Windows.Forms.ToolStrip;
+            if (strip != null)
+            {
+                foreach (System.Windows.Forms.ToolStripItem item in strip.Items)
+                {
+                    System.Drawing.Font iff = item.Font;
+                    if (iff != null && iff.Unit == System.Drawing.GraphicsUnit.Point)
+                    {
+                        float ipx = CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(iff.Size);
+                        item.Font = new System.Drawing.Font(iff.FontFamily, ipx, iff.Style,
+                            System.Drawing.GraphicsUnit.Pixel);
+                    }
+                }
+            }
+            foreach (Control child in c.Controls) LockFontRecursive(child);
+        }
+
+        /// <summary>
         /// 未设置 CancelButton 的窗体补上 Esc 关闭行为。
         /// 已有 CancelButton 时交给 WinForms 默认处理，避免重复关闭。
         ///
