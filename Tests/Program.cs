@@ -2095,7 +2095,7 @@ namespace CadSectionTool.UnitTests
                 history.Contains("<h2 id=\"v3161\">") &&
                 history.Contains("<h2 id=\"v3160\">") && history.Contains("<h2 id=\"v370\">"));
             Check("V3.20.6 加载提示与清单版本一致",
-                commands.Contains("v3.39.0") && pkg.Contains("3.39.0") &&
+                commands.Contains("V3.45.0") && pkg.Contains("3.39.0") &&
                 !pkg.Contains("3.13.0") && !pkg.Contains("3.12.0") && !pkg.Contains("3.11.0") && !pkg.Contains("3.10.0") && !pkg.Contains("3.9.0") && !pkg.Contains("3.8.0") && !pkg.Contains("3.7.0"));
             Check("V3.7.1 图面样式参数逐项未改",
                 lane.Contains("DefaultWidthFactor = 1.05") &&
@@ -5748,12 +5748,12 @@ namespace CadSectionTool.UnitTests
 
             Check("加载提示标明基于 v2.7 最后成果的 QP 定稿链统一版",
                 extension.Contains("v2.7 最后成果") && extension.Contains("QP 定稿链统一版") &&
-                extension.Contains("v3.39.0") && !extension.Contains("v3.13.0") && !extension.Contains("v3.12.0") && !extension.Contains("v3.11.0") && !extension.Contains("v3.10.0") && !extension.Contains("v3.9.0") &&
+                extension.Contains("V3.45.0") && !extension.Contains("v3.13.0") && !extension.Contains("v3.12.0") && !extension.Contains("v3.11.0") && !extension.Contains("v3.10.0") && !extension.Contains("v3.9.0") &&
                 !extension.Contains("v3.8.0") &&
                 !extension.Contains("v3.7.0") &&
                 !extension.Contains("v3.6.1"));
             Check("界面标题版本号与交付版本一致（不再残留 v1.0 或上一版）",
-                palette.Contains("v3.39.0") && !palette.Contains("v3.19.0") && !palette.Contains("v3.18.0") &&
+                palette.Contains("V3.45.0") && !palette.Contains("v3.19.0") && !palette.Contains("v3.18.0") &&
                 !palette.Contains("v3.13.0") &&
                 !palette.Contains("v3.12.0") && !palette.Contains("v3.11.0") && !palette.Contains("v3.10.0") && !palette.Contains("v3.9.0") &&
                 !palette.Contains("v3.8.0") && !palette.Contains("v3.7.0") &&
@@ -5839,7 +5839,7 @@ namespace CadSectionTool.UnitTests
                 !palette.Contains("CAD剖面工具 v3.12.0") &&
                 !palette.Contains("CAD剖面工具 v3.11.0") &&
                 !palette.Contains("CAD剖面工具 v3.10.0") &&
-                palette.Contains("CAD剖面工具 v3.39.0"));
+                palette.Contains("CAD剖面工具 V3.45.0"));
             Check("主面板有按钮防重入与引擎状态标签",
                 palette.Contains("SetBusy") && palette.Contains("lblEngine") &&
                 palette.Contains("QpEngineRules.CanStart"));
@@ -6781,17 +6781,17 @@ namespace CadSectionTool.UnitTests
             string chk326 = RdUp("selfcheck.py");
             string stage326 = RdUp("stage_delivery.py");
             Check("V3.28.3 F1 全版本触点同步到 3.28.3",
-                Rd("Core/Commands.cs").Contains("v3.39.0") &&
+                Rd("Core/Commands.cs").Contains("V3.45.0") &&
                 Rd("Properties/AssemblyInfo.cs").Contains("3.39.0.0") &&
-                main326.Contains("v3.39.0") && chk326.Contains("3.39.0") &&
+                main326.Contains("V3.45.0") && chk326.Contains("3.39.0") &&
                 stage326.Contains("Delivery_V3.39.0"));
             Check("V3.28.3 F2 门禁与交付脚本仍指向同一版本且保留 DLL 锁版",
                 chk326.Contains("EXPECT_VERSION") && chk326.Contains("EXPECT_MD5") &&
                 chk326.Contains("probe_V3.39.0.txt") &&
                 stage326.Contains("Delivery_V3.39.0"));
             Check("V3.28.3 F3 地质工具箱窗口标题与主面板版本一致（不残留 V3.26.0）",
-                mgr326.Contains("（v3.39.0.21）") && !mgr326.Contains("（V3.26.0）") &&
-                main326.Contains("v3.39.0"));
+                mgr326.Contains("（V3.45.0）") && !mgr326.Contains("（V3.26.0）") &&
+                main326.Contains("V3.45.0"));
         }
 
         /// <summary>V3.27.0 · 钻孔简版/详细标注 + 分层节点深度/高程 + 视倾角标准符号。</summary>
@@ -8036,12 +8036,12 @@ namespace CadSectionTool.UnitTests
             // UI 体检 H1（2026-12-21）：停靠态 Form.Text 被吞，构建号并入最顶部分组标题，
             // 主源码 + 探针副本两处都锁定，防止版本号再次回退到只在标题栏可见。
             Check("V3.34.0 AD5 版本触点一致",
-                Rd("Core/Commands.cs").Contains("v3.39.0") &&
+                Rd("Core/Commands.cs").Contains("V3.45.0") &&
                 Rd("Properties/AssemblyInfo.cs").Contains("3.39.0.0") &&
-                main.Contains("CAD剖面工具 v3.39.0") &&
-                main.Contains("剖面生成步骤 · v3.39.0.21") &&
-                Rd("Tests/FullUiProbe/Src/MainPaletteForm.probe.cs").Contains("剖面生成步骤 · v3.39.0.21") &&
-                Rd("UI/GeologyManagerForm.cs").Contains("（v3.39.0.21）") &&
+                main.Contains("CAD剖面工具 V3.45.0") &&
+                main.Contains("剖面生成步骤 · V3.45.0") &&
+                Rd("Tests/FullUiProbe/Src/MainPaletteForm.probe.cs").Contains("剖面生成步骤 · V3.45.0") &&
+                Rd("UI/GeologyManagerForm.cs").Contains("（V3.45.0）") &&
                 Rd("../selfcheck.py").Contains("EXPECT_VERSION = \"3.39.0\"") &&
                 Rd("../stage_delivery.py").Contains("Delivery_V3.39.0"));
         }
@@ -8093,9 +8093,9 @@ namespace CadSectionTool.UnitTests
 
             // AE6 · 版本触点。
             Check("V3.34.0 AE6 版本触点一致",
-                Rd("Core/Commands.cs").Contains("v3.39.0") &&
+                Rd("Core/Commands.cs").Contains("V3.45.0") &&
                 Rd("Properties/AssemblyInfo.cs").Contains("3.39.0.0") &&
-                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 v3.39.0") &&
+                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 V3.45.0") &&
                 Rd("../selfcheck.py").Contains("EXPECT_VERSION = \"3.39.0\"") &&
                 Rd("../stage_delivery.py").Contains("Delivery_V3.39.0"));
         }
@@ -8169,9 +8169,9 @@ namespace CadSectionTool.UnitTests
 
             // AF8 · 版本触点。
             Check("V3.34.0 AF8 版本触点一致",
-                Rd("Core/Commands.cs").Contains("v3.39.0") &&
+                Rd("Core/Commands.cs").Contains("V3.45.0") &&
                 Rd("Properties/AssemblyInfo.cs").Contains("3.39.0.0") &&
-                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 v3.39.0") &&
+                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 V3.45.0") &&
                 Rd("../selfcheck.py").Contains("EXPECT_VERSION = \"3.39.0\"") &&
                 Rd("../stage_delivery.py").Contains("Delivery_V3.39.0"));
         }
@@ -8245,9 +8245,9 @@ namespace CadSectionTool.UnitTests
 
             // AG9 · 版本触点。
             Check("V3.34.0 AG9 版本触点一致",
-                Rd("Core/Commands.cs").Contains("v3.39.0") &&
+                Rd("Core/Commands.cs").Contains("V3.45.0") &&
                 Rd("Properties/AssemblyInfo.cs").Contains("3.39.0.0") &&
-                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 v3.39.0") &&
+                Rd("UI/MainPaletteForm.cs").Contains("CAD剖面工具 V3.45.0") &&
                 Rd("../selfcheck.py").Contains("EXPECT_VERSION = \"3.39.0\"") &&
                 Rd("../stage_delivery.py").Contains("Delivery_V3.39.0"));
         }
@@ -9964,7 +9964,7 @@ namespace CadSectionTool.UnitTests
             Check("P0-2 主面板 F1 上下文帮助与帮助按钮打开本地手册", paletteHelp);
 
             string srcReadme = File.ReadAllText(Path.Combine(root, "README.md"));
-            bool readme = srcReadme.Contains("v3.39.0.21") && srcReadme.Contains("QPPAL") &&
+            bool readme = srcReadme.Contains("V3.45.0") && srcReadme.Contains("QPPAL") &&
                           srcReadme.Contains("F1") && srcReadme.Contains("用户手册.html");
             Check("P0-2 源码根 README 含版本 / 编译 / 加载 / 命令速查 / 手册链接", readme);
 

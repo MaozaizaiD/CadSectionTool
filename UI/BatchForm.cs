@@ -292,7 +292,7 @@ namespace CadSectionTool.UI
                         _job = job;
                         Utils.Logger.Info("批量执行固定在 AutoCAD UI 主线程，线程ID=" +
                             System.Threading.Thread.CurrentThread.ManagedThreadId +
-                            "（v3.39.0.21 分步调度，总计 " + job.Total + " 条）");
+                            "（V3.45.0 分步调度，总计 " + job.Total + " 条）");
                         QueueNextBatchStep();
                     }
                     catch (Exception ex)

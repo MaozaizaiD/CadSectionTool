@@ -87,7 +87,7 @@ namespace CadSectionTool.UI
             _claim = CadSectionTool.Commands.SectionToolCommand.NewClaim(_ownerDoc);
 
             // UI 审查 L1：版本写法与主面板统一为小写 v3.39.0。
-            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（v3.39.0.21）";
+            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（V3.45.0）";
             Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;

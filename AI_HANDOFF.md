@@ -11,15 +11,15 @@
 
 1. **改代码前先取得用户明确授权**。用户长期约定是"确认前不要改代码"。只读分析、跑门禁、写报告可以直接做；修改产品代码 / DLL / 门禁阈值必须先问。
 2. **三个根目录要分清**：代码在 `D:\TRAE\CADPM_C#\CadSectionTool`；门禁/交付/大量历史报告在父目录 `D:\TRAE\CADPM_C#`；会话报告与证据在 `D:\WorkBuddy\2026-11-04-15-02-45`。`selfcheck.py` 在**父目录**，不在代码项目内。
-3. **版本号有三套口径**：对外发布号 `3.39.0`；界面显示构建号 `v3.39.0.21`；内部代码标记 `V3.42.7`。不要混用，也不要把内部标记写进用户文档。
-4. **冻结基线**：`V3.39.0-GA-20261222-0938`，目录 `D:\TRAE\CADPM_C#\Delivery_V3.39.0\验证资料\发布冻结_20261222_0938\`。发布结论 **FROZEN / Go**。任何改动都会使冻结失效，必须重新取锁 + 重新冻结。
+3. **版本号口径（2026-12-22 用户拍板更新）**：对外发布号 `3.39.0`（程序集 / PackageContents / 对外文档不变）；界面显示号 `V3.45.0`（用户要求主面板直接显示内部标记，与主面板/地质工具箱/批量窗/加载提示一致）；内部代码标记 `V3.45.0`。三者不再刻意错开，界面号即内部标记，避免"版本号不更新"的观感。
+4. **冻结基线**：当前 `V3.39.0-GA-20261222-V346`，目录 `D:\TRAE\CADPM_C#\Delivery_V3.39.0\验证资料\发布冻结_20261222_V346\`；旧 V345/V344 等基线保留不覆盖。发布结论 **FROZEN / Go**。任何改动都会使冻结失效，必须重新取锁 + 重新冻结。
 5. **门禁默认锁版模式**：`python selfcheck.py` 构建阶段只做静态复核，不真正重编。只有显式 `CADPM_ALLOW_REBUILD=1 python selfcheck.py` 才真编，且真编后必须重新取 MD5 锁。
 6. **net48 必须用最低版本引用集编译**：`refs\acad2016`（只编译期使用，不随包交付）。用高版本（如 2026）引用编出的 net48 DLL 在 2016 上会因 CS1705 / 加载失败而不可用。
 7. **单测数量单一真源是 `selfcheck.py` 的 `EXPECT_UNIT_TESTS = 1814`**。新增单测只改这里，`ci_run_tests.py` 会读取它；不要在多处硬编码。
 8. **命令调用统一走 `CommandDispatch.NormalizeForSend()` 生成 `._CMD`**。Ribbon、主面板、诊断入口、线型加载四条路共用，禁止各自拼接 `SendStringToExecute` 字符串。
 9. **停靠态 Esc 不关闭面板**：`AcadDialogHelper.EnableEscapeToClose` 已加 `form.IsDisposed || !form.TopLevel` 短路。独立窗体行为不变；关闭主工作台请用 PaletteSet 的 X。这是用户实测 BUG 的修复，勿回退。
 10. **UI 一律非模态**：用户明确要求"所有窗口打开期间 CAD 绘图区都可操作"。19 处业务 `ShowModal` 已改 `ShowModeless`，只保留出图同步安全闸门为模态（默认关闭）。后台不得抢占鼠标键盘。
-11. **8 项挂账/外部边界不要冒充"已修复"**：真实客户 CASS DWG、非 en-US 区域 CSV、A2 崩溃注入、Excel 重存 CSV 防护、未签名 DLL、天正 T30 Autoloader 不触发、经典工作空间 Ribbon 需 `RIBBON`、同步更新与路径参数化规划项。详见 §10。
+11. **剩余外部边界不要冒充"已修复"**：真实 CASS DWG 已于 V346 用用户提供的标准图件真机闭环；de-DE 区域 CSV 与 Excel 重存防护已于 V345 闭环。仍挂账：2016/2020 真机、2024 net48 bundle 单独部署、DPI 150/200% 与读屏现场、未签名 DLL、天正 T30 Autoloader 不触发、经典工作空间 Ribbon 需 `RIBBON`、同步更新与路径参数化规划项。详见 §11。
 12. **数据不出本机**：用户明确要求运行数据与资料不上传云端。排查只输出聚合数值，不输出文件名/路径/客户名/项目地名/坐标；需要打开具体文件前先询问。
 
 ---
@@ -34,11 +34,11 @@ source_root: "D:/TRAE/CADPM_C#/CadSectionTool"
 toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交付包 / 历史报告
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
-ui_build_number: "v3.39.0.21"
+ui_build_number: "V3.45.0"
 internal_marker: "V3.45.0"
-freeze_baseline: "V3.39.0-GA-20261222-V345"
+freeze_baseline: "V3.39.0-GA-20261222-V346"
 release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
-gate_run_id: "3e0e6830419f8a08d93cf7e857f5b9188af034415f84781b527c9d91fa7b4a63"
+gate_run_id: "0bbee13cd78992606316428d7695ee84e874c8d2db55448dbf51603cbe84f273"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
@@ -54,12 +54,13 @@ published_commands: 23       # 另 2 条 DebugOnly: QPTEST / QPFULLTEST
 primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"
 autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
-dll_md5_net8: 0ed55a7bc3be7660978d467995edb186
-dll_md5_net48_debug: 85f26f86...       # 完整值见 release.json artifacts（不再从 selfcheck.py 读）
-dll_md5_net48_release: f9b407da...
+dll_md5_net8: 7fe65638162d00e41be14b43556a57c0
+dll_md5_net48_debug: c7ec60d76e395d638e139c02f84f6dce
+dll_md5_net48_release: e5ea47f017677f145546befdd903e322
 render_budget: "36 案例逐项审批基线：V3.45 图面单位口径修复后出框 4（window_outside 故意告警，不可归零）/ 压图例 0；4 假阳性已消除"
 render_qc_fix: "V3.45 render_geology_case.py quality() 用图面单位判定出框/压图例，消除 x 压缩 2.84px/单位 vs 字高 7.5px/单位 2.465 倍失配；产品 DLL 未改；故障注入证明非护绿"
 excel_dede_verify: "_v345_excel_verify.py + _v345_reimport_verify.py，Excel 16.0 de-DE 真机闭环（公式未求值/中文完整/数值不拆列/重存契约 5/5）"
+cass_real_dwg_verify: "V346 用户提供标准 CASS 图件（AC1018）真机只读识别：识别点 9839 / 高置信 9839 / 有注记 0 / 有实体 Z 9839 / 硬冲突 0 / 扫描异常 0；临时审计 CSV 未读取内容、测试后删除；图件未保存"
 unit_test_result: "selfcheck_out/unit_test_result.json (cad-section-tool.unit-tests/1)"
 ```
 
@@ -368,7 +369,7 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 
 ### 9.4 冻结归档
 
-`Delivery_V3.39.0\验证资料\发布冻结_20261222_0938\` 含基线文档与 19 项哈希清单。复核口径：其中 16 项为静态文件，哈希恒定；3 项指向 live `selfcheck_out\` 的日志会因重跑门禁而变化（属预期），其**权威冻结副本**在 `验证资料\` 下（`gate_run_final2.log`、`unittests_final.log`、`build_result.json`），按这些副本复核。
+当前冻结为 `Delivery_V3.39.0\验证资料\发布冻结_20261222_V346\`（旧 V345/V344 等保留不覆盖），含基线文档、证据副本、三目标 DLL 副本与 SHA256/MD5 清单；V346 冻结清单 10/10 哈希复核通过。复核口径：live `selfcheck_out\` 的日志因重跑门禁会变化（属预期），**权威冻结副本**在冻结目录内（`gate_run_final.log`、`unittests_final.log`、`unit_test_result.json`、`build_result.json`、`suite_qc_after.json`、`dual_session_probe.json`），按冻结副本与 release.json 摘要复核。
 
 ---
 
@@ -397,10 +398,10 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 
 | # | 边界 | 状态 |
 |---|---|---|
-| 1 | 真实客户 CASS DWG | 未取得，当前用合成/脱敏样本验证 |
-| 2 | AutoCAD 2016–2024 逐版本真机 | 仅 net48 编译通过，未逐版真机 |
-| 3 | 非 en-US 区域 CSV 小数分隔 | 未做区域矩阵实测 |
-| 4 | Excel 重存 CSV 的公式注入防护 | 逻辑已加固，未做 Excel 重存实测 |
+| 1 | 真实客户 CASS DWG | 已于 V346 用用户提供的标准 CASS 图件真机验收（识别点 9839 / 硬冲突 0 / 扫描异常 0）；未读取原始坐标，临时 CSV 已删除 |
+| 2 | AutoCAD 2016 / 2020 / 2024 真机 | 2016/2020 本机无可用安装；2024 需 net48 bundle 单独部署；2026 net8 已走查 14/14 |
+| 3 | 非 en-US 区域 CSV 小数分隔 | 已于 V345 用 Excel 16.0 de-DE 真机闭环：公式未求值、中文完整、数值不拆列 |
+| 4 | Excel 重存 CSV 的公式注入防护 | 已于 V345 闭环：重存文件按产品导入契约复算 5/5 |
 | 5 | A2 崩溃注入 | 未做故障注入测试 |
 | 6 | 未签名 DLL | 每次 NETLOAD 弹安全警告（需点"加载一次"），未签名 |
 | 7 | 天正 T30 Autoloader | 不触发，需手动 NETLOAD |
@@ -465,7 +466,7 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 | 配置服务 | `...\Services\SettingsService.cs` |
 | CASS 文本/哈希 | `...\Core\CassCsvText.cs` |
 | 权威交付 | `D:\TRAE\CADPM_C#\Delivery_V3.39.0` |
-| 冻结基线 | `...\验证资料\发布冻结_20261222_0938\交付基线_V3.39.0_冻结版.md` |
+| 冻结基线 | `...\验证资料\发布冻结_20261222_V346\交付基线_V3.39.0_冻结版.md` |
 | 部署脚本 | `D:\TRAE\CADPM_C#\deploy_v3390.ps1` |
 | 安装说明 | `D:\TRAE\CADPM_C#\部署包\安装说明.md` |
 | 问题归档与复测 | `D:\WorkBuddy\2026-11-04-15-02-45\CAD插件_问题归档与逐项复测报告_20261222.md` |

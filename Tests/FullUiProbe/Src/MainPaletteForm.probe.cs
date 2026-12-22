@@ -178,7 +178,7 @@ namespace CadSectionTool.UI
 
         private void InitUI()
         {
-            this.Text = "CAD剖面工具 v3.39.0.21（QP 定稿链 · 单一工作台）";
+            this.Text = "CAD剖面工具 V3.45.0（QP 定稿链 · 单一工作台）";
             this.TopMost = false;
             this.FormBorderStyle = FormBorderStyle.SizableToolWindow;
             this.ShowInTaskbar = false;
@@ -1731,7 +1731,7 @@ namespace CadSectionTool.UI
             // grpAction - 核心操作步骤（三步工作流）
             // UI 体检 H1（2026-12-21）：停靠态 Form.Text 被 AutoCAD PaletteSet 标题栏吞掉，
             // 用户加载后看不到版本号。构建号并入最顶部分组标题，停靠/独立两种承载均常驻可见。
-            this.grpAction.Text = "剖面生成步骤 · v3.39.0.21";
+            this.grpAction.Text = "剖面生成步骤 · V3.45.0";
             this.grpAction.Location = new System.Drawing.Point(5, 5);
             this.grpAction.Size = new System.Drawing.Size(450, 85);
             // U-6 · 主工作区标题加粗，辅助区（工具/日志）保持常规，建立分区层级。
