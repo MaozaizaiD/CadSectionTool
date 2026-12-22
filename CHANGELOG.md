@@ -1,3 +1,12 @@
+## 3.39.0.21 - 2026-12-22（V3.44.0 深度审计第五轮 · A/B 双会话状态隔离行为探针 · 内部标记 V3.44.0）
+0. 深度审计规划 V3.40.0 验证方式明确要求建立 A/B 双会话探针，但前四轮只落地了 `TestV340StateIsolation` 对 `DeferredCommit` 等的孤立纯函数断言，从未真正跑完"打开 A 编辑窗→切 B→A 确认→B 数据不变"的完整会话链路。本版补齐该 P0 验证缺口。产品源码未改，三目标 DLL 沿用 V3.42.0 锁版，对外发布号 3.39.0 不变；按冻结规则新建 `V3.39.0-GA-20261222-V344`，不覆盖 V343 基线。
+1. **真实代码级双会话探针**：新增 `Tests/DualSessionProbe.cs`（CAD-free），调用真实产品服务 `SectionSession` / `GeologyDocumentScope` / `DocumentIdentityRegistry` / `DeferredCommit` / `SourceInvalidation` 驱动 7 个完整场景：A 编辑窗 claim→切 B→确认→B 流程状态不变；A 地质窗 claim→切 B→确认→B 地质作用域不变；关闭 A 拒绝提交（closed）；版本被改拒绝覆盖（stale）；SaveAs 改名身份不变+关闭重开空状态；切源失效覆盖全部已打开文档；关闭清理会话+作用域。每场景内置故障注入对照，证明断言确有判别力（非护绿）。
+2. **独立门禁 PROBE_DUALSESSION**：`Program.cs` 新增 `--dual-session-probe <ROOT>` 命令行，输出 `cad-section-tool.dual-session-probe/1` 结构化 JSON（逐场景 pass / 故障注入对照结果）；`selfcheck.py` 新增独立门禁（10→11），每次显式构建后逐字段核对 schema / 场景数 / all_pass / fault_injection_valid / 每场景 pass+fi，任一不满足即 FAIL。
+3. **故障注入实证**：`_v344_fault_injection.py` 六项注入全部验证门禁判据对坏数据敏感——场景 pass=false、fi_valid=false、场景故障注入失效、探针文件删除均被检出，恢复后全绿（6/6）；全程在证据副本上操作，不触碰产品源码与 DLL。
+4. **交付证据绑定**：`stage_delivery.py` 把双会话探针 JSON 列入随包证据并逐字段校验（schema / all_pass / fault_injection_valid）；冻结包纳入探针证据。`release.json` 门禁数 10→11、internal_marker V3.44.0、冻结指向 V344；seal 后 gate_run_id 稳定（`c19454ec…`）。
+5. **验证**：selfcheck 11/11 PASS（单测 1873/0，FullUiProbe 12 Form/35 PNG ALL_OK，36 案例两轮逐位一致，PROBE_DUALSESSION 7 场景+7 注入对照全绿）；stage_delivery failed=0；冻结清单 10/10 哈希复核通过、四处摘要绑定一致；live DLL MD5/SHA256 与封印一致；真实 CAD（天正 25.1s）工作流走查 14/14 PASS，测试会话已关闭、现场 NO_ACAD。
+6. **边界**：出框 6 / 压图例 2 仍按 V3.43 审批基线挂账（本版不涉及渲染改进）；2016–2024 逐版真机、CASS 真实 DWG、de-DE 区域 CSV、Excel 重存公式、DPI 150/200%、读屏、签名/Autoloader/经典 Ribbon 继续按用户材料排期，未以静态结论冒充真机验收。
+
 ## 3.39.0.21 - 2026-12-22（V3.43.0 深度审计第四轮 · 门禁发布可信化 · 内部标记 V3.43.0）
 0. 依据深度审计方案与多轮迭代规划，执行第四轮 V3.43.0（Q 系列门禁可信化 + R6 本机可用项）。产品源码未改，三目标 DLL 沿用 V3.42.0 锁版；对外发布号 3.39.0 不变。按冻结规则新建 `V3.39.0-GA-20261222-V343`，不覆盖 V342 基线。
 1. **release.json 单一真相（Q-06/Q-04）**：新增 `release.json` + `release_manifest.py`（init/verify/seal），集中版本、门禁数、单测数、三目标 MD5/SHA256/大小、渲染预算、冻结清单；selfcheck / ci.py / ci_run_tests / ci_run_selfcheck / ci_verify_build / stage_delivery 全部改为从它读取，删除各处硬编码。封印 `gate_run_id` 只绑定结构化 gate 状态与 DLL 摘要，不受日志时间戳/detail 文本漂移影响。

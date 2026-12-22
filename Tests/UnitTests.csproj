@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="DualSessionProbe.cs" />
     <Compile Include="AcadStubs.cs" />
     <Compile Include="..\Utils\Tolerance.cs" Link="Src\Tolerance.cs" />
     <Compile Include="..\Utils\CsvTextDecoder.cs" Link="Src\CsvTextDecoder.cs" />

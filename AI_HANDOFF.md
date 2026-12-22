@@ -35,20 +35,21 @@ toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "v3.39.0.21"
-internal_marker: "V3.43.0"
-freeze_baseline: "V3.39.0-GA-20261222-V343"
+internal_marker: "V3.44.0"
+freeze_baseline: "V3.39.0-GA-20261222-V344"
 release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
-gate_run_id: "b36283f261f7097e19e765042e844338a23bc2da4873b164adf396fba8ac5deb"
+gate_run_id: "c19454ec2d3bbb61a912dab354cec2af40ae8c7ca7321cc6aab5e04b6ae0af58"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
   net8:  "bin/Net8Release/CadSectionTool.dll"      # AutoCAD 2025-2026
 ui_framework: WinForms + WPF (Ribbon ICommand only)
-selfcheck_gates: 10
+selfcheck_gates: 11
 unit_tests: 1873
 unit_tests_failed: 0
 fullui_probe: "12 forms / 35 PNG / ALL_OK"
 render_suite: "36/36 deterministic, overlap 54/24"
+dual_session_probe: "7 scenarios all_pass + 7 fault-injection controls valid; real product services, not isolated pure-function asserts; FI 6/6"
 published_commands: 23       # 另 2 条 DebugOnly: QPTEST / QPFULLTEST
 primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"

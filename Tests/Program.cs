@@ -87,6 +87,19 @@ namespace CadSectionTool.UnitTests
                 return CadSectionTool.Tests.GeologyRenderSuite.WriteFootprintCase(outDir);
             }
 
+            // V3.44.0 · A/B 双会话状态隔离行为探针：调用真实产品服务驱动完整链路，
+            // 输出结构化 JSON（含每场景正常态 + 故障注入对照），供独立门禁逐字段核对。
+            if (args != null && args.Length > 0 && args[0] == "--dual-session-probe")
+            {
+                string outDir = (args.Length > 1 && Directory.Exists(args[1]))
+                    ? Path.Combine(args[1], "selfcheck_out")
+                    : Path.Combine(FindProjectRoot() ?? ".", "selfcheck_out");
+                string probeDir = Path.Combine(outDir, "dual_session");
+                if (!Directory.Exists(probeDir)) Directory.CreateDirectory(probeDir);
+                return CadSectionTool.Tests.DualSessionProbe.Run(
+                    Path.Combine(probeDir, "dual_session_probe.json"));
+            }
+
             // V3.28.3 · 多案例实测渲染套件：逐功能域 × 简版/详细版导出绘制指令，
             // 供批量出图做量化视觉质检与改进前后对比。
             if (args != null && args.Length > 0 && args[0] == "--render-geology-suite")
