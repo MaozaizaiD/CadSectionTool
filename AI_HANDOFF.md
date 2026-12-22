@@ -11,7 +11,7 @@
 
 1. **改代码前先取得用户明确授权**。用户长期约定是"确认前不要改代码"。只读分析、跑门禁、写报告可以直接做；修改产品代码 / DLL / 门禁阈值必须先问。
 2. **三个根目录要分清**：代码在 `D:\TRAE\CADPM_C#\CadSectionTool`；门禁/交付/大量历史报告在父目录 `D:\TRAE\CADPM_C#`；会话报告与证据在 `D:\WorkBuddy\2026-11-04-15-02-45`。`selfcheck.py` 在**父目录**，不在代码项目内。
-3. **版本号口径（2026-12-22 用户拍板更新）**：对外发布号 `3.39.0`（程序集 / PackageContents / 对外文档不变）；界面显示号 `V3.45.0`（用户要求主面板直接显示内部标记，与主面板/地质工具箱/批量窗/加载提示一致）；内部代码标记 `V3.47.0`（内部迭代计数继续递增，界面号保持 V3.45.0 不随内部改动漂移）。
+3. **版本号口径（2026-12-22 用户拍板更新）**：对外发布号 `3.39.0`（程序集 / PackageContents / 对外文档不变）；界面显示号 `V3.45.0`（用户要求主面板直接显示内部标记，与主面板/地质工具箱/批量窗/加载提示一致）；内部标记 `V3.45.0`（与 release.json 单一真相一致，本轮 V3.47 为内部迭代轮次，不改界面号与内部标记）。
 4. **冻结基线**：当前 `V3.39.0-GA-20261222-V347`，目录 `D:\TRAE\CADPM_C#\Delivery_V3.39.0\验证资料\发布冻结_20261222_V347\`；旧 V346/V345/V344 等基线保留不覆盖。发布结论 **FROZEN / Go**。任何改动都会使冻结失效，必须重新取锁 + 重新冻结。
 5. **门禁默认锁版模式**：`python selfcheck.py` 构建阶段只做静态复核，不真正重编。只有显式 `CADPM_ALLOW_REBUILD=1 python selfcheck.py` 才真编，且真编后必须重新取 MD5 锁。
 6. **net48 必须用最低版本引用集编译**：`refs\acad2016`（只编译期使用，不随包交付）。用高版本（如 2026）引用编出的 net48 DLL 在 2016 上会因 CS1705 / 加载失败而不可用。
@@ -35,7 +35,7 @@ toolchain_root: "D:/TRAE/CADPM_C#"      # selfcheck.py / stage_delivery.py / 交
 workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "V3.45.0"
-internal_marker: "V3.47.0"
+internal_marker: "V3.45.0"
 freeze_baseline: "V3.39.0-GA-20261222-V347"
 release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
 gate_run_id: "74cec17b005c1c6a536b735647ce0ac44b5ce0744410c0e389c670266f29616a"
