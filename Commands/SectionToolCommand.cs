@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Text;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
@@ -198,13 +200,13 @@ namespace CadSectionTool.Commands
 
                 ed.WriteMessage("\n[剖面工具] 打开数据编辑窗口...");
 
-                // 使用模态对话框显示编辑窗口
-                // 注意：AutoCAD插件中ShowDialog会阻塞CAD，这是预期行为
-                using (UI.ProfileDataEditorForm dlg = new UI.ProfileDataEditorForm(currentData))
+                // 非模态工作窗口：QPEDIT 打开期间 CAD 绘图区保持可操作。
+                // 关闭回调里读结果（窗体对象关闭后属性仍可读），并显式释放资源。
+                UI.ProfileDataEditorForm dlg = new UI.ProfileDataEditorForm(currentData);
+                UI.AcadDialogHelper.ShowModelessSingleton(dlg, () =>
                 {
-                    if (UI.AcadDialogHelper.ShowModal(dlg) == System.Windows.Forms.DialogResult.OK && dlg.Confirmed)
+                    if (dlg.DialogResult == System.Windows.Forms.DialogResult.OK && dlg.Confirmed)
                     {
-                        // 保存修改后的数据
                         SaveCurrentSectionData(doc, dlg.ResultData);
                         ed.WriteMessage($"\n[剖面工具] 数据已更新，当前 {dlg.ResultData.PointCount} 个交点。");
                     }
@@ -212,7 +214,8 @@ namespace CadSectionTool.Commands
                     {
                         ed.WriteMessage("\n[剖面工具] 已取消编辑，数据未修改。");
                     }
-                }
+                    dlg.Dispose();
+                });
             }
             catch (System.Exception ex)
             {
@@ -230,7 +233,6 @@ namespace CadSectionTool.Commands
                 return;
             }
             Editor ed = doc.Editor;
-            Database db = doc.Database;
 
             try
             {
@@ -243,40 +245,90 @@ namespace CadSectionTool.Commands
 
                 ed.WriteMessage("\n[剖面工具] ===== 生成剖面图 =====");
 
-                PromptPointOptions ppo = new PromptPointOptions("\n请指定剖面图插入位置（左下角点）: ");
-                ppo.AllowNone = true;
-                ppo.UseBasePoint = false;
-
-                PromptPointResult ppr = ed.GetPoint(ppo);
-                if (ppr.Status != PromptStatus.OK)
+                // R2 · 主路径默认手动指定插入点；只有设置项显式勾选自动落点才取视图中心。
+                // QPGENA 仍始终自动，作为脚本/自动化稳定入口。
+                int mode = CadSectionTool.Services.SettingsService.Instance.Current.InsertPointMode;
+                Point3d insertPt;
+                if (CadSectionTool.Core.InsertionPointPolicy.ShouldPrompt(mode))
                 {
-                    ed.WriteMessage("\n[剖面工具] 已取消。");
-                    return;
-                }
-
-                Point3d insertPt = ppr.Value;
-
-                ed.WriteMessage("\n[剖面工具] 正在生成剖面图（QP 定稿链）...");
-
-                string genMsg;
-                bool success = QpProfileEngine.Draw(doc, currentData, insertPt,
-                    Utils.QpProfileOptions.FromSettings(CadSectionTool.Services.SettingsService.Instance.Current), out genMsg);
-
-                ed.WriteMessage("\n[剖面工具] " + genMsg);
-                if (success)
-                {
-                    ed.WriteMessage($"\n       插入位置：({insertPt.X:F2}, {insertPt.Y:F2})");
-                    ed.WriteMessage($"\n       交点数量：{currentData.PointCount} 个");
-                    ed.WriteMessage("\n");
+                    PromptPointOptions ppo = new PromptPointOptions("\n请指定剖面图插入位置（左下角点）: ");
+                    ppo.AllowNone = true;
+                    ppo.UseBasePoint = false;
+                    PromptPointResult ppr = ed.GetPoint(ppo);
+                    if (ppr.Status != PromptStatus.OK)
+                    {
+                        ed.WriteMessage("\n[剖面工具] 已取消。");
+                        return;
+                    }
+                    insertPt = ppr.Value;
                 }
                 else
                 {
-                    ed.WriteMessage("\n[剖面工具] 剖面图生成失败，事务已回滚。");
+                    Point2d center = ed.GetCurrentView().CenterPoint;
+                    insertPt = new Point3d(center.X, center.Y, 0.0);
+                    ed.WriteMessage("\n[剖面工具] 当前为自动落点：视图中心（可在更多设置切回手动）。");
                 }
+
+                DrawProfileAt(doc, ed, currentData, insertPt);
             }
             catch (System.Exception ex)
             {
                 Utils.ErrorHandler.HandleException(ex, "QPGEN生成剖面图");
+            }
+        }
+
+        /// <summary>
+        /// P1/R2 · 非交互成图：插入点直接取当前视图中心，不进入 ed.GetPoint 提示。
+        /// 自动化真机实测 / 批量脚本用这条命令，彻底消除"请指定插入位置"卡住、
+        /// 需要人工补点的问题。QPGEN 默认也走同一自动口径，手动拾取由设置项显式开启。
+        /// </summary>
+        [CommandMethod("QPGENA", CommandFlags.Modal)]
+        public void GenerateProfileDrawingAuto()
+        {
+            Document doc;
+            if (!UI.AcadDialogHelper.TryGetActiveDocument(out doc))
+            {
+                UI.AcadDialogHelper.WarnNoDocument();
+                return;
+            }
+            Editor ed = doc.Editor;
+            try
+            {
+                SectionData currentData = GetCurrentSectionData(doc);
+                if (currentData == null || currentData.PointCount < 2)
+                {
+                    ed.WriteMessage("\n[剖面工具] 当前没有有效的剖面数据，请先用 QP 命令生成。");
+                    return;
+                }
+                Point2d viewCenter = ed.GetCurrentView().CenterPoint;
+                Point3d insertPt = new Point3d(viewCenter.X, viewCenter.Y, 0.0);
+                ed.WriteMessage("\n[剖面工具] ===== 自动成图（QPGENA，插入点 = 视图中心）=====");
+                DrawProfileAt(doc, ed, currentData, insertPt);
+            }
+            catch (System.Exception ex)
+            {
+                Utils.ErrorHandler.HandleException(ex, "QPGENA自动成图");
+            }
+        }
+
+        /// <summary>QPGEN / QPGENA 共用的落图链路，保证两条命令出图结果同源。</summary>
+        private void DrawProfileAt(Document doc, Editor ed, SectionData currentData, Point3d insertPt)
+        {
+            ed.WriteMessage("\n[剖面工具] 正在生成剖面图（QP 定稿链）...");
+            string genMsg;
+            bool success = QpProfileEngine.Draw(doc, currentData, insertPt,
+                Utils.QpProfileOptions.FromSettings(CadSectionTool.Services.SettingsService.Instance.Current), out genMsg);
+
+            ed.WriteMessage("\n[剖面工具] " + genMsg);
+            if (success)
+            {
+                ed.WriteMessage($"\n       插入位置：({insertPt.X:F2}, {insertPt.Y:F2})");
+                ed.WriteMessage($"\n       交点数量：{currentData.PointCount} 个");
+                ed.WriteMessage("\n");
+            }
+            else
+            {
+                ed.WriteMessage("\n[剖面工具] 剖面图生成失败，事务已回滚。");
             }
         }
 
@@ -306,7 +358,7 @@ namespace CadSectionTool.Commands
                 using (System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog())
                 {
                     dlg.Filter = "CSV 文件 (*.csv)|*.csv";
-                    if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    if (UI.AcadDialogHelper.ShowSystemDialog(dlg, null) != System.Windows.Forms.DialogResult.OK) return;
                     Services.ImportReport report;
                     string msg;
                     if (!Services.CsvImportService.TryLoad(dlg.FileName, out report, out msg))
@@ -314,18 +366,51 @@ namespace CadSectionTool.Commands
                     ed.WriteMessage("\n[剖面工具] " + report.ToReportText());
                     if (report.Rows.Count == 0) return;
 
+                    // 第1轮修复 S1/M1（V3.39.0.6）：
+                    // M1 · 导出时 QPEXPORT 写了「点类 / 高程来源 / 0值标记」三列，导入却全部丢弃、
+                    //       一律降成 Terrain，导出→导入不再幂等。这里按同名列显式回填：
+                    //       点类中文名用 PointClassText 的读写语义还原；0值标记还原 HasElevationValue；
+                    //       高程来源字符串回填 LabelSource（供逐实体验证 / 再次导出）。
+                    // S1 · 旧实现只 AddPoint、不设 ProfileVertices，AtCoords 为空 → 成图器
+                    //       totalLen=0 → IsInside 把所有点判为越界 → 出空白图却 return true 报成功。
+                    //       这里按里程重建一条水平「虚拟剖面线」，让 TotalLength 与点里程同口径；
+                    //       长度取最大里程，末端点落在 [0,L] 闭区间内（ProfileRangePolicy 含容差）。
                     SectionData imported = new SectionData();
+                    double maxMileage = 0;
                     for (int i = 0; i < report.Rows.Count; i++)
                     {
                         Services.ImportRow row = report.Rows[i];
-                        imported.AddPoint(new SectionPoint
+                        double m = row.Mileage;
+                        if (double.IsNaN(m) || double.IsInfinity(m)) continue;
+                        if (m > maxMileage) maxMileage = m;
+                        SectionPoint point = new SectionPoint
                         {
-                            Distance = row.Mileage,
+                            Distance = m,
                             Elevation = row.Elevation,
-                            PointClass = PointClassType.Terrain,
                             PointLabel = row.BoreholeId ?? "",
                             ContourHandle = "CSV:" + (i + 1).ToString()
-                        });
+                        };
+                        // M1：点类中文名 → 枚举；空/未知回落 Terrain，避免 CSV 手写脏值把点变成「无效点」。
+                        string cls = (row.PointClass ?? "").Trim();
+                        if (cls.Length == 0) cls = Utils.UiInteractionRules.PointClassLabels[0];
+                        point.PointClassText = cls;
+                        // M1：0值高程标记还原；未带该列的旧 CSV 默认 false（=有真实高程值），与出厂默认一致。
+                        point.HasElevationValue = !row.IsZeroElevation;
+                        point.LabelSource = row.ElevationSource ?? "";
+                        // V3.39.0.11：CSV「所在图层」列回填 ContourLayer（物理来源）。
+                        // 旧 6 列 CSV 该列为空，回读后交点表显示占位「—」，不再整列空白。
+                        point.ContourLayer = row.LayerName ?? "";
+                        imported.AddPoint(point);
+                    }
+                    // S1：以最大里程构造水平剖面线，RebuildSegments 会把 TotalLength 设为同一里程，
+                    // 成图器据此算出 totalLen>0，导入点全部通过 [0,L] 过滤，不再出空白图。
+                    if (maxMileage > 0)
+                    {
+                        imported.ProfileVertices = new List<Autodesk.AutoCAD.Geometry.Point3d>
+                        {
+                            new Autodesk.AutoCAD.Geometry.Point3d(0, 0, 0),
+                            new Autodesk.AutoCAD.Geometry.Point3d(maxMileage, 0, 0)
+                        };
                     }
                     SaveCurrentSectionData(doc, imported);
                     ed.WriteMessage("\n[剖面工具] 已缓存 " + imported.PointCount.ToString() +
@@ -359,13 +444,15 @@ namespace CadSectionTool.Commands
                         // V3.6.1：导出三列取证列，0 值高程点与真实高程点可逐行区分。
                         PointClass = data.Points[i].PointClassText ?? "",
                         ElevationSource = data.Points[i].LabelSource ?? "",
-                        IsZeroElevation = !data.Points[i].HasElevationValue
+                        IsZeroElevation = !data.Points[i].HasElevationValue,
+                        // V3.39.0.11：导出物理来源图层，与导入回填形成双向往返。
+                        LayerName = data.Points[i].ContourLayer ?? ""
                     });
                 using (System.Windows.Forms.SaveFileDialog dlg = new System.Windows.Forms.SaveFileDialog())
                 {
                     dlg.Filter = "CSV 文件 (*.csv)|*.csv";
                     dlg.FileName = "剖面数据.csv";
-                    if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    if (UI.AcadDialogHelper.ShowSystemDialog(dlg, null) != System.Windows.Forms.DialogResult.OK) return;
                     System.IO.File.WriteAllText(dlg.FileName,
                         Services.CsvImportService.ToCsvWithSources(rows), new System.Text.UTF8Encoding(true));
                     ed.WriteMessage("\n[剖面工具] 已导出 " + rows.Count.ToString() + " 行。");
@@ -497,7 +584,7 @@ namespace CadSectionTool.Commands
                     using (System.Windows.Forms.OpenFileDialog dlg = new System.Windows.Forms.OpenFileDialog())
                     {
                         dlg.Filter = "图式模板 (*.qptpl)|*.qptpl";
-                        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                        if (UI.AcadDialogHelper.ShowSystemDialog(dlg, null) != System.Windows.Forms.DialogResult.OK) return;
                         Models.ProfileStyleSettings loaded;
                         string msg;
                         if (!Services.ProfileTemplateService.Import(dlg.FileName, out loaded, out msg))
@@ -517,7 +604,7 @@ namespace CadSectionTool.Commands
                 {
                     dlg.Filter = "图式模板 (*.qptpl)|*.qptpl";
                     dlg.FileName = "剖面图式.qptpl";
-                    if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    if (UI.AcadDialogHelper.ShowSystemDialog(dlg, null) != System.Windows.Forms.DialogResult.OK) return;
                     string msg;
                     if (!Services.ProfileTemplateService.Export(dlg.FileName, svc.Current, out msg))
                     {
@@ -548,17 +635,15 @@ namespace CadSectionTool.Commands
             {
                 ed.WriteMessage("\n[剖面工具] 打开参数设置...");
 
-                using (UI.SettingsForm dlg = new UI.SettingsForm(doc))
+                UI.SettingsForm dlg = new UI.SettingsForm(doc);
+                UI.AcadDialogHelper.ShowModelessSingleton(dlg, () =>
                 {
-                    if (UI.AcadDialogHelper.ShowModal(dlg) == System.Windows.Forms.DialogResult.OK)
-                    {
+                    if (dlg.DialogResult == System.Windows.Forms.DialogResult.OK)
                         ed.WriteMessage("\n[剖面工具] 设置已保存。");
-                    }
                     else
-                    {
                         ed.WriteMessage("\n[剖面工具] 已取消设置。");
-                    }
-                }
+                    dlg.Dispose();
+                });
             }
             catch (System.Exception ex)
             {
@@ -578,6 +663,9 @@ namespace CadSectionTool.Commands
         // A1 · 诊断面板的按钮改为把用户带回唯一工作台，故提升为程序集内可调用的公共入口。
         public static void ShowMainPaletteForm(Document doc, Editor ed)
         {
+            // A3 · QP / QPM / QPPAL / PM 四条入口共用此处：外部手改 settings.json 后
+            // 重新执行命令即可就地刷新，不必重启 CAD。
+            CadSectionTool.Services.SettingsService.Instance.ReloadIfChanged();
             // V3.17.0：主工作台优先承载于 AutoCAD 原生可停靠面板，与诊断面板一致；
             // 旧版本 API / 零文档 / 创建异常时自动回退到原来的独立非模态窗体。
             // 回退路径保持原行为，任何环境下 QP / QPPAL / PM 都能打开工作台。
@@ -637,11 +725,12 @@ namespace CadSectionTool.Commands
 
             try
             {
-                using (UI.BatchForm form = new UI.BatchForm())
+                // 非模态工作窗口：QPBATCH 打开期间 CAD 绘图区保持可操作。
+                UI.BatchForm batchForm = new UI.BatchForm();
+                UI.AcadDialogHelper.ShowModelessSingleton(batchForm, () =>
                 {
-                    UI.AcadDialogHelper.ShowModal(form);
-                }
-                doc.Editor.WriteMessage("\n[剖面工具] 批量切剖面已结束。");
+                    doc.Editor.WriteMessage("\n[剖面工具] 批量切剖面已结束。");
+                });
             }
             catch (System.Exception ex)
             {
@@ -719,12 +808,48 @@ namespace CadSectionTool.Commands
             = new Dictionary<Document, SectionData>();
         private static readonly object _cacheLock = new object();
 
+        // C05 · 当前地质录入归属的文档键；换图时先存旧键再恢复新键，实现按文档隔离。
+        private static string _activeGeologyKey = null;
+
+        /// <summary>
+        /// C05 · 地质录入的按文档隔离边界。所有缓存读写与文档切换事件都调用它；
+        /// 幂等：同文档/空文档直接返回。IsolationEnabled=false 时整体 no-op（回退旧跨文档工作集口径）。
+        /// 撤销令牌不跨文档恢复，换图即丢弃（与 ClearCurrentSectionData 既有策略一致）。
+        /// </summary>
+        public static void SyncGeologyScope(Document doc)
+        {
+            if (!CadSectionTool.Core.GeologyDocumentScope.IsolationEnabled) return;
+            string newKey = SessionKeyOf(doc);
+            if (string.IsNullOrWhiteSpace(newKey)) return;
+            // 首次调用：只认领当前键，不存不恢复（避免把出厂默认态误存为某文档快照）。
+            if (string.IsNullOrWhiteSpace(_activeGeologyKey))
+            {
+                _activeGeologyKey = newKey;
+                return;
+            }
+            if (!CadSectionTool.Core.GeologyDocumentScope.ShouldSwitch(
+                    _activeGeologyKey, newKey, true))
+                return;
+
+            // 切走：把当前静态地质录入存入旧键作用域。
+            CadSectionTool.Core.GeologyDocumentScope.Save(
+                _activeGeologyKey, CadSectionTool.Core.GeologyStore.CaptureScope());
+            // 切入：恢复新键作用域（无快照则清空为上一条剖面的空态）。
+            CadSectionTool.Core.GeologyStore.ApplyScope(
+                CadSectionTool.Core.GeologyDocumentScope.Load(newKey));
+            // 撤销令牌按文档生效，禁止跨图恢复。
+            CadSectionTool.Core.GeologyStore.DiscardClearUndo();
+            _activeGeologyKey = newKey;
+            Utils.Logger.Debug("地质录入作用域已切换（键已隔离，不入日志）。");
+        }
+
         /// <summary>
         /// 保存当前文档的剖面数据到缓存
         /// </summary>
         public static void SaveCurrentSectionData(Document doc, SectionData data)
         {
             if (doc == null) return;
+            SyncGeologyScope(doc);
             PurgeClosedDocuments();
 
             lock (_cacheLock)
@@ -746,6 +871,7 @@ namespace CadSectionTool.Commands
         public static SectionData GetCurrentSectionData(Document doc)
         {
             if (doc == null) return null;
+            SyncGeologyScope(doc);
             PurgeClosedDocuments();
 
             lock (_cacheLock)
@@ -799,14 +925,27 @@ namespace CadSectionTool.Commands
             {
                 if (_sectionDataCache.ContainsKey(doc)) _sectionDataCache.Remove(doc);
             }
-            CadSectionTool.Core.SectionSession.Reset(SessionKeyOf(doc));
+            string key = SessionKeyOf(doc);
+            CadSectionTool.Core.SectionSession.Reset(key);
+            // C05 · 重置当前文档：连同地质作用域一起丢弃，避免下次切回时恢复已重置的录入。
+            GeologyDocumentScope.Drop(key);
+            // R3 · 撤销令牌按文档生效：重置/换文档后禁止跨图恢复旧录入。
+            GeologyStore.DiscardClearUndo();
         }
 
-        /// <summary>插件卸载：清空文档缓存、会话状态并关闭所有工具窗口。</summary>
+        /// <summary>插件卸载：清空文档缓存、会话状态与地质/样品静态录入，并关闭所有工具窗口。</summary>
         public static void Shutdown()
         {
             lock (_cacheLock) { _sectionDataCache.Clear(); }
             CadSectionTool.Core.SectionSession.Clear();
+            GeologyDocumentScope.ClearAll();
+            _activeGeologyKey = null;
+            // H4 · 地质/样品是可变静态：UNLOAD 后 LOAD 若不清，SyncGeologyScope 首次只认领键、
+            // 不恢复快照，上次会话的录入会串到新会话。卸载时统一回到出厂空态。
+            // GeologyStore.Clear() 只清数据（产状/钻孔/地形/方位/倾角），保留用户显示偏好。
+            CadSectionTool.Core.GeologyStore.Clear();
+            CadSectionTool.Core.GeologyStore.DiscardClearUndo();
+            CadSectionTool.Core.SampleStore.Clear();
             CloseAllToolWindows();
         }
 
@@ -822,6 +961,8 @@ namespace CadSectionTool.Commands
             }
             catch (System.Exception ex) { Utils.Logger.Error("关闭主面板失败", ex); }
             _mainPalette = null;
+            // H5 · 清空按类型缓存的工作窗注册表，避免静态字典持有已释放窗体。
+            UI.AcadDialogHelper.ClearModelessRegistry();
             // V3.17.0：可停靠工作台由宿主单独持有，必须一并释放并反订阅文档事件。
             UI.MainPaletteHost.Shutdown();
         }
@@ -829,14 +970,26 @@ namespace CadSectionTool.Commands
         /// <summary>
         /// 直接生成剖面图（非交互）并在事务中提交
         /// 返回 true 表示生成并提交成功，false 表示失败并返回简短说明
+        /// batchSilent：批量后台线程调用时置 true，强制关闭「出图前体检单 / 预览确认」两个弹窗开关，
+        /// 避免从 ThreadPool 的 MTA 线程弹模态窗体（AutoCAD 要求主线程/STA）导致死锁或崩溃。
         /// </summary>
-        public static bool GenerateProfileDirect(Document doc, Point3d insertPt, out string message)
+        public static bool GenerateProfileDirect(Document doc, Point3d insertPt, out string message,
+            bool batchSilent = false)
         {
             // 面板与其它非交互入口统一走 QP 定稿链的成图器。
             // 旧实现在此调用 Core.ProfileGenerator，导致面板与 QPGEN 出图不一致。
             SectionData currentData = doc == null ? null : GetCurrentSectionData(doc);
-            return QpProfileEngine.Draw(doc, currentData, insertPt,
-                Utils.QpProfileOptions.FromSettings(CadSectionTool.Services.SettingsService.Instance.Current), out message);
+            Utils.QpProfileOptions options =
+                Utils.QpProfileOptions.FromSettings(CadSectionTool.Services.SettingsService.Instance.Current);
+            if (batchSilent)
+            {
+                // R2/P2-4 · 批量在后台线程执行，QpPreflightGate.Confirm 的 ShowModalDialog 与
+                // UsePreviewConfirm 分支的 MessageBox.Show 都必须主线程/STA。批量本就无人值守，
+                // 逐条弹确认也是反交互的；此处静默只影响这两个弹窗，不改数据采集与成图样式。
+                options.UsePreflight = false;
+                options.UsePreviewConfirm = false;
+            }
+            return QpProfileEngine.Draw(doc, currentData, insertPt, options, out message);
         }
 
         #endregion
@@ -1255,7 +1408,21 @@ namespace CadSectionTool.Commands
 
             try
             {
-                ed.WriteMessage("\n[剖面工具] ===== 等高线数据验证 =====");
+                // P0-3 · 多选项命令走 AutoCAD Keywords 自动展开；直接回车仍保持原「汇总」行为。
+                PromptKeywordOptions pko = new PromptKeywordOptions(
+                    "\n诊断范围 [汇总(S)/明细(D)/CASS(C)] <汇总>: ");
+                pko.Keywords.Add("S", "S", "汇总");
+                pko.Keywords.Add("D", "D", "明细");
+                pko.Keywords.Add("C", "C", "CASS 高程点识别");
+                pko.AllowNone = true;
+                PromptResult pr = ed.GetKeywords(pko);
+                if (pr.Status == PromptStatus.Cancel) return;
+                string scope = pr.Status == PromptStatus.OK ? pr.StringResult : "S";
+
+                if (scope == "C") { DebugCassRecognition(doc, ed); return; }
+
+                ed.WriteMessage("\n[剖面工具] ===== 等高线数据验证（" +
+                    (scope == "D" ? "明细" : "汇总") + "）=====");
 
                 ContourScanner scanner = new ContourScanner(db);
                 scanner.IgnoreZeroElevation = false; // 不忽略零高程，以便诊断
@@ -1273,8 +1440,8 @@ namespace CadSectionTool.Commands
 
                 if (contours.Count > 0)
                 {
-                    ed.WriteMessage("\n       前10条等高线信息：");
-                    int showCount = Math.Min(10, contours.Count);
+                    ed.WriteMessage("\n       " + (scope == "D" ? "全部" : "前10条") + "等高线信息：");
+                    int showCount = scope == "D" ? contours.Count : Math.Min(10, contours.Count);
                     for (int i = 0; i < showCount; i++)
                     {
                         var c = contours[i];
@@ -1295,7 +1462,8 @@ namespace CadSectionTool.Commands
                     ed.WriteMessage("\n       请检查：");
                     ed.WriteMessage("\n         1. 图形中是否存在Polyline或Line实体");
                     ed.WriteMessage("\n         2. 等高线是否有Elevation/Z值");
-                    ed.WriteMessage("\n         3. 或使用 QPTEST 命令生成测试数据");
+                    // R2/P1-18 · QPTEST 只在 DEBUG 编译，Release 用户输入必然"未知命令"。
+                    ed.WriteMessage("\n         3. 用 QPDIAG 诊断面板查看扫描配置与图层匹配");
                 }
 
                 ed.WriteMessage("\n[剖面工具] ==========================\n");
@@ -1303,6 +1471,75 @@ namespace CadSectionTool.Commands
             catch (System.Exception ex)
             {
                 Utils.ErrorHandler.HandleException(ex, "QPDEBUG等高线验证");
+            }
+        }
+
+        /// <summary>
+        /// P2 · CASS 真图识别验收入口：只读扫描当前图，输出识别统计与脱敏审计 CSV。
+        /// 不采点、不成图、不改图纸；专门用来关闭"真实 CASS DWG 识别未验收"挂账。
+        /// </summary>
+        private static void DebugCassRecognition(Document doc, Editor ed)
+        {
+            try
+            {
+                Utils.QpProfileOptions opts = Utils.QpProfileOptions.FromSettings(
+                    Services.SettingsService.Instance.Current);
+                double k = QpRuntime.ResolveUnit(opts).LengthFactor;
+                var reader = new Services.CassPointReader(new Services.CassPointReader.Options(), k);
+                var raw = reader.Scan(doc.Database, null);
+                int high = 0, withText = 0, withZ = 0, conflict = 0;
+                foreach (var p in raw)
+                {
+                    if (string.Equals(p.Confidence, "High", StringComparison.OrdinalIgnoreCase)) high++;
+                    if (p.HasText) withText++;
+                    if (p.HasZ) withZ++;
+                    if (!string.IsNullOrEmpty(p.AuditCode) &&
+                        p.AuditCode == CadSectionTool.Core.CassAuditCodes.ZTextConflict) conflict++;
+                }
+                // P2-4（2026-12-21 发布审核）：审计 CSV 复用既有 CassDesensitizeExport 开关。
+                // 脱敏开启时图面坐标改为不可逆哈希、注记只留数值，避免外发 CSV 带出客户坐标与地名。
+                bool desens = opts.CassDesensitizeExport;
+                string csv = Path.Combine(Path.GetTempPath(), "CadSectionTool_CassRecognition.csv");
+                // A4 · 每次导出一个新盐；盐随哈希一起写出，同批次可比对、跨批次不可关联。
+                string exportSalt = desens ? Core.CassCsvText.NewSalt() : "";
+                var sb = new StringBuilder();
+                if (desens)
+                    sb.Append("#脱敏盐=").Append(exportSalt).Append("（每次导出随机；不同批次哈希不可关联）\n");
+                sb.Append("图层,块名,编码,匹配级别,置信度,审计码," +
+                    (desens ? "图面X哈希,图面Y哈希" : "图面X,图面Y") + ",实体Z,注记文字\n");
+                foreach (var p in raw)
+                {
+                    string x = Core.CassCsvText.F4(p.Position.X);
+                    string y = Core.CassCsvText.F4(p.Position.Y);
+                    string ann = Core.CassCsvText.Sanitize(p.AnnotationText);
+                    if (desens)
+                    {
+                        x = Core.CassCsvText.SafeHashSalted(x, exportSalt);
+                        y = Core.CassCsvText.SafeHashSalted(y, exportSalt);
+                        ann = Core.CassCsvText.NumericOnly(p.AnnotationText);
+                    }
+                    sb.Append(Core.CassCsvText.Sanitize(p.Layer)).Append(',')
+                      .Append(Core.CassCsvText.Sanitize(p.BlockName)).Append(',')
+                      .Append(Core.CassCsvText.Sanitize(p.XDataCode)).Append(',')
+                      .Append(p.MatchLevel).Append(',')
+                      .Append(Core.CassCsvText.Sanitize(p.Confidence)).Append(',')
+                      .Append(Core.CassCsvText.Sanitize(p.AuditCode)).Append(',')
+                      .Append(x).Append(',')
+                      .Append(y).Append(',')
+                      .Append(Core.CassCsvText.F4(p.EntityZ)).Append(',')
+                      .Append(ann).Append('\n');
+                }
+                File.WriteAllText(csv, sb.ToString(), new UTF8Encoding(true));
+                ed.WriteMessage("\n[剖面工具] ===== CASS 只读识别验收 =====");
+                ed.WriteMessage("\n       识别点：" + raw.Count + "；高置信：" + high +
+                                "；有注记：" + withText + "；有实体 Z：" + withZ +
+                                "；硬冲突：" + conflict + "；扫描异常：" + reader.AnomalyCount);
+                ed.WriteMessage("\n       审计明细：" + csv);
+                ed.WriteMessage("\n       坐标脱敏：" + (desens ? "开（坐标哈希 / 注记仅数值）" : "关（含原始坐标，请勿外发）"));
+            }
+            catch (System.Exception ex)
+            {
+                Utils.ErrorHandler.HandleException(ex, "QPDEBUG CASS识别验收");
             }
         }
 
@@ -1322,7 +1559,7 @@ namespace CadSectionTool.Commands
     {
         /// <summary>按 QP 定稿规则采集交点；失败返回 null 并给出可回显的原因。</summary>
         public static SectionData Collect(Document doc, List<Point3d> vertices, ObjectId lineId,
-            Utils.QpProfileOptions options, out string message)
+            Utils.QpProfileOptions options, out string message, bool batchSilent = false)
         {
             message = "";
             if (doc == null) { message = "未检测到活动文档。"; return null; }
@@ -1331,6 +1568,35 @@ namespace CadSectionTool.Commands
             options = options ?? Utils.QpProfileOptions.Final();
             string reason;
             if (!options.Validate(out reason)) { message = "QP 参数无效：" + reason; return null; }
+
+            // V3.41.0 · 新模式：图上 CASS 高程点采集。原模式（SourceMode=0）完全不走这里。
+            CadSectionTool.Core.SectionSourceMode sourceMode =
+                (CadSectionTool.Core.SectionSourceMode)options.SourceMode;
+            if (sourceMode == CadSectionTool.Core.SectionSourceMode.CassElevationPoints)
+                return CollectFromCass(doc, vertices, options, out message, batchSilent);
+            // V3.41.2 · 混合模式：等高线交点 + CASS 高程点按里程桶合并，避免双计。
+            if (sourceMode == CadSectionTool.Core.SectionSourceMode.Hybrid)
+                return CollectFromHybrid(doc, vertices, lineId, options, out message, batchSilent);
+
+            // V3.32.0 · 每选中一条新剖面线，地质录入（钻孔/分层、产状、样品、地形基准）
+            // 都是相对于该线的里程数据，必须整批清空；否则切换后旧钻孔会串到新剖面。
+            // R3：有录入时先提示并保留一次撤销令牌；批量静默链路不弹窗但仍保留令牌。
+            // 显示开关与标注颜色属于用户偏好，GeologyStore.Clear() 不会动它们。
+            int attCount = GeologyStore.Attitudes == null ? 0 : GeologyStore.Attitudes.Count;
+            int holeCount = GeologyStore.Boreholes == null ? 0 : GeologyStore.Boreholes.Count;
+            int sampleCount = SampleStore.Samples == null ? 0 : SampleStore.Samples.Count;
+            if (GeologyClearPolicy.ShouldPrompt(attCount, holeCount, sampleCount, batchSilent) &&
+                UI.AcadDialogHelper.Confirm(
+                    GeologyClearPolicy.Prompt(attCount, holeCount, sampleCount)) !=
+                System.Windows.Forms.DialogResult.Yes)
+            {
+                message = GeologyClearPolicy.KeptMessage();
+                Utils.Logger.Info(message);
+                return null;
+            }
+            GeologyStore.CaptureClearUndo();
+            GeologyStore.Clear();
+            Utils.Logger.Info(GeologyClearPolicy.ClearedMessage(true));
 
             string rawMsg;
             List<VbaPointData> vbaPoints = CollectVbaPoints(doc, vertices, lineId, options, out rawMsg);
@@ -1350,6 +1616,7 @@ namespace CadSectionTool.Commands
                     ContourHandle = vp.Handle ?? "",
                     AditDir = (AditDirection)vp.Lor,
                     HasElevationValue = vp.HasElevationValue,
+                    MeasuredElevation = vp.MeasuredElevation,
                     LabelSource = vp.LabelSource ?? ""
                 };
                 data.AddPoint(sp);
@@ -1367,6 +1634,198 @@ namespace CadSectionTool.Commands
             // 会话标记：界面与外部调用据此判断数据来自哪条链，避免静默混用。
             data.ProfileName = Utils.QpEngineRules.EngineName;
             message = "QP 链采集完成：" + data.PointCount + " 个交点。";
+            return data;
+        }
+
+        /// <summary>
+        /// V3.41.0 · CASS 高程点模式采集：复用现有 VbaPointData→SectionData 组装口径，
+        /// 出图外观零改动（点类 DXD / LabelSource=DXD / 无标注 / 颜色 0）。
+        /// 审计 CSV 独立写到剖面线同目录，主 CSV 7 列不变。
+        /// </summary>
+        private static SectionData CollectFromCass(Document doc, List<Point3d> vertices,
+            Utils.QpProfileOptions options, out string message, bool batchSilent)
+        {
+            message = "";
+            // 与等高线模式一致：先清地质录入（里程系随剖面线变化）。
+            int attCount = GeologyStore.Attitudes == null ? 0 : GeologyStore.Attitudes.Count;
+            int holeCount = GeologyStore.Boreholes == null ? 0 : GeologyStore.Boreholes.Count;
+            int sampleCount = SampleStore.Samples == null ? 0 : SampleStore.Samples.Count;
+            if (GeologyClearPolicy.ShouldPrompt(attCount, holeCount, sampleCount, batchSilent) &&
+                UI.AcadDialogHelper.Confirm(
+                    GeologyClearPolicy.Prompt(attCount, holeCount, sampleCount)) !=
+                System.Windows.Forms.DialogResult.Yes)
+            {
+                message = GeologyClearPolicy.KeptMessage();
+                return null;
+            }
+            GeologyStore.CaptureClearUndo();
+            GeologyStore.Clear();
+
+            Services.CassProfileCollector.Result cr =
+                Services.CassProfileCollector.Collect(doc, vertices, options);
+            message = cr.Message;
+            if (!cr.Ok || cr.Points.Count == 0) return null;
+
+            SectionData data = new SectionData(vertices);
+            foreach (VbaPointData vp in cr.Points)
+            {
+                SectionPoint sp = new SectionPoint
+                {
+                    Distance = vp.Distance,
+                    Elevation = vp.Elevation,
+                    Position = new Point3d(vp.X, vp.Y, vp.Elevation),
+                    PointClass = (PointClassType)Utils.QpPointClassMap.FromVba((int)vp.Classification),
+                    ColorIndex = vp.ColorIndex,
+                    PointLabel = vp.Label ?? "",
+                    ContourHandle = vp.Handle ?? "",
+                    ContourLayer = "GCD",
+                    AditDir = (AditDirection)vp.Lor,
+                    HasElevationValue = vp.HasElevationValue,
+                    MeasuredElevation = vp.MeasuredElevation,
+                    LabelSource = vp.LabelSource ?? ""
+                };
+                data.AddPoint(sp);
+            }
+            data.ProfileName = Utils.QpEngineRules.EngineName;
+
+            // 审计 CSV：写到文档同目录（只读图纸，CSV 属旁落文件，不修改 DWG）。
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(doc.Name);
+                if (string.IsNullOrEmpty(dir)) dir = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments);
+                string auditPath = System.IO.Path.Combine(dir,
+                    System.IO.Path.GetFileNameWithoutExtension(doc.Name) + "_cass_audit.csv");
+                Services.CassProfileCollector.WriteAuditCsv(cr, auditPath, options.CassDesensitizeExport);
+                message += " 审计：" + auditPath;
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("审计 CSV 写入跳过：" + ex.Message);
+            }
+            return data;
+        }
+
+        /// <summary>
+        /// V3.41.2 · 混合模式采集：等高线交点链 + CASS 高程点链都跑，
+        /// 在里程桶层合并（CASS 实测点优先、等高线地形点补位、非地形点全保留），
+        /// 再复用原有 VbaPointData→SectionData 组装与出图链，外观零改动。
+        /// 主 CSV 7 列不变；审计 CSV 只记录 CASS 来源的点。
+        /// </summary>
+        private static SectionData CollectFromHybrid(Document doc, List<Point3d> vertices,
+            ObjectId lineId, Utils.QpProfileOptions options, out string message, bool batchSilent)
+        {
+            message = "";
+            // 与另两模式一致：先清地质录入（里程系随剖面线变化），且只清一次。
+            int attCount = GeologyStore.Attitudes == null ? 0 : GeologyStore.Attitudes.Count;
+            int holeCount = GeologyStore.Boreholes == null ? 0 : GeologyStore.Boreholes.Count;
+            int sampleCount = SampleStore.Samples == null ? 0 : SampleStore.Samples.Count;
+            if (GeologyClearPolicy.ShouldPrompt(attCount, holeCount, sampleCount, batchSilent) &&
+                UI.AcadDialogHelper.Confirm(
+                    GeologyClearPolicy.Prompt(attCount, holeCount, sampleCount)) !=
+                System.Windows.Forms.DialogResult.Yes)
+            {
+                message = GeologyClearPolicy.KeptMessage();
+                return null;
+            }
+            GeologyStore.CaptureClearUndo();
+            GeologyStore.Clear();
+            Utils.Logger.Info(GeologyClearPolicy.ClearedMessage(true));
+
+            // ① 等高线交点链（地形/地质/平峒/钻孔/无效点）
+            string contourMsg;
+            List<VbaPointData> contour = CollectVbaPoints(doc, vertices, lineId, options, out contourMsg);
+            if (contour == null) { message = contourMsg; return null; }
+
+            // ② CASS 高程点链（只产出地形点，实测注记优先）
+            Services.CassProfileCollector.Result cass =
+                Services.CassProfileCollector.Collect(doc, vertices, options);
+            if (!cass.Ok) { message = "混合模式：CASS 链失败（" + cass.Message + "），仅用等高线交点。"; }
+
+            // ③ 里程桶合并（CAD-free 纯函数）
+            double bucket = CadSectionTool.Core.CassStationPolicy.MileageBucket(options.PlanScale > 0
+                ? CadSectionTool.Core.CassStationPolicy.DefaultDeltaForPlanScale(options.PlanScale)
+                : 5.0);
+            List<CadSectionTool.Core.CassHybridMerge.Point> a = new List<CadSectionTool.Core.CassHybridMerge.Point>(contour.Count);
+            foreach (VbaPointData vp in contour)
+                a.Add(new CadSectionTool.Core.CassHybridMerge.Point
+                {
+                    Mileage = vp.Distance, Elevation = vp.Elevation, X = vp.X, Y = vp.Y,
+                    VbaClass = (int)vp.Classification, Handle = vp.Handle ?? "",
+                    Label = vp.Label ?? "", LabelSource = vp.LabelSource ?? "",
+                    ColorIndex = vp.ColorIndex, Lor = vp.Lor,
+                    HasElevationValue = vp.HasElevationValue,
+                    MeasuredElevation = vp.MeasuredElevation, FromCass = false
+                });
+            List<CadSectionTool.Core.CassHybridMerge.Point> b = new List<CadSectionTool.Core.CassHybridMerge.Point>();
+            if (cass.Ok)
+            {
+                foreach (VbaPointData vp in cass.Points)
+                    b.Add(new CadSectionTool.Core.CassHybridMerge.Point
+                    {
+                        Mileage = vp.Distance, Elevation = vp.Elevation, X = vp.X, Y = vp.Y,
+                        VbaClass = (int)vp.Classification, Handle = vp.Handle ?? "",
+                        Label = vp.Label ?? "", LabelSource = vp.LabelSource ?? "",
+                        ColorIndex = vp.ColorIndex, Lor = vp.Lor,
+                        HasElevationValue = vp.HasElevationValue,
+                        MeasuredElevation = vp.MeasuredElevation, FromCass = true
+                    });
+            }
+            CadSectionTool.Core.CassHybridMerge.Stats hstats;
+            List<CadSectionTool.Core.CassHybridMerge.Point> merged =
+                CadSectionTool.Core.CassHybridMerge.Merge(a, b, bucket, out hstats);
+
+            // ④ 组 SectionData（出图链逐点等价）
+            SectionData data = new SectionData(vertices);
+            foreach (CadSectionTool.Core.CassHybridMerge.Point hp in merged)
+            {
+                SectionPoint sp = new SectionPoint
+                {
+                    Distance = hp.Mileage,
+                    Elevation = hp.Elevation,
+                    Position = new Point3d(hp.X, hp.Y, hp.Elevation),
+                    PointClass = (PointClassType)Utils.QpPointClassMap.FromVba(hp.VbaClass),
+                    ColorIndex = hp.ColorIndex,
+                    PointLabel = hp.Label,
+                    ContourHandle = hp.Handle,
+                    AditDir = (AditDirection)hp.Lor,
+                    HasElevationValue = hp.HasElevationValue,
+                    MeasuredElevation = hp.MeasuredElevation,
+                    LabelSource = hp.LabelSource
+                };
+                if (hp.FromCass) sp.ContourLayer = "GCD";
+                data.AddPoint(sp);
+            }
+            ScanStats stats = QpRuntime.LastScan;
+            if (stats != null)
+            {
+                data.SkippedLayers = new List<string>(stats.SkippedLayers);
+                data.UcsOriginZ = stats.UcsOriginZ;
+            }
+            data.ProfileName = Utils.QpEngineRules.EngineName;
+
+            // ⑤ 审计 CSV：只记录 CASS 来源点（等高线点沿用主 CSV 溯源，不重复写审计）。
+            try
+            {
+                if (cass.Ok)
+                {
+                    string dir = System.IO.Path.GetDirectoryName(doc.Name);
+                    if (string.IsNullOrEmpty(dir)) dir = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments);
+                    string auditPath = System.IO.Path.Combine(dir,
+                        System.IO.Path.GetFileNameWithoutExtension(doc.Name) + "_cass_audit.csv");
+                    Services.CassProfileCollector.WriteAuditCsv(cass, auditPath, options.CassDesensitizeExport);
+                    message += " 审计：" + auditPath;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("混合模式审计 CSV 写入跳过：" + ex.Message);
+            }
+
+            // V3.41.3 · 保留 CASS 链失败原因与审计路径，不能被完成摘要整体覆盖。
+            string summary = "混合采集完成：" + data.PointCount + " 点（等高线 " + hstats.ContourInput +
+                             " + CASS " + hstats.CassInput + "，同里程合并去点 " +
+                             hstats.ContourTerrainSuppressed + "）。";
+            message = string.IsNullOrEmpty(message) ? summary : message + " " + summary;
             return data;
         }
 
@@ -1438,20 +1897,22 @@ namespace CadSectionTool.Commands
                 }
                 else
                 {
-                    using (UI.PreviewForm preview = new UI.PreviewForm(data))
+                    // 2026-12-12 底层修复：预览窗改为非模态显示（ShowModelessDialog），
+                    // 打开期间 CAD 绘图区保持完全可操作。确认改用 AcadDialogHelper.Confirm，
+                    // 它以当前活动工作窗口（即预览窗）为 owner，只禁用该预览窗、不锁绘图区。
+                    // 同步 bool 契约保留：Confirm 返回后决定"取消则零新增实体"，Draw 不提前返回。
+                    UI.PreviewForm preview = new UI.PreviewForm(data);
+                    UI.AcadDialogHelper.ShowModeless(preview);
+                    System.Windows.Forms.DialogResult answer = UI.AcadDialogHelper.Confirm(
+                        "已显示剖面预览（" + data.PointCount + " 点）。是否按预览生成剖面图？");
+                    CadSectionTool.Core.SectionSession.MarkPreviewed(sessionKey);
+                    if (answer != System.Windows.Forms.DialogResult.Yes)
                     {
-                        UI.AcadDialogHelper.ShowModeless(preview);
-                        System.Windows.Forms.DialogResult answer = UI.AcadDialogHelper.Confirm(
-                            "已显示剖面预览（" + data.PointCount + " 点）。是否按预览生成剖面图？");
-                        try { preview.Close(); }
-                        catch (System.Exception ex) { Utils.Logger.Debug("关闭预览窗体失败：" + ex.Message); }
-                        CadSectionTool.Core.SectionSession.MarkPreviewed(sessionKey);
-                        if (answer != System.Windows.Forms.DialogResult.Yes)
-                        {
-                            message = "用户取消预览确认，未生成剖面图（图纸零新增实体）";
-                            return false;
-                        }
+                        message = "用户取消预览确认，未生成剖面图（图纸零新增实体）";
+                        UI.AcadDialogHelper.SafeClose(preview);
+                        return false;
                     }
+                    UI.AcadDialogHelper.SafeClose(preview);
                 }
             }
 
@@ -1520,23 +1981,20 @@ namespace CadSectionTool.Commands
                 // 不再单独注入成图器，避免同一批样品在 CAD 图面上出现双份标记。
                 generator.Samples = new List<SamplePoint>();
                 // V3.26.0 · 回填地形基准线（里程, 高程），供高程留空的产状/钻孔/样品吸附。
-                var terrain = new List<TerrainNode>();
-                if (data.Points != null)
-                    foreach (var p in data.Points)
-                        if (p != null && p.HasElevationValue)
-                            terrain.Add(new TerrainNode(p.Distance, p.Elevation));
-                GeologyStore.SetTerrain(terrain);
-                // V3.25.0 · 地质图层：把当前会话快照注入成图器，并把剖线顶点回填给
-                // 地质工具箱用于自动反算剖线方位角。预览窗读同一份 GeologyStore。
-                List<Point3d> geoVerts = data.ProfileVertices == null
-                    ? new List<Point3d>() : new List<Point3d>(data.ProfileVertices);
-                GeologyStore.ProfileVertices = geoVerts;
-                generator.Geology = GeologyStore.Snapshot(geoVerts);
-                generator.DrawDWG(pts, coords,
+                // R3 · 与预览窗共用唯一快照入口，保证图面与预览取数同源。
+                // 该方法同时回填地形与剖线顶点，供地质工具箱反算剖线方位角。
+                generator.Geology = GeologyStore.SnapshotFor(data);
+                bool drawn = generator.DrawDWG(pts, coords,
                     options.PlanScale, options.SectionScaleX, options.SectionScaleY,
                     data.MinElevation, data.MaxElevation, leftEndElev, rightEndElev,
                     options.TickX, options.TickY, options.LabelCoords, options.NoRuler,
                     null, insertPt, options.DrawExtendDistance, options.TickDigits);
+                // P0/A9 · DrawDWG 早退时不得再报成功。
+                if (!drawn)
+                {
+                    message = "成图失败：无有效交点或比例参数无效，未生成任何实体。";
+                    return false;
+                }
                 message = "QP 定稿链成图完成，共 " + data.PointCount + " 个交点。";
                 return true;
             }
@@ -1578,12 +2036,14 @@ namespace CadSectionTool.Commands
             double[] distances = new double[n];
             double[] elevations = new double[n];
             bool[] hasValues = new bool[n];
+            bool[] measuredValues = new bool[n];
             double fallback = 0.0;
             for (int i = 0; i < n; i++)
             {
                 distances[i] = terrain[i].Distance;
                 elevations[i] = terrain[i].Elevation;
                 hasValues[i] = terrain[i].HasElevationValue;
+                measuredValues[i] = terrain[i].MeasuredElevation;
             }
             // 无任何有效点时端点回退到有效地形点的最小高程（而非 0），避免整张图塌到原点。
             foreach (double e in elevations)
@@ -1592,7 +2052,7 @@ namespace CadSectionTool.Commands
                 { fallback = e; break; }
             }
             return CadSectionTool.Core.ZeroElevationProfile.Build(
-                distances, elevations, hasValues, zeroMode, fallback);
+                distances, elevations, hasValues, zeroMode, fallback, measuredValues);
         }
 
         /// <summary>
@@ -1613,7 +2073,7 @@ namespace CadSectionTool.Commands
             {
                 int vbaClass = Utils.QpPointClassMap.ToVba((int)sp.PointClass);
                 bool isZero = CadSectionTool.Core.ZeroElevationProfile.IsZeroValue(
-                    sp.Elevation, sp.HasElevationValue);
+                    sp.Elevation, sp.HasElevationValue, sp.MeasuredElevation);
                 double drawElevation = sp.Elevation;
                 if (isZero)
                 {

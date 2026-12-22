@@ -90,6 +90,13 @@ namespace CadSectionTool.Core
         /// </summary>
         public bool FootprintProjection { get; set; }
 
+        /// <summary>
+        /// R2/P0-3 · 分层强制续接开关（上轮已定方案，默认 true 维持现状）。
+        /// true = 录入分层按 V3.28.0 规则归并：关闭间隙 / 重叠、末段延展至总孔深；
+        /// false = 保留原始 From/To 值，仅过滤非法段并排序，不填平间隙、不拉长末段。
+        /// </summary>
+        public bool ForceIntervalContinuity { get; set; } = true;
+
         /// <summary>孔口世界坐标 X（东）、Y（北）、Z（高程）。仅在 HasWorldXY 时 X/Y 参与定位。</summary>
         public double CollarX { get; set; }
         public double CollarY { get; set; }
@@ -121,6 +128,7 @@ namespace CadSectionTool.Core
                 AutoCollarElevation = AutoCollarElevation,
                 HasWorldXY = HasWorldXY,
                 FootprintProjection = FootprintProjection,
+                ForceIntervalContinuity = ForceIntervalContinuity,
                 CollarX = CollarX, CollarY = CollarY, CollarZ = CollarZ,
                 TotalDepth = TotalDepth,
                 CollarAzimuth = CollarAzimuth, CollarInclination = CollarInclination
@@ -345,7 +353,11 @@ namespace CadSectionTool.Core
         /// ⑤ 归并过程中发生的修正写入 notes，便于界面提示。
         /// 返回新列表，绝不修改入参。
         /// </summary>
-        public static List<LithologyInterval> NormalizeIntervals(Borehole bh, out List<string> notes)
+        /// <param name="continuity">
+        /// R2/P0-3 · 是否强制续接。true（默认）= V3.28.0 原行为；false = 保留录入值。
+        /// 调用方统一传 <see cref="Borehole.ForceIntervalContinuity"/>，显式 false 时仅过滤非法段并排序。
+        /// </param>
+        public static List<LithologyInterval> NormalizeIntervals(Borehole bh, out List<string> notes, bool continuity = true)
         {
             notes = new List<string>();
             var result = new List<LithologyInterval>();
@@ -373,6 +385,19 @@ namespace CadSectionTool.Core
                 }
             }
             valid.Sort((a, b) => a.FromDepth.CompareTo(b.FromDepth));
+
+            // R2/P0-3 · 关闭强制续接：只过滤非法段 + 排序，原样返回录入的 From/To，
+            // 不关闭间隙/重叠、不截断到总孔深、不延展末段。保证录入值可追溯。
+            if (!continuity)
+            {
+                foreach (var iv in valid)
+                    result.Add(new LithologyInterval
+                    {
+                        FromDepth = iv.FromDepth, ToDepth = iv.ToDepth,
+                        Code = iv.Code, Name = iv.Name, Grade = iv.Grade
+                    });
+                return result;
+            }
 
             if (total <= Eps)
             {
@@ -454,7 +479,11 @@ namespace CadSectionTool.Core
             double depthMax;
             var stations = BuildStations(bh, out depthMax);
 
-            double zRef = Math.Abs(bh.CollarZ) > Eps ? bh.CollarZ : fallbackElevation;
+            // P0/A7 · 显式孔口高程（含真实 0.0）必须原样使用；只有 AutoCollarElevation
+            // 为真、即用户明确留空时，才允许用 Z≈0 判定缺测并回落地形/兜底。
+            double zRef = bh.AutoCollarElevation
+                ? (Math.Abs(bh.CollarZ) > Eps ? bh.CollarZ : fallbackElevation)
+                : bh.CollarZ;
             double s = collarMileage;
             double z = bh.AutoCollarElevation
                 ? TerrainProfile.ElevationAt(terrain, s, zRef) : zRef;
@@ -499,7 +528,7 @@ namespace CadSectionTool.Core
             {
                 // V3.28.0 · 投影前先归并：分层连续 + 末段对应总孔深（与录入窗体提交共用同一纯函数）。
                 List<string> _notes;
-                var intervals = NormalizeIntervals(bh, out _notes);
+                var intervals = NormalizeIntervals(bh, out _notes, bh.ForceIntervalContinuity);
                 foreach (var iv in intervals)
                 {
                     if (iv == null) continue;
@@ -649,7 +678,7 @@ namespace CadSectionTool.Core
             {
                 // V3.28.0 · 与 ProjectOnSection 同口径：投影前先归并分层。
                 List<string> _notes;
-                var intervals = NormalizeIntervals(bh, out _notes);
+                var intervals = NormalizeIntervals(bh, out _notes, bh.ForceIntervalContinuity);
                 foreach (var iv in intervals)
                 {
                     if (iv == null) continue;

@@ -47,7 +47,7 @@ namespace CadSectionTool.Core
             return Math.Abs(elevation - ucsZ) > ZeroTolerance;
         }
 
-        /// <summary>零高程点在混合选择下的去向。</summary>
+        /// <summary>零高程点在一次选全部交点模式下的去向。</summary>
         public static PointSemantic ResolveZero(int zeroMode)
         {
             switch (zeroMode)

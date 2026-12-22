@@ -38,16 +38,99 @@ namespace CadSectionTool.Core
         /// <summary>V3.26.0 · 产状符号在预览窗中的期望像素长度（默认 34），唯一写入口是地质工具箱「显示」页。</summary>
         public static double SymbolPixels { get; set; } = 34.0;
 
-        /// <summary>V3.26.0 · 图例位置，预览窗与 CAD 出图同源。</summary>
-        public static GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.TopRight;
+        /// <summary>V3.29.0 · 图例默认关闭（用户要求取消钻孔右上角的圆点+代号+岩性图例）；预览窗与 CAD 出图同源，UI 下拉仍可手动恢复。</summary>
+        public static GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.None;
 
         /// <summary>V3.27.0 · 钻孔标注详略：false=简版（孔号+分层节点深度/高程），true=详细（加刻度数字与分层代号/品位）。</summary>
         public static bool DetailedBorehole { get; set; } = false;
 
+        /// <summary>
+        /// V3.28.7 · 钻孔 v8 标注颜色（AutoCAD ACI 索引，默认 6=洋红）。
+        /// 唯一写入口是地质工具箱「钻孔 / 分层」页的颜色按钮；快照/三端渲染共用此值。
+        /// </summary>
+        public static int BoreholeLabelColorIndex { get; set; } = 6;
+
+        /// <summary>
+        /// V3.32.0 · 新剖面线 / 重置数据时清空上一条剖面的全部地质录入。
+        /// 只清与具体剖面线绑定的数据（产状、钻孔/分层、样品、地形基准、剖线顶点、
+        /// 方位角与外推产状）；显示开关、标注颜色、图例位置、符号像素等是用户偏好，保留。
+        /// </summary>
         public static void Clear()
         {
             Attitudes = new List<AttitudeRecord>();
             Boreholes = new List<Borehole>();
+            SampleStore.Samples = new List<SamplePoint>();
+            ProfileVertices = new List<Point3d>();
+            Terrain = new List<TerrainNode>();
+            SectionAzimuth = null;
+            StrataDipAzimuth = 0.0;
+            StrataTrueDip = 0.0;
+        }
+
+        // R3 · 一步撤销令牌：只在切换剖面线清空前捕获，批量静默也保留最后一次。
+        // 不进入 Clear()，避免重置按钮/单测直接调用 Clear() 时意外生成可撤销状态。
+        private static GeologySnapshot _clearUndo;
+        private static List<Point3d> _clearUndoVertices;
+        private static List<TerrainNode> _clearUndoTerrain;
+        private static double? _clearUndoAzimuth;
+        private static double _clearUndoStrataDip;
+        private static double _clearUndoStrataTrueDip;
+
+        public static bool HasClearUndo { get { return _clearUndo != null; } }
+
+        public static int ClearUndoCount
+        {
+            get
+            {
+                if (_clearUndo == null) return 0;
+                int n = 0;
+                if (_clearUndo.Attitudes != null) n += _clearUndo.Attitudes.Count;
+                if (_clearUndo.Boreholes != null) n += _clearUndo.Boreholes.Count;
+                if (_clearUndo.Samples != null) n += _clearUndo.Samples.Count;
+                return n;
+            }
+        }
+
+        /// <summary>清空前捕获一次可恢复快照；重复调用只保留最后一次，符合"一步撤销"口径。</summary>
+        public static void CaptureClearUndo()
+        {
+            _clearUndo = Snapshot(ProfileVertices);
+            _clearUndoVertices = ProfileVertices == null
+                ? new List<Point3d>() : new List<Point3d>(ProfileVertices);
+            _clearUndoTerrain = Terrain == null
+                ? new List<TerrainNode>() : new List<TerrainNode>(Terrain);
+            _clearUndoAzimuth = SectionAzimuth;
+            _clearUndoStrataDip = StrataDipAzimuth;
+            _clearUndoStrataTrueDip = StrataTrueDip;
+        }
+
+        /// <summary>恢复上一次清空令牌；恢复后令牌立即失效，只能撤销一次。</summary>
+        public static bool UndoClear()
+        {
+            if (_clearUndo == null) return false;
+            Attitudes = _clearUndo.Attitudes ?? new List<AttitudeRecord>();
+            Boreholes = _clearUndo.Boreholes ?? new List<Borehole>();
+            SampleStore.Samples = _clearUndo.Samples ?? new List<SamplePoint>();
+            SampleStore.ShowMarkers = _clearUndo.ShowSamples;
+            ProfileVertices = _clearUndoVertices ?? new List<Point3d>();
+            Terrain = _clearUndoTerrain ?? new List<TerrainNode>();
+            SectionAzimuth = _clearUndoAzimuth;
+            StrataDipAzimuth = _clearUndoStrataDip;
+            StrataTrueDip = _clearUndoStrataTrueDip;
+            _clearUndo = null;
+            _clearUndoVertices = null;
+            _clearUndoTerrain = null;
+            _clearUndoAzimuth = null;
+            return true;
+        }
+
+        /// <summary>文档切换/会话重置时丢弃撤销令牌，避免跨图纸恢复。</summary>
+        public static void DiscardClearUndo()
+        {
+            _clearUndo = null;
+            _clearUndoVertices = null;
+            _clearUndoTerrain = null;
+            _clearUndoAzimuth = null;
         }
 
         /// <summary>当前剖线顶点（用于自动反算方位角）。不持久化，仅供预览/成图当次使用。</summary>
@@ -104,6 +187,7 @@ namespace CadSectionTool.Core
             snap.SymbolPixels = SymbolPixels;
             snap.LegendPosition = LegendPosition;
             snap.DetailedBorehole = DetailedBorehole;
+            snap.BoreholeLabelColorIndex = BoreholeLabelColorIndex;
 
             // V3.26.0 · 地形基准与样品并入同一份快照；样品唯一写入口仍是 SampleStore，
             // 这里只读不写，避免「地质工具箱 / 样品管理窗」出现第二份状态。
@@ -125,6 +209,25 @@ namespace CadSectionTool.Core
             return snap;
         }
 
+        /// <summary>
+        /// R3 · 预览 / 成图唯一快照入口。
+        /// 两端都必须从同一份 SectionData 回填地形与剖线顶点，再取 GeologySnapshot；
+        /// 避免各自 SetTerrain 后再 Snapshot 造成预览与 CAD 图面分叉。
+        /// </summary>
+        public static GeologySnapshot SnapshotFor(SectionData data, IList<Point3d> verticesOverride = null)
+        {
+            var terrain = new List<TerrainNode>();
+            if (data != null && data.Points != null)
+                foreach (var p in data.Points)
+                    if (p != null && p.HasElevationValue)
+                        terrain.Add(new TerrainNode(p.Distance, p.Elevation));
+            SetTerrain(terrain);
+
+            var verts = verticesOverride ?? (data == null ? null : data.ProfileVertices);
+            ProfileVertices = verts == null ? new List<Point3d>() : new List<Point3d>(verts);
+            return Snapshot(ProfileVertices);
+        }
+
         /// <summary>是否为空（无任何产状 / 钻孔 / 可见样品），供渲染器快速跳过。</summary>
         public static bool IsEmpty()
         {
@@ -134,6 +237,65 @@ namespace CadSectionTool.Core
                             SampleStore.Samples.Count == 0;
             return noAtt && noBh && noSample;
         }
+
+        #region C05 · 按文档作用域存取（不改静态属性签名）
+
+        /// <summary>
+        /// 把当前静态地质录入深拷贝到作用域状态。只拷与剖线绑定的数据；
+        /// 显示开关/标注颜色/图例/符号像素属于用户偏好，不进作用域。
+        /// </summary>
+        public static GeologyScopeState CaptureScope()
+        {
+            var s = new GeologyScopeState();
+            if (Attitudes != null)
+                foreach (var a in Attitudes) if (a != null) s.Attitudes.Add(a.Clone());
+            if (Boreholes != null)
+                foreach (var b in Boreholes) if (b != null) s.Boreholes.Add(b.Clone());
+            if (SampleStore.Samples != null)
+                foreach (var sp in SampleStore.Samples) if (sp != null) s.Samples.Add(sp.Clone());
+            s.ShowSamples = SampleStore.ShowMarkers;
+            if (Terrain != null)
+                foreach (var t in Terrain) if (t != null)
+                    s.Terrain.Add(new TerrainNode(t.Mileage, t.Elevation));
+            if (ProfileVertices != null)
+                foreach (var v in ProfileVertices) s.ProfileVertices.Add(v);
+            s.SectionAzimuth = SectionAzimuth;
+            s.StrataDipAzimuth = StrataDipAzimuth;
+            s.StrataTrueDip = StrataTrueDip;
+            s.HasClearUndo = HasClearUndo;
+            return s;
+        }
+
+        /// <summary>
+        /// 用作用域状态覆盖当前静态地质录入（切回文档时调用）；
+        /// 不碰用户偏好开关。撤销令牌由调用方显式处置，不在这里恢复。
+        /// </summary>
+        public static void ApplyScope(GeologyScopeState s)
+        {
+            if (s == null) s = new GeologyScopeState();
+            Attitudes = new List<AttitudeRecord>();
+            if (s.Attitudes != null)
+                foreach (var a in s.Attitudes) if (a != null) Attitudes.Add(a.Clone());
+            Boreholes = new List<Borehole>();
+            if (s.Boreholes != null)
+                foreach (var b in s.Boreholes) if (b != null) Boreholes.Add(b.Clone());
+            SampleStore.Samples = new List<SamplePoint>();
+            if (s.Samples != null)
+                foreach (var sp in s.Samples) if (sp != null) SampleStore.Samples.Add(sp.Clone());
+            SampleStore.ShowMarkers = s.ShowSamples;
+            Terrain = new List<TerrainNode>();
+            if (s.Terrain != null)
+                foreach (var t in s.Terrain) if (t != null)
+                    Terrain.Add(new TerrainNode(t.Mileage, t.Elevation));
+            ProfileVertices = new List<Point3d>();
+            if (s.ProfileVertices != null)
+                foreach (var v in s.ProfileVertices) ProfileVertices.Add(v);
+            SectionAzimuth = s.SectionAzimuth;
+            StrataDipAzimuth = s.StrataDipAzimuth;
+            StrataTrueDip = s.StrataTrueDip;
+        }
+
+        #endregion
     }
 
     /// <summary>地质图层纯数据快照。不含 AutoCAD 运行时与 WinForms 依赖。</summary>
@@ -157,10 +319,13 @@ namespace CadSectionTool.Core
         public bool ShowSamples { get; set; }
 
         public double SymbolPixels { get; set; } = 34.0;
-        public GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.TopRight;
+        public GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.None;
 
         /// <summary>V3.27.0 · 钻孔标注详略开关（见 GeologyStore.DetailedBorehole）。</summary>
         public bool DetailedBorehole { get; set; }
+
+        /// <summary>V3.28.7 · 钻孔 v8 标注颜色 ACI 索引（默认 6=洋红）。</summary>
+        public int BoreholeLabelColorIndex { get; set; } = 6;
 
         /// <summary>全关或全空时不产出任何绘制指令。</summary>
         public bool HasContent()

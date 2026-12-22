@@ -30,8 +30,8 @@ namespace CadSectionTool.Core
     /// </summary>
     public static class ZeroElevationProfile
     {
-        /// <summary>与预览窗、采集侧一致的 0 值判定容差。</summary>
-        public const double ZeroTolerance = 0.001;
+        /// <summary>P1/B1 · 与高程采样、文字解析共用的 0 值判定容差（唯一真源）。</summary>
+        public const double ZeroTolerance = ZeroElevationPolicy.ZeroValueTolerance;
 
         /// <summary>同里程重复点的合并容差（米）。</summary>
         public const double DuplicateDistanceTolerance = 1e-6;
@@ -50,8 +50,19 @@ namespace CadSectionTool.Core
         /// </summary>
         public static bool IsZeroValue(double elevation, bool hasElevationValue)
         {
+            return IsZeroValue(elevation, hasElevationValue, false);
+        }
+
+        /// <summary>
+        /// V3.41.5：measuredValue=true 表示高程来自实测（CASS 注记 / 实体 Z）。
+        /// 实测 0.00 m 是合法数值，不再按数值近似 0 归入「无高程值点」。
+        /// 非有限值仍然视为无效，即使标了实测也不允许带进折线。
+        /// </summary>
+        public static bool IsZeroValue(double elevation, bool hasElevationValue, bool measuredValue)
+        {
             if (!hasElevationValue) return true;
             if (double.IsNaN(elevation) || double.IsInfinity(elevation)) return true;
+            if (measuredValue) return false;
             return Math.Abs(elevation) <= ZeroTolerance;
         }
 
@@ -97,6 +108,13 @@ namespace CadSectionTool.Core
         public static BuildResult Build(double[] distances, double[] elevations,
             bool[] hasValues, int zeroMode, double fallbackElevation)
         {
+            return Build(distances, elevations, hasValues, zeroMode, fallbackElevation, null);
+        }
+
+        /// <summary>V3.41.5：measuredValues 标记实测高程；为 null 时逐位按 false，旧调用逐位不变。</summary>
+        public static BuildResult Build(double[] distances, double[] elevations,
+            bool[] hasValues, int zeroMode, double fallbackElevation, bool[] measuredValues)
+        {
             BuildResult r = new BuildResult();
             r.LeftEndElevation = fallbackElevation;
             r.RightEndElevation = fallbackElevation;
@@ -110,7 +128,8 @@ namespace CadSectionTool.Core
             for (int i = 0; i < n; i++)
             {
                 bool has = hasValues == null || i >= hasValues.Length || hasValues[i];
-                bool isZero = IsZeroValue(elevations[i], has);
+                bool measured = measuredValues != null && i < measuredValues.Length && measuredValues[i];
+                bool isZero = IsZeroValue(elevations[i], has, measured);
 
                 // V3.20.4：地形档保留 0 值点的原始高程值（0）进折线；其余三档剔除。
                 double keptElevation = isZero ? RetainedElevation(elevations[i]) : elevations[i];

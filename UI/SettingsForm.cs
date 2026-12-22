@@ -24,6 +24,8 @@ namespace CadSectionTool.UI
         // V3.20.4：每个页签在首次显示前量一次内容外接框，切页时按内容伸缩窗体。
         private CadSectionTool.Core.UiSize[] _preferredTabSizes;
         private bool _adaptiveReady = false;
+        // V3.41.3 · 本窗打开时的采集源，用于识别「主面板在设置窗打开期间改了模式」。
+        private int _sourceModeWhenOpened;
 
         #endregion
 
@@ -37,32 +39,59 @@ namespace CadSectionTool.UI
 
             InitializeComponent();
             InitUI();
-            BuildV32Tab();   // V3.2 分部类：图式 / 采集分组
+            BuildV32Tab();   // V3.2 分部类：CASS 采集源与取点分组
             BuildAnnotationTab(); // V3.16.0 分部类：图名与比例尺注记布局
             BuildLayoutTab();     // V3.20.6 分部类：界面布局可调项（用户自己调表格/日志尺寸）
             LoadSettings();
+            _sourceModeWhenOpened = _settings == null ? 0 : _settings.SourceMode;
             // V3.16.1：主工作台新增同一个总开关，切回设置窗时把它的最新值同步进来，
             // 避免「设置窗草稿还是旧值，点确定把主面板刚勾的开关又改回去」。
             this.Activated += SettingsForm_Activated;
             // V3.20.4：设置窗不再固定 760×640 撑满屏幕；按当前页签实际内容伸缩。
             this.Shown += SettingsForm_Shown;
             this.tabControl.SelectedIndexChanged += TabControl_SelectedIndexChanged;
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
-        /// <summary>只同步注记总勾选，不重载整页，保留用户在本页尚未保存的其它输入。</summary>
+        /// <summary>
+        /// V3.41.1 · 供主面板「更多设置...」调用：直接定位到「CASS 采集源与取点」页，
+        /// 采集模式、结合模式、取点规则与间距在同一页，避免详细参数藏在最底部找不到。
+        /// </summary>
+        public void SelectCollectionSourceTab()
+        {
+            if (tabControl != null && tabV32 != null) tabControl.SelectedTab = tabV32;
+        }
+
+        /// <summary>同步主面板刚改过的全局项，不重载整页，保留用户在本页尚未保存的其它输入。</summary>
         private void SettingsForm_Activated(object sender, EventArgs e)
         {
-            if (chkAnnotationEnabled == null) return;
-            bool on = SettingsService.Instance.Current.AnnotationEnabled;
-            _settings.AnnotationEnabled = on;
-            if (chkAnnotationEnabled.Checked == on) return;
-            _loadingAnnotation = true;
-            try
+            if (chkAnnotationEnabled != null)
             {
-                chkAnnotationEnabled.Checked = on;
-                SyncAnnotationControls();
+                bool on = SettingsService.Instance.Current.AnnotationEnabled;
+                _settings.AnnotationEnabled = on;
+                if (chkAnnotationEnabled.Checked != on)
+                {
+                    _loadingAnnotation = true;
+                    try
+                    {
+                        chkAnnotationEnabled.Checked = on;
+                        SyncAnnotationControls();
+                    }
+                    finally { _loadingAnnotation = false; }
+                }
             }
-            finally { _loadingAnnotation = false; }
+
+            // V3.41.3 · 主面板在非模态设置窗打开期间切换采集源时回读；用户在本窗已改下拉则以其为准。
+            int globalMode = SettingsService.Instance.Current == null
+                ? 0 : SettingsService.Instance.Current.SourceMode;
+            if (!_sourceModeDirtyInForm && globalMode != _sourceModeWhenOpened && cmbSourceMode != null)
+            {
+                _sourceModeWhenOpened = globalMode;
+                _settings.SourceMode = globalMode;
+                int idx = CadSectionTool.Core.CassEnumGuard.SourceModeToIndex(
+                    CadSectionTool.Core.CassEnumGuard.SourceModeForUi(globalMode));
+                if (cmbSourceMode.SelectedIndex != idx) cmbSourceMode.SelectedIndex = idx;
+            }
         }
 
         #endregion
@@ -84,7 +113,7 @@ namespace CadSectionTool.UI
             // V3.19.0：可调整大小的设置窗补最小尺寸，四个页签内容不再被压掉。
             // V3.20.4：最小尺寸必须小于「比例尺」页的自适应尺寸，否则窗体收不回来。
             this.MinimumSize = new System.Drawing.Size(460, 220);
-            this.Font = new System.Drawing.Font("微软雅黑", 9F);
+            this.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             AcadDialogHelper.ConfigureKeys(this, btnOK, btnCancel);
             AcadDialogHelper.EnableFontScaling(this);
             AcadDialogHelper.EnableEscapeToClose(this);
@@ -186,16 +215,19 @@ namespace CadSectionTool.UI
             // 标题
             txtTitle.Text = _settings.DefaultTitle;
 
-            // A1 · 采集参数（原诊断面板同名参数）
-            chkBufferPercent.Checked = _settings.BufferAsPercent;
-            double bufferValue = _settings.BufferAsPercent
-                ? _settings.BufferPercent : _settings.ScanBufferUnits;
+            // V3.33.0 · 界面缓冲值直接绑定真正生效的 ExtendDistance。
+            // 旧 BufferAsPercent / BufferPercent / ScanBufferUnits 三个字段只留在配置里
+            // 兼容老版本反序列化，不再驱动采集；百分比勾选框退役为只读说明。
+            chkBufferPercent.Checked = false;
+            chkBufferPercent.Enabled = false;
+            double bufferValue = _settings.ExtendDistance;
             numBuffer.Value = (decimal)Math.Max(0.0, Math.Min(100000.0,
-                double.IsNaN(bufferValue) || double.IsInfinity(bufferValue) ? 0.0 : bufferValue));
+                double.IsNaN(bufferValue) || double.IsInfinity(bufferValue) ? 10.0 : bufferValue));
             numSamplePoints.Value = Math.Max(numSamplePoints.Minimum,
                 Math.Min(numSamplePoints.Maximum, (decimal)_settings.SamplePointsPerCurve));
             txtTextStyle.Text = _settings.TextStyleName ?? "";
             txtProfileLinetype.Text = _settings.ProfileLineLinetype ?? "";
+            chkAutoInsert.Checked = CadSectionTool.Core.InsertionPointPolicy.IsAuto(_settings.InsertPointMode);
 
             LoadV32Settings();
             LoadAnnotationSettings();
@@ -228,15 +260,44 @@ namespace CadSectionTool.UI
                 txtTitle.TextChanged += (s, e) => { _settings.DefaultTitle = txtTitle.Text; };
 
                 // A1 · 采集参数与草稿双向绑定，保存时由 SaveSettings 统一提交。
-                chkBufferPercent.CheckedChanged += (s, e) => { _settings.BufferAsPercent = chkBufferPercent.Checked; };
-                numBuffer.ValueChanged += (s, e) =>
-                {
-                    if (chkBufferPercent.Checked) _settings.BufferPercent = (double)numBuffer.Value;
-                    else _settings.ScanBufferUnits = (double)numBuffer.Value;
-                };
+                // V3.33.0 · 缓冲入口连通：此处写的值就是 QP 采集实际使用的外扩距离。
+                chkBufferPercent.CheckedChanged += (s, e) => { /* 百分比模式退役，控件只读 */ };
+                numBuffer.ValueChanged += (s, e) => { _settings.ExtendDistance = (double)numBuffer.Value; };
                 numSamplePoints.ValueChanged += (s, e) => { _settings.SamplePointsPerCurve = (int)numSamplePoints.Value; };
                 txtTextStyle.TextChanged += (s, e) => { _settings.TextStyleName = txtTextStyle.Text; };
                 txtProfileLinetype.TextChanged += (s, e) => { _settings.ProfileLineLinetype = txtProfileLinetype.Text; };
+                chkAutoInsert.CheckedChanged += (s, e) =>
+                {
+                    _settings.InsertPointMode = CadSectionTool.Core.InsertionPointPolicy.FromAuto(chkAutoInsert.Checked);
+                };
+                // R2/P1-8 · 扫描配置四个按钮订阅也必须只做一次；
+                // 否则「重置为默认 / 导入配置」再次 LoadSettings 时订阅累加，点一次移除删两行。
+                btnAddContour.Click += (s, e) =>
+                {
+                    if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstContourLayers.Items.Contains(txtNewLayer.Text.Trim()))
+                    {
+                        lstContourLayers.Items.Add(txtNewLayer.Text.Trim());
+                        txtNewLayer.Clear();
+                    }
+                };
+                btnRemoveContour.Click += (s, e) =>
+                {
+                    if (lstContourLayers.SelectedIndex >= 0)
+                        lstContourLayers.Items.RemoveAt(lstContourLayers.SelectedIndex);
+                };
+                btnAddElevation.Click += (s, e) =>
+                {
+                    if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstElevationLayers.Items.Contains(txtNewLayer.Text.Trim()))
+                    {
+                        lstElevationLayers.Items.Add(txtNewLayer.Text.Trim());
+                        txtNewLayer.Clear();
+                    }
+                };
+                btnRemoveElevation.Click += (s, e) =>
+                {
+                    if (lstElevationLayers.SelectedIndex >= 0)
+                        lstElevationLayers.Items.RemoveAt(lstElevationLayers.SelectedIndex);
+                };
                 _eventsBound = true;
             }
 
@@ -247,32 +308,6 @@ namespace CadSectionTool.UI
             lstElevationLayers.Items.AddRange(_settings.ElevationTextLayers.ToArray());
             txtSearchRadius.Text = _settings.ElevationTextSearchRadius.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-            btnAddContour.Click += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstContourLayers.Items.Contains(txtNewLayer.Text.Trim()))
-                {
-                    lstContourLayers.Items.Add(txtNewLayer.Text.Trim());
-                    txtNewLayer.Clear();
-                }
-            };
-            btnRemoveContour.Click += (s, e) =>
-            {
-                if (lstContourLayers.SelectedIndex >= 0)
-                    lstContourLayers.Items.RemoveAt(lstContourLayers.SelectedIndex);
-            };
-            btnAddElevation.Click += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(txtNewLayer.Text.Trim()) && !lstElevationLayers.Items.Contains(txtNewLayer.Text.Trim()))
-                {
-                    lstElevationLayers.Items.Add(txtNewLayer.Text.Trim());
-                    txtNewLayer.Clear();
-                }
-            };
-            btnRemoveElevation.Click += (s, e) =>
-            {
-                if (lstElevationLayers.SelectedIndex >= 0)
-                    lstElevationLayers.Items.RemoveAt(lstElevationLayers.SelectedIndex);
-            };
         }
 
         private void SaveSettings()
@@ -301,14 +336,12 @@ namespace CadSectionTool.UI
             // 标题
             _settings.DefaultTitle = txtTitle.Text.Trim();
 
-            // A1 · 采集参数（唯一可写入口）
-            _settings.BufferAsPercent = chkBufferPercent.Checked;
-            double buffer = (double)numBuffer.Value;
-            if (chkBufferPercent.Checked) _settings.BufferPercent = buffer;
-            else _settings.ScanBufferUnits = buffer;
+            // A1 · 采集参数（唯一可写入口）：直接写 ExtendDistance，QP 定稿链读同一个字段。
+            _settings.ExtendDistance = (double)numBuffer.Value;
             _settings.SamplePointsPerCurve = (int)numSamplePoints.Value;
             _settings.TextStyleName = txtTextStyle.Text.Trim();
             _settings.ProfileLineLinetype = txtProfileLinetype.Text.Trim();
+            _settings.InsertPointMode = CadSectionTool.Core.InsertionPointPolicy.FromAuto(chkAutoInsert.Checked);
 
             // 扫描配置
             _settings.ContourLayers.Clear();
@@ -349,8 +382,7 @@ namespace CadSectionTool.UI
 
         private void btnReset_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show("确定重置为默认设置吗？", "确认重置",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (AcadDialogHelper.Confirm("确定重置为默认设置吗？") == DialogResult.Yes)
             {
                 // 只重置草稿，不立刻改全局设置。
                 _settings = new ProfileStyleSettings();
@@ -364,20 +396,18 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
                 dlg.Title = "导入配置";
-                if (dlg.ShowDialog(this) == DialogResult.OK)
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) == DialogResult.OK)
                 {
                     ProfileStyleSettings draft;
                     if (SettingsService.Instance.TryLoadDraft(dlg.FileName, out draft))
                     {
                         _settings = draft;
                         LoadSettings();
-                        MessageBox.Show("配置导入成功！", "提示",
-                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        AcadDialogHelper.Info("配置导入成功！");
                     }
                     else
                     {
-                        MessageBox.Show("配置导入失败！", "错误",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        AcadDialogHelper.Error("配置导入失败！");
                     }
                 }
             }
@@ -390,18 +420,16 @@ namespace CadSectionTool.UI
                 dlg.Filter = "配置文件 (*.json)|*.json|所有文件 (*.*)|*.*";
                 dlg.Title = "导出配置";
                 dlg.FileName = "settings.json";
-                if (dlg.ShowDialog(this) == DialogResult.OK)
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) == DialogResult.OK)
                 {
                     SaveSettings(); // 先保存当前
                     if (SettingsService.Instance.ExportToFile(dlg.FileName))
                     {
-                        MessageBox.Show("配置导出成功！", "提示",
-                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        AcadDialogHelper.Info("配置导出成功！");
                     }
                     else
                     {
-                        MessageBox.Show("配置导出失败！", "错误",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        AcadDialogHelper.Error("配置导出失败！");
                     }
                 }
             }
@@ -432,15 +460,13 @@ namespace CadSectionTool.UI
                         tr.Commit();
 
                         _allLayers = layers;
-                        MessageBox.Show($"检测到 {layers.Count} 个图层。\n可在下方文本框中输入图层名。",
-                            "图层检测", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        AcadDialogHelper.Info($"检测到 {layers.Count} 个图层。可在下方文本框中输入图层名。");
                     }
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("检测图层失败：" + ex.Message, "错误",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                AcadDialogHelper.Error("检测图层失败：" + ex.Message);
             }
         }
 
@@ -462,6 +488,8 @@ namespace CadSectionTool.UI
         private NumericUpDown numSamplePoints;
         private TextBox txtTextStyle;
         private TextBox txtProfileLinetype;
+        // R2 · 出图插入点策略：默认手动指定，勾选后改为视图中心自动落点。
+        private CheckBox chkAutoInsert;
 
         private ListBox lstContourLayers;
         private ListBox lstElevationLayers;
@@ -519,6 +547,7 @@ namespace CadSectionTool.UI
             this.numSamplePoints = new System.Windows.Forms.NumericUpDown();
             this.txtTextStyle = new System.Windows.Forms.TextBox();
             this.txtProfileLinetype = new System.Windows.Forms.TextBox();
+            this.chkAutoInsert = new System.Windows.Forms.CheckBox();
 
             this.txtProfileLayer = new System.Windows.Forms.TextBox();
             this.txtAxisLayer = new System.Windows.Forms.TextBox();
@@ -602,12 +631,15 @@ namespace CadSectionTool.UI
             this.tabLayers.Controls.Add(lblL5);
             this.tabLayers.Controls.Add(txtTitleLayer);
             this.tabLayers.Controls.Add(btnDetect);
-            // N9 · 明示：五项输出图层已桥接进 QP 定稿成图器，改后优先于「图式 / 采集」页的同名角色。
+            // N9 · 明示：五项输出图层已桥接进 QP 定稿成图器，改后优先于「CASS 采集源与取点」页的同名角色。
             Label lblLayersN9 = new Label
             {
-                Text = "N9：以上 5 项现在直接作用于定稿成图器；改动后优先于「图式 / 采集」页的同名图层角色。\n保持出厂名称时不改变图面，恢复出厂名称即取消覆盖。",
-                Location = new System.Drawing.Point(20, 215),
-                Size = new System.Drawing.Size(620, 72)
+                Text = "以上 5 项现在直接作用于定稿成图器；改动后优先于「CASS 采集源与取点」页的同名图层角色。\n保持出厂名称时不改变图面，恢复出厂名称即取消覆盖。",
+                Location = new System.Drawing.Point(20, 212),
+                // M-6 · 高度 620×72 为 D5「多行说明逐项加高」护栏锁定值，保持不变防截断；
+                // 仅上移 3px 贴近按钮 + 文本次级色降低视觉重量，消除「说明过重/留白」观感。
+                Size = new System.Drawing.Size(620, 72),
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
             this.tabLayers.Controls.Add(lblLayersN9);
 
@@ -648,7 +680,7 @@ namespace CadSectionTool.UI
             // N9 · 明示限定范围：三项精度只影响导出，不改图面数字，避免用户误判为「改了没反应」。
             Label lblPrecN9 = new Label
             {
-                Text = "N9：以上 3 项仅对导出 TXT / CSV 生效，不改变图面上的数字位数。下方 4 项为图面标尺刻度本身。",
+                Text = "以上 3 项仅对导出 TXT / CSV 生效，不改变图面上的数字位数。下方 4 项为图面标尺刻度本身。",
                 Location = new System.Drawing.Point(20, 140),
                 Size = new System.Drawing.Size(620, 44)
             };
@@ -717,7 +749,7 @@ namespace CadSectionTool.UI
             // N9 · 明示：四个显示开关与默认标题都已接进定稿成图器，并说明标题的触发条件。
             Label lblStyleN9 = new Label
             {
-                Text = "N9：4 个显示开关已作用于定稿成图器。\n网格：横向按高程刻度、纵向按距离刻度，两者与标尺同源。\n关键点：取消后编号文字与配套线段、引线、符号一并取消，地形线保留；主面板同名勾选已并入此处。\n「显示刻度读数」只控制底部距离数字，比例尺标注在「图名与比例尺」页。\n「默认标题」保持「地形剖面图」时不绘制图名；改成自定义文字后显示于图框上方。\n0 高程点处理只决定 0 值点的分类去向，与本页关键点标注开关互不影响。",
+                Text = "4 个显示开关已作用于定稿成图器。\n网格：横向按高程刻度、纵向按距离刻度，两者与标尺同源。\n关键点：取消后编号文字与配套线段、引线、符号一并取消，地形线保留；主面板同名勾选已并入此处。\n「显示刻度读数」只控制底部距离数字，比例尺标注在「图名与比例尺」页。\n「默认标题」保持「地形剖面图」时不绘制图名；改成自定义文字后显示于图框上方。\n0 高程点处理只决定 0 值点的分类去向，与本页关键点标注开关互不影响。",
                 Location = new System.Drawing.Point(20, 225),
                 Size = new System.Drawing.Size(700, 132)
             };
@@ -749,7 +781,7 @@ namespace CadSectionTool.UI
                 Location = new System.Drawing.Point(20, 340),
                 Size = new System.Drawing.Size(440, 20),
                 AutoEllipsis = true,
-                ForeColor = System.Drawing.Color.Gray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
 
             this.tabScan.Controls.Add(lblContour);
@@ -782,7 +814,7 @@ namespace CadSectionTool.UI
                 Text = "说明：开启后，Z≈0 的交点会尝试用附近高程注记、高程点或等高线内插补出高程；\n仅当确实取不到时才按「0 值点去向」处理。默认关闭以保证老图外观不变。",
                 Location = new System.Drawing.Point(20, 400),
                 Size = new System.Drawing.Size(640, 44),
-                ForeColor = System.Drawing.Color.Gray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
             this.tabScan.Controls.Add(lblZeroStrategy);
             this.tabScan.Controls.Add(cboZeroStrategy);
@@ -798,29 +830,30 @@ namespace CadSectionTool.UI
             // 把剩余高度吸收在分组边框内，杜绝页签级大段空白。
             GroupBox grpCollect = new GroupBox
             {
-                Text = "采集参数（原诊断面板同名参数，唯一可写入口）",
+                Text = "采集参数（插点与缓冲）",
                 Dock = DockStyle.Fill
             };
             TableLayoutPanel tlp = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                RowCount = 6,
+                RowCount = 7,
                 Padding = new System.Windows.Forms.Padding(12, 8, 12, 8)
             };
             tlp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             tlp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             // V3.20.3：5 个字段行按等百分比高度铺开，吃满页签高度，
             // 避免字段挤在顶部、中部大片空白；末行说明按 AutoSize 落在底部。
-            for (int i = 0; i < 5; i++) tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 16.667F));
+            for (int i = 0; i < 6; i++) tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 16.667F));
             tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label lblBufMode = new Label { Text = "缓冲方式:", AutoSize = true };
-            chkBufferPercent.Text = "缓冲值按百分比";
+            chkBufferPercent.Text = "固定图面单位（百分比模式已退役）";
             chkBufferPercent.AutoSize = true;
+            chkBufferPercent.Enabled = false;
             chkBufferPercent.Name = "chkBufferPercent";
 
-            Label lblBufValue = new Label { Text = "缓冲值:", AutoSize = true };
+            Label lblBufValue = new Label { Text = "采集缓冲:", AutoSize = true };
             numBuffer.Minimum = 0;
             numBuffer.Maximum = 100000;
             numBuffer.DecimalPlaces = 2;
@@ -843,11 +876,16 @@ namespace CadSectionTool.UI
             txtProfileLinetype.Name = "txtProfileLinetype";
             txtProfileLinetype.Dock = DockStyle.Fill;
 
+            Label lblInsert = new Label { Text = "插入点:", AutoSize = true };
+            chkAutoInsert.Name = "chkAutoInsert";
+            chkAutoInsert.Text = "视图中心自动落点（关闭则手动指定）";
+            chkAutoInsert.AutoSize = true;
+
             Label lblCollectHint = new Label
             {
-                Text = "A1：以上 5 项原在 QPTOOL 诊断面板，现已并入设置窗；\n诊断面板只保留只读回显，不再有第二处可写参数区。",
+                Text = "插点 / 缓冲参数在此设置：生成剖面时插入点默认手动指定，按需可勾选视图中心自动落点。\n采集源、取点规则与 CASS 高程结合在「CASS 采集源与取点」页设置；诊断面板只读。",
                 AutoSize = true,
-                ForeColor = System.Drawing.Color.Gray,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left
             };
 
@@ -861,8 +899,10 @@ namespace CadSectionTool.UI
             tlp.Controls.Add(txtTextStyle, 1, 3);
             tlp.Controls.Add(lblLinetype, 0, 4);
             tlp.Controls.Add(txtProfileLinetype, 1, 4);
+            tlp.Controls.Add(lblInsert, 0, 5);
+            tlp.Controls.Add(chkAutoInsert, 1, 5);
             tlp.SetColumnSpan(lblCollectHint, 2);
-            tlp.Controls.Add(lblCollectHint, 0, 5);
+            tlp.Controls.Add(lblCollectHint, 0, 6);
 
             grpCollect.Controls.Add(tlp);
             this.tabCollect.Controls.Add(grpCollect);

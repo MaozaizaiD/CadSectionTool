@@ -76,8 +76,21 @@ def main():
             text = text.replace(old, new, 1)
             total += 1
         dst = os.path.join(SRC, out)
-        open(dst, "w", encoding="utf-8").write(text)
-        print("SYNC %-32s %7d chars" % (out, len(text)))
+        # 幂等写入：内容未变时不落盘，避免每次 selfcheck 都刷新 .probe.cs 的 mtime，
+        # 导致 FullUiProbe.exe 被误判过期而触发重编（本机 dotnet CLI 间歇性 0xC0000005）。
+        changed = True
+        if os.path.isfile(dst):
+            try:
+                with open(dst, "r", encoding="utf-8") as fh:
+                    changed = (fh.read() != text)
+            except Exception:
+                changed = True
+        if changed:
+            with open(dst, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            print("SYNC %-32s %7d chars" % (out, len(text)))
+        else:
+            print("SYNC %-32s %7d chars (unchanged, skipped)" % (out, len(text)))
     print("SYNC_DONE replacements=%d" % total)
 
 

@@ -34,6 +34,12 @@ namespace CadSectionTool.Core
         /// </summary>
         public UiDisplayOptions DisplayOptions { get; set; }
         private Dictionary<string, string> _layerOverrides = new Dictionary<string, string>();
+        /// <summary>
+        /// V3.28.8 · 本次成图所有文字统一使用的宋体 TrueType 样式。
+        /// 由 CreateTextStyle 在入口一次创建/纠正，CreateText 内统一挂接，
+        /// 消除「部分文字跟模板 HZ/SHX、部分文字宋体」的双轨。
+        /// </summary>
+        private ObjectId _profileTextStyleId = ObjectId.Null;
         private ObjectId _textLayerId = ObjectId.Null;
         private ObjectId _profileLineLayerId = ObjectId.Null;
         private ObjectId _axisLayerId = ObjectId.Null;
@@ -175,7 +181,9 @@ namespace CadSectionTool.Core
             _db = doc.Database;
         }
 
-        public void DrawDWG(List<VbaPointData> points, double[] profileCoords,
+        /// <summary>P0/A9 · 返回是否真正落笔；空点集/非法比例早退时返回 false，
+        /// 调用方不得再向用户报告"成图完成"。</summary>
+        public bool DrawDWG(List<VbaPointData> points, double[] profileCoords,
             double planScale, double sectionScaleX, double sectionScaleY,
             double minElev, double maxElev, double leftEndElev, double rightEndElev,
             double tickX, double tickY, bool labelCoords, bool noRuler,
@@ -186,13 +194,13 @@ namespace CadSectionTool.Core
             if (points == null || points.Count == 0)
             {
                 Utils.Logger.Warning("DrawDWG: 没有交点数据，无法生成剖面图");
-                return;
+                return false;
             }
 
             if (sectionScaleX <= 0 || sectionScaleY <= 0)
             {
                 Utils.Logger.Error($"DrawDWG: 比例参数无效 - X={sectionScaleX}, Y={sectionScaleY}");
-                return;
+                return false;
             }
 
             if (maxElev <= minElev)
@@ -250,6 +258,7 @@ namespace CadSectionTool.Core
                 {
                     TextStyleTable tst = tr.GetObject(_db.TextStyleTableId, OpenMode.ForWrite) as TextStyleTable;
                     ObjectId textStyleId = CreateTextStyle(tst, tr);
+                    _profileTextStyleId = textStyleId;   // V3.28.8 · 全剖面文字唯一字体来源
 
                     LayerTable lt = tr.GetObject(_db.LayerTableId, OpenMode.ForWrite) as LayerTable;
                     ObjectId zkLayerId = CreateLayer(lt, tr, L("Borehole"), C("Borehole"));
@@ -274,12 +283,37 @@ namespace CadSectionTool.Core
                     BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
                     BlockTableRecord ms = tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite) as BlockTableRecord;
 
+                    // V3.33.0 · 成果长度硬约束：先算真实剖面长度，所有点按 [0, L] 过滤。
+                    // 缓冲带点即使从旁路（预览 / 批量 / 旧调用）传入，也不进任何图层与标尺。
+                    double totalLen = 0;
+                    double ps = DrawingUnitScale.PlanScaleFactor(planScale, Unit);
+                    if (profileCoords != null && profileCoords.Length >= 4)
+                    {
+                        // R2/P1-12 · 与 ProfileRangePolicy.RealLength 同口径：奇数长度不越界。
+                        for (int i = 0; i <= profileCoords.Length / 2 - 2; i++)
+                        {
+                            double x1 = profileCoords[2 * i];
+                            double y1 = profileCoords[2 * i + 1];
+                            double x2 = profileCoords[2 * i + 2];
+                            double y2 = profileCoords[2 * i + 3];
+                            totalLen += Math.Sqrt(Math.Pow(x2 - x1, 2) + Math.Pow(y2 - y1, 2)) * ps;
+                        }
+                    }
+                    int outOfRange = 0;
+                    foreach (var pt in points)
+                        if (pt != null && !ProfileRangePolicy.IsInside(pt.Distance, totalLen))
+                            outOfRange++;
+                    if (outOfRange > 0)
+                        Utils.Logger.Info("成图端忽略缓冲带交点：" + outOfRange +
+                            " 个（成果里程 0~" + totalLen.ToString("F2") + "）");
+
                     List<object[]> dxCol = new List<object[]>();
                     List<object[]> dzCol = new List<object[]>();
                     List<object[]> pmCol = new List<object[]>();
 
                     foreach (var pt in points)
                     {
+                        if (pt == null || !ProfileRangePolicy.IsInside(pt.Distance, totalLen)) continue;
                         switch (pt.Classification)
                         {
                             case PointClassification.DXD:
@@ -311,42 +345,32 @@ namespace CadSectionTool.Core
                         }
                     }
 
-                    double totalLen = 0;
-                    double ps = DrawingUnitScale.PlanScaleFactor(planScale, Unit);
-                    if (profileCoords != null && profileCoords.Length >= 4)
+                    // V3.33.0 · 成图窗口固定为真实剖面区间 [0, L]，缓冲不再扩张图框、标尺与地形补线。
+                    // 100 米剖面线出图跨度恒为 100 米，刻度 0~100。
+                    // 第1轮修复 S1（V3.39.0.6）· 空图闸门：
+                    // 旧实现即使 dxCol/dzCol/pmCol 全空（如 profileCoords 缺失导致 totalLen=0、
+                    // 所有点被 [0,L] 过滤），仍照常 Commit 并 return true，命令行报"成图成功"。
+                    // 这是静默数据丢失 + 假成功。这里在开事务后、写任何实体前判定：
+                    // 若本次确实没有任何可出图实体（含钻孔/平峒/地质标注），直接 Abort 并 return false，
+                    // 保证"失败则图纸零新增实体"，与体检/预览取消的契约一致。
+                    if (dxCol.Count == 0 && dzCol.Count == 0 && pmCol.Count == 0 &&
+                        (zkCol == null || zkCol.Count == 0))
                     {
-                        for (int i = 0; i <= (profileCoords.Length - 1) / 2 - 1; i++)
-                        {
-                            double x1 = profileCoords[2 * i];
-                            double y1 = profileCoords[2 * i + 1];
-                            double x2 = profileCoords[2 * i + 2];
-                            double y2 = profileCoords[2 * i + 3];
-                            totalLen += Math.Sqrt(Math.Pow(x2 - x1, 2) + Math.Pow(y2 - y1, 2)) * ps;
-                        }
+                        Utils.Logger.Warning("DrawDWG: 过滤后没有任何可出图实体（成果长度 " +
+                            totalLen.ToString("F2") + "，输入点 " + points.Count +
+                            "），放弃成图，图纸零新增实体。");
+                        return false;
                     }
 
                     double minDist = 0;
                     double maxDist = totalLen;
-
-                    foreach (var pt in points)
-                    {
-                        if (pt.Distance < minDist) minDist = pt.Distance;
-                        if (pt.Distance > maxDist) maxDist = pt.Distance;
-                    }
-
-                    if (extendDistance > 0)
-                    {
-                        double extendOffset = extendDistance * ps;
-                        minDist = -extendOffset;
-                        maxDist = totalLen + extendOffset;
-                        offsetX += minDist * ssx;
-                    }
-
                     double actualTotalLen = maxDist - minDist;
 
                     Polyline dxxl = null;
                     if (dxCol.Count > 0)
                     {
+                        // V3.33.0 · 缓冲带交点的高程一律不参与出图：既不进折线，也不补正端点、
+                        // 更不影响标尺。地形线端点仍由真实区间内首末有效点高程兜底。
                         // V3.12.0：端点高程兜底。旧调用方直接把首末点原始高程传进来，
                         // 若首末点是无高程值的 0 值点，折线端点会被画到标尺区间之外，
                         // 形成用户截图里那条冲出图框的超长竖线 / 斜线。这里用相邻有效
@@ -357,7 +381,10 @@ namespace CadSectionTool.Core
                             leftEndElev, firstLineElev, ell, emt, ty);
                         rightEndElev = ZeroElevationProfile.ClampEndElevation(
                             rightEndElev, lastLineElev, ell, emt, ty);
-                        dxxl = DrawProfileLine(ms, tr, dxCol, totalLen, leftEndElev, rightEndElev, ell, ssx, ssy, offsetX, offsetY, minDist, maxDist);
+                        // R2/P1-17 · 端点与中间点同口径裁剪：手工标尺（rulerOverride）直接用用户
+                        // 上下界替换 Ruler，不走 dxdElevations 自动窗口，中间点高程可能落在 [ell,emt]
+                        // 之外，原样写入会冲出图框。把标尺上下界与刻度传进折线绘制，逐点防御。
+                        dxxl = DrawProfileLine(ms, tr, dxCol, totalLen, leftEndElev, rightEndElev, ell, ssx, ssy, offsetX, offsetY, minDist, maxDist, emt, ty);
                         // N9：用户改过「剖面线图层」时把地形折线放到该图层；默认不创建也不改。
                         if (dxxl != null && _profileLineLayerId != ObjectId.Null)
                             dxxl.LayerId = _profileLineLayerId;
@@ -444,12 +471,14 @@ namespace CadSectionTool.Core
                     tr.Commit();
                 }
             }
+            return true;
         }
 
         private Polyline DrawProfileLine(BlockTableRecord ms, Transaction tr, List<object[]> dxCol,
             double totalLen, double leftEndElev, double rightEndElev, double minElev,
             double ssx, double ssy, double offsetX, double offsetY,
-            double minDist, double maxDist)
+            double minDist, double maxDist,
+            double maxElev, double tickY)
         {
             int count = dxCol.Count;
             double[] ptl = new double[2 * count + 4];
@@ -459,12 +488,23 @@ namespace CadSectionTool.Core
             ptl[2 * count + 2] = offsetX + (maxDist - minDist) * ssx;
             ptl[2 * count + 3] = offsetY + (rightEndElev - minElev) * ssy;
 
+            // R2/P1-17 · 中间点也按标尺 [ell, emt] ± 一档刻度裁剪，与端点 ClampEndElevation
+            // 同口径。手工标尺由用户指定上下界时不走 dxdElevations 自动窗口，越界点原样写入
+            // 会冲出图框。越界时回落到已裁剪的相邻点：非首点取前一点，首点取后一点原始值。
+            double prevClampedElev = double.NaN;
             int idx = 0;
-            foreach (var tpv in dxCol)
+            for (int i = 0; i < dxCol.Count; i++)
             {
+                var tpv = dxCol[i];
                 idx++;
+                double rawElev = Convert.ToDouble(tpv[1]);
+                double neighbour = !double.IsNaN(prevClampedElev)
+                    ? prevClampedElev
+                    : (dxCol.Count > 1 ? Convert.ToDouble(dxCol[1][1]) : rawElev);
+                double clamped = ZeroElevationProfile.ClampEndElevation(rawElev, neighbour, minElev, maxElev, tickY);
+                prevClampedElev = clamped;
                 ptl[2 * idx] = offsetX + (Convert.ToDouble(tpv[0]) - minDist) * ssx;
-                ptl[2 * idx + 1] = offsetY + (Convert.ToDouble(tpv[1]) - minElev) * ssy;
+                ptl[2 * idx + 1] = offsetY + (clamped - minElev) * ssy;
             }
 
             int nodeCount = ptl.Length / 2;
@@ -587,9 +627,13 @@ namespace CadSectionTool.Core
                 if (!double.IsNaN(intersectY))
                 {
 
+                    // V3.28.5 · dz 避让：原竖线自地形交点直起，会穿过 v8 孔号
+                    // （孔口上方约 7.75 图面单位）造成压盖。改从 +9 起、+12 止。
+                    // V3.28.7 · 恢复地层分类配色：颜色取原始 tpv[2]（StratigraphyPlot 按岩性代号
+                    // 稳定哈希的 ACI 色），与岩性图例/色带同源；避让几何保持不变，只去掉灰色覆盖。
                     Polyline line = new Polyline();
-                    line.AddVertexAt(0, new Point2d(x, intersectY), 0, 0, 0);
-                    line.AddVertexAt(1, new Point2d(x, intersectY + 10), 0, 0, 0);
+                    line.AddVertexAt(0, new Point2d(x, intersectY + 9), 0, 0, 0);
+                    line.AddVertexAt(1, new Point2d(x, intersectY + 12), 0, 0, 0);
                     line.LayerId = dzLayerId;
                     line.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)colorIndex);
                     ms.AppendEntity(line);
@@ -608,8 +652,8 @@ namespace CadSectionTool.Core
                             req.Role = LabelRole.Geology;
                             req.AnchorX = x;
                             req.AnchorY = intersectY + 12;
-                            req.Height = H("GeologyLabel");
-                            req.ColorIndex = colorIndex;
+                            req.Height = H("GeologyLabel") * 0.8;      // V3.28.5 · dz 缩小
+                            req.ColorIndex = colorIndex;               // V3.28.7 · 恢复地层分类色
                             lane.Add(req);
                         }
                         else
@@ -617,8 +661,8 @@ namespace CadSectionTool.Core
                             DBText text = CreateText(tr, label, new Point3d(x, intersectY + 12, 0), 3,
                                 TextHorizontalMode.TextCenter, TextVerticalMode.TextVerticalMid);
                             text.LayerId = dzLayerId;
-                            text.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)colorIndex);
-                            text.Height = H("GeologyLabel");
+                            text.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)colorIndex); // V3.28.7 · 恢复分类色
+                            text.Height = H("GeologyLabel") * 0.8;
                             ms.AppendEntity(text);
                             tr.AddNewlyCreatedDBObject(text, true);
                         }
@@ -860,7 +904,12 @@ namespace CadSectionTool.Core
             }
 
             double actualTotalLen = maxDist - minDist;
-            for (double dist = tx; dist <= actualTotalLen; dist += tx)
+            // P0/A8 · 与纵轴 RulerRange 的 10000 档防护对齐：极小刻度间距此前会
+            // 生成十万级 Polyline+DBText，直接卡死 AutoCAD。超出上限时截断并留痕。
+            const int MaxXTicks = 10000;
+            double dist = tx;
+            int tickCount = 0;
+            while (dist <= actualTotalLen && tickCount < MaxXTicks)
             {
                 double x = offsetX + dist * ssx;
 
@@ -883,7 +932,11 @@ namespace CadSectionTool.Core
                     ms.AppendEntity(text);
                     tr.AddNewlyCreatedDBObject(text, true);
                 }
+                dist += tx;
+                tickCount++;
             }
+            if (tickCount >= MaxXTicks)
+                Utils.Logger.Warning("横向刻度超过 " + MaxXTicks + " 档，已截断；请增大刻度间距。");
 
             // V3.13.0：距离轴末端不再补写总长读数。用户实测它与最后一个刻度
             // 贴在一起变成 "230236.89"，属于图面噪声；刻度序列自身已足够读数。
@@ -1117,28 +1170,58 @@ namespace CadSectionTool.Core
             return azimuth;
         }
 
+        /// <summary>
+        /// V3.28.8 · 剖面所有文字（图框刻度、孔号/PM/DZ 标注、样品、图例等）
+        /// 强制统一为宋体 TrueType。旧 UseShxTextStyle / TextStyleName 仅保留设置项兼容，
+        /// 不再决定出图字体：院内模板的 HZ 若指向 SHX，导出 PDF 会变成矢量轮廓，
+        /// 与用户确认的 v8 演示不一致。
+        /// </summary>
         private ObjectId CreateTextStyle(TextStyleTable tst, Transaction tr)
         {
-            string styleName = (_style != null && _style.UseShxTextStyle &&
-                                !string.IsNullOrWhiteSpace(_style.TextStyleName))
-                ? _style.TextStyleName : "HZ";
+            return CreateV8TextStyle(tst, tr);
+        }
+
+        /// <summary>
+        /// 宋体 TrueType 文字样式，XScale=1.0（不压扁）。
+        /// V3.28.6 起用于 v8 钻孔标签；V3.28.8 起成为全剖面唯一文字样式。
+        /// 模板中若已有同名样式但被改成 SHX / 压扁 / 带 BigFont，现场纠正。
+        /// </summary>
+        private ObjectId CreateV8TextStyle(TextStyleTable tst, Transaction tr)
+        {
+            const string styleName = "宋体";
             if (!tst.Has(styleName))
             {
-                Utils.Logger.Warning("文字样式「" + styleName + "」不存在，将按内置字体创建；" +
-                    "如需统一院标，请先在图形里加载同名样式或改用 Standard");
+                Utils.Logger.Warning("文字样式「" + styleName + "」不存在，将按内置宋体 TrueType 创建；" +
+                    "模板 Standard / SHX 样式若覆盖本样式，出图时现场纠正");
                 TextStyleTableRecord tsr = new TextStyleTableRecord();
                 tsr.Name = styleName;
-                tsr.XScale = 0.8;
+                tsr.XScale = 1.0;
                 try
                 {
-                    tsr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("SimSun", true, false, 0, 0);
+                    tsr.FileName = "simsun.ttc";
+                    tsr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("SimSun", false, false, 0, 0);
                 }
                 catch
                 {
-                    tsr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("Arial", true, false, 0, 0);
+                    tsr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("Arial", false, false, 0, 0);
                 }
                 tst.Add(tsr);
                 tr.AddNewlyCreatedDBObject(tsr, true);
+            }
+            else
+            {
+                // V3.28.8 · 同名样式复用前强制纠正，防止模板 SHX 覆盖。
+                try
+                {
+                    var tsr = tr.GetObject(tst[styleName], OpenMode.ForWrite) as TextStyleTableRecord;
+                    if (tsr != null)
+                    {
+                        tsr.XScale = 1.0;
+                        tsr.FileName = "simsun.ttc";
+                        tsr.Font = new Autodesk.AutoCAD.GraphicsInterface.FontDescriptor("SimSun", false, false, 0, 0);
+                    }
+                }
+                catch (System.Exception) { /* 样式被外部锁定则保留原样，不影响几何出图 */ }
             }
             return tst[styleName];
         }
@@ -1154,6 +1237,14 @@ namespace CadSectionTool.Core
                 tr.AddNewlyCreatedDBObject(ltr, true);
             }
             return lt[name];
+        }
+
+        /// <summary>V3.28.8 · 模板已存在同名图层时纠正其颜色（本次成图有效），供「钻孔轨」跟随配置色。</summary>
+        private static void SetLayerColor(Transaction tr, ObjectId layerId, int colorIndex)
+        {
+            if (layerId == ObjectId.Null) return;
+            var ltr = tr.GetObject(layerId, OpenMode.ForWrite) as LayerTableRecord;
+            if (ltr != null) ltr.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)colorIndex);
         }
 
         /// <summary>
@@ -1469,6 +1560,8 @@ namespace CadSectionTool.Core
             text.HorizontalMode = horzMode;
             text.VerticalMode = vertMode;
             text.AlignmentPoint = position;
+            // V3.28.8 · 所有由此辅助函数创建的文字统一挂宋体 TrueType 样式。
+            if (_profileTextStyleId != ObjectId.Null) text.TextStyleId = _profileTextStyleId;
             // N9：标注文字图层覆盖。显式指定图层的调用方会在返回后覆盖 LayerId，
             // 因此这里只影响未单独指定图层的刻度 / 轴标题 / 方向角等文字。
             if (_textLayerId != ObjectId.Null) text.LayerId = _textLayerId;
@@ -1570,6 +1663,34 @@ namespace CadSectionTool.Core
         {
             if (plot == null || plot.IsEmpty()) return;
             ObjectId geoLayerId = CreateLayer(lt, tr, "PM_GEOLOGY", 7);
+            // V3.28.8 · 全剖面文字统一宋体；v8 标签仍走本样式，与图框/地质标注同源。
+            ObjectId v8TextStyleId = ObjectId.Null;
+            try
+            {
+                var tst = tr.GetObject(_db.TextStyleTableId, OpenMode.ForWrite) as TextStyleTable;
+                if (tst != null) v8TextStyleId = CreateV8TextStyle(tst, tr);
+            }
+            catch (System.Exception) { /* 样式表不可写时退回原 HZ 样式，不影响几何出图 */ }
+            // V3.28.4 · 钻孔柱状标注 v8：按指令的 LayerName 建立对应图层（ByLayer 颜色）。
+            // V3.28.8 · 「钻孔轨」图层颜色跟随钻孔标注色，避免模板已有图层时 ByLayer 显示黑。
+            int bhCi = Geology != null && Geology.BoreholeLabelColorIndex > 0
+                ? Geology.BoreholeLabelColorIndex : 6;
+            var namedLayers = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
+            foreach (var ln in plot.Lines)
+                if (!string.IsNullOrEmpty(ln.LayerName) && !namedLayers.ContainsKey(ln.LayerName))
+                    namedLayers[ln.LayerName] = CreateLayer(lt, tr, ln.LayerName,
+                        ln.LayerName == GeologyPlot.BHLayerTrack ? bhCi : 7);
+            foreach (var lab in plot.Labels)
+                if (!string.IsNullOrEmpty(lab.LayerName) && !namedLayers.ContainsKey(lab.LayerName))
+                    namedLayers[lab.LayerName] = CreateLayer(lt, tr, lab.LayerName, 7);
+            if (namedLayers.ContainsKey(GeologyPlot.BHLayerTrack))
+                SetLayerColor(tr, namedLayers[GeologyPlot.BHLayerTrack], bhCi);
+            Func<string, ObjectId> layerOf = delegate(string n)
+            {
+                if (string.IsNullOrEmpty(n)) return geoLayerId;
+                ObjectId id;
+                return namedLayers.TryGetValue(n, out id) ? id : geoLayerId;
+            };
 
             double refH = Math.Max((emt - ell) * ssy, 1.0);
             if (labelH <= 0) labelH = 2.5;
@@ -1598,11 +1719,22 @@ namespace CadSectionTool.Core
 
             foreach (var ln in lines)
             {
-                var line = new Line(
-                    new Point3d(fx(ln.S1), fy(ln.E1), 0),
-                    new Point3d(fx(ln.S2), fy(ln.E2), 0));
-                line.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)ln.ColorIndex);
-                line.LayerId = geoLayerId;
+                // V3.28.5 · 隐藏锚点（旧色带）不落成 CAD 实体。
+                if (ln.Hidden) continue;
+                // V3.28.6 · v8 绝对图面几何：横线 ±2.0 / 三角 0.8×1.3 不随剖面尺度缩放。
+                double x1 = ln.UseFigOffset ? fx(ln.S1) + ln.FigDx1 : fx(ln.S1);
+                double y1 = ln.UseFigOffset ? fy(ln.E1) + ln.FigDy1 : fy(ln.E1);
+                double x2 = ln.UseFigOffset ? fx(ln.S2) + ln.FigDx2 : fx(ln.S2);
+                double y2 = ln.UseFigOffset ? fy(ln.E2) + ln.FigDy2 : fy(ln.E2);
+                var line = new Line(new Point3d(x1, y1, 0), new Point3d(x2, y2, 0));
+                // V3.28.8 · 钻孔轨虽然落命名图层，仍必须按指令 ColorIndex 上色：
+                // 旧逻辑把所有 LayerName 线置 ByLayer，图层默认 7 号色导致孔轨黑、标注洋红。
+                bool trackLine = ln.LayerName == GeologyPlot.BHLayerTrack;
+                bool colorByIndex = ln.UseFigOffset || string.IsNullOrEmpty(ln.LayerName) || trackLine;
+                line.Color = colorByIndex
+                    ? Color.FromColorIndex(ColorMethod.ByColor, (short)ln.ColorIndex)
+                    : Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                line.LayerId = layerOf(ln.LayerName);
                 if (ln.Weight >= 3) line.LineWeight = LineWeight.LineWeight050;
                 else if (ln.Weight == 2) line.LineWeight = LineWeight.LineWeight035;
                 else line.LineWeight = LineWeight.LineWeight018;
@@ -1625,22 +1757,33 @@ namespace CadSectionTool.Core
 
             foreach (var lab in plot.Labels)
             {
-                if (string.IsNullOrEmpty(lab.Text)) continue;
-                // V3.26.0 · 偏移与避让由 GeologyPlot 指令统一给出，此处只做单位换算。
-                double tx = fx(lab.S) + lab.Dx * unit;
-                double ty = fy(lab.E) + lab.Dy * unit;
-                double h = lab.Size >= 2 ? labelH * 1.15
-                    : (lab.Size == 1 ? labelH : labelH * 0.78);
+                if (string.IsNullOrEmpty(lab.Text) || lab.Hidden) continue;
+                // V3.28.6 · v8 钻孔标签走 FigDx/FigDy（图面绝对单位），其它标注仍走 Dx/Dy×符号单位。
+                double tx = lab.UseFigOffset ? fx(lab.S) + lab.FigDx : fx(lab.S) + lab.Dx * unit;
+                double ty = lab.UseFigOffset ? fy(lab.E) + lab.FigDy : fy(lab.E) + lab.Dy * unit;
+                double h = lab.AbsHeight > 0 ? lab.AbsHeight
+                    : (lab.Size >= 2 ? labelH * 1.15
+                        : (lab.Size == 1 ? labelH : labelH * 0.78));
                 var text = new DBText();
                 text.TextString = lab.Text;
                 text.Position = new Point3d(tx, ty, 0);
                 text.Height = h;
-                text.HorizontalMode = TextHorizontalMode.TextLeft;
-                text.VerticalMode = TextVerticalMode.TextBottom;
+                // V3.28.4 · v8 对齐：1=居中 2=右；VCenter=true 垂直居中于锚点（分层线）。
+                text.HorizontalMode = lab.HAlign == 1 ? TextHorizontalMode.TextCenter
+                    : (lab.HAlign == 2 ? TextHorizontalMode.TextRight : TextHorizontalMode.TextLeft);
+                text.VerticalMode = lab.VCenter ? TextVerticalMode.TextVerticalMid
+                    : TextVerticalMode.TextBottom;
                 text.AlignmentPoint = text.Position;
-                text.Color = Color.FromColorIndex(ColorMethod.ByColor, (short)lab.ColorIndex);
-                text.LayerId = geoLayerId;
-                if (textStyleId != ObjectId.Null) text.TextStyleId = textStyleId;
+                // V3.28.7 · v8 钻孔标签恢复按 ColorIndex 上色（默认洋红，UI 可改）；
+                // V3.28.6 的「有 LayerName 一律 ByLayer 黑」只保留给非 v8 地质标注。
+                text.Color = (lab.UseFigOffset || string.IsNullOrEmpty(lab.LayerName))
+                    ? Color.FromColorIndex(ColorMethod.ByColor, (short)lab.ColorIndex)
+                    : Color.FromColorIndex(ColorMethod.ByLayer, 256);
+                text.LayerId = layerOf(lab.LayerName);
+                // V3.28.6 · v8 钻孔标签用宋体 TrueType；其它地质标注保持原 HZ/SHX 口径。
+                if (lab.UseFigOffset && v8TextStyleId != ObjectId.Null)
+                    text.TextStyleId = v8TextStyleId;
+                else if (textStyleId != ObjectId.Null) text.TextStyleId = textStyleId;
                 ms.AppendEntity(text);
                 tr.AddNewlyCreatedDBObject(text, true);
             }
@@ -1680,8 +1823,11 @@ namespace CadSectionTool.Core
         /// <summary>品位 → 颜色索引：低=绿(3) / 中=黄(2) / 高=红(1)；缺测=洋红(6)；全同或单值=绿。</summary>
         private static int GradeColorIndex(double? grade, double minG, double maxG)
         {
-            if (!grade.HasValue) return 6;
-            if (maxG <= minG) return 3;
+            // R2/P1-13 · NaN/∞ 品位不得落入最高色（旧逻辑 t 为 NaN 时三个 if 全 false，
+            // 直接 return 1 把缺测染成红色）。与缺测同色 6 处理。
+            if (!grade.HasValue || double.IsNaN(grade.Value) || double.IsInfinity(grade.Value)) return 6;
+            if (double.IsNaN(minG) || double.IsInfinity(minG) ||
+                double.IsNaN(maxG) || double.IsInfinity(maxG) || maxG <= minG) return 3;
             double t = (grade.Value - minG) / (maxG - minG);
             if (t < 0.5) return 3;
             if (t < 0.85) return 2;

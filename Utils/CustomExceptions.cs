@@ -133,11 +133,13 @@ namespace CadSectionTool.Utils
     /// </summary>
     public class DatabaseOperationException : SectionToolException
     {
+        // R2/P1-16 · 旧构造用三参重载未传 innerException，ErrorHandler 的"内部异常"链为空，
+        // 现场丢失真正的 AutoCAD 错误码/路径。改用带 inner 的基类构造并在体内赋自有属性。
         public DatabaseOperationException(string operation, Exception innerException)
-            : base(3001,
-                  $"数据库操作失败（{operation}）。请尝试重开图纸后重试。",
-                  $"Database operation failed: {operation}")
+            : base($"Database operation failed: {operation}", innerException)
         {
+            ErrorCode = 3001;
+            UserMessage = $"数据库操作失败（{operation}）。请尝试重开图纸后重试。";
         }
     }
 

@@ -26,15 +26,24 @@ namespace CadSectionTool.Services
 
         public int Version { get { lock (_lockObj) { return _settingsVersion; } } }
 
+        /// <summary>
+        /// H3 · 错误报告钩子（CAD-free）：Save 失败时把消息交给宿主显示到 AutoCAD 命令行。
+        /// 服务层不引用任何 UI/CAD 类型；宿主在初始化时挂接，
+        /// 未挂接（如单测环境）时仅写日志，不抛异常。
+        /// </summary>
+        public static Action<string> ErrorReporter { get; set; }
+
         public int BumpVersion()
         {
             lock (_lockObj) { _settingsVersion++; return _settingsVersion; }
         }
 
-        private void OnSettingsChanged()
+        /// <summary>
+        /// H3 · 广播「设置已变更」给订阅者（预览刷新），但不递增版本。
+        /// 版本只在真正落盘（Save 成功）或内存重置（Reset）时递增。
+        /// </summary>
+        private void RaiseSettingsChanged()
         {
-            // 即使当前没有订阅者也必须递增，保证版本只与「设置是否被改过」相关。
-            BumpVersion();
             EventHandler handlers = SettingsChanged;
             if (handlers == null) return;
             // 多播委托里某个订阅者抛异常会中断后续订阅者；逐个调用并单独记录。
@@ -43,6 +52,13 @@ namespace CadSectionTool.Services
                 try { handler(this, EventArgs.Empty); }
                 catch (System.Exception ex) { Utils.Logger.Error("设置变更通知订阅者异常", ex); }
             }
+        }
+
+        private void OnSettingsChanged()
+        {
+            // 即使当前没有订阅者也必须递增，保证版本只与「设置是否被改过」相关。
+            BumpVersion();
+            RaiseSettingsChanged();
         }
 
         #region 单例
@@ -77,6 +93,13 @@ namespace CadSectionTool.Services
 
         private ProfileStyleSettings _currentSettings;
         private string _configFilePath;
+
+        // A3 · 外部手改 settings.json 的签名（UTC 写盘时间 + 字节数）。
+        // 只在「确实变了」时重载，避免每次命令都读盘；保存路径同步刷新签名，
+        // 防止把插件自己的写入误判为外部变更。
+        private long _signatureTicks;
+        private long _signatureLength;
+        private bool _signatureValid;
 
         #endregion
 
@@ -137,8 +160,13 @@ namespace CadSectionTool.Services
                 }
 
                 string json = File.ReadAllText(_configFilePath);
-                if (string.IsNullOrEmpty(json))
+                // A3 · 记录本次读到的文件签名，作为后续外部变更比对基线。
+                CaptureSignature();
+                if (string.IsNullOrWhiteSpace(json))
                 {
+                    // F-08 · 可读降级提示：空/损坏配置不阻断插件，明确告知已回落默认值。
+                    Utils.Logger.Warning("配置文件为空或损坏，已使用默认设置：" + _configFilePath);
+                    _currentSettings = new ProfileStyleSettings();
                     return false;
                 }
 
@@ -147,11 +175,16 @@ namespace CadSectionTool.Services
                 // 为减少依赖，暂时用简单的键值对方式存储
                 // 实际项目建议使用Newtonsoft.Json
 
+                bool needMigrate331 = json.IndexOf("\"BlockScanMigrated331\"",
+                    StringComparison.Ordinal) < 0;
                 ProfileStyleSettings loaded = DeserializeFromJson(json);
                 if (loaded != null)
                 {
                     _currentSettings = loaded;
                     Utils.Logger.Info("配置加载成功。");
+                    // V3.31.0 · 迁移结果必须落盘，否则每次启动都会重新覆盖用户关闭块扫描的选择。
+                    if (needMigrate331 && Save())
+                        Utils.Logger.Info("已一次性迁移：块内相交线默认参与采集。");
                     return true;
                 }
             }
@@ -161,6 +194,66 @@ namespace CadSectionTool.Services
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// A3 · 记录当前配置文件的签名（UTC 写盘时间 + 字节数）。
+        /// </summary>
+        private void CaptureSignature()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(_configFilePath);
+                fi.Refresh();
+                if (!fi.Exists) { _signatureValid = false; return; }
+                _signatureTicks = fi.LastWriteTimeUtc.Ticks;
+                _signatureLength = fi.Length;
+                _signatureValid = true;
+            }
+            catch (Exception ex)
+            {
+                _signatureValid = false;
+                Utils.Logger.Debug("读取配置签名失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// A3 · 检测外部手改 settings.json 并就地重载。
+        /// 用 CopyFrom 保持 Current 实例不变，已缓存引用的窗体不会被"换对象"架空；
+        /// 解析失败时保留当前内存设置，绝不把损坏文件当成有效配置。
+        /// 返回 true 表示确实发生了重载。
+        /// </summary>
+        public bool ReloadIfChanged()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(_configFilePath);
+                fi.Refresh();
+                if (!fi.Exists) return false;
+                long ticks = fi.LastWriteTimeUtc.Ticks;
+                long length = fi.Length;
+                if (_signatureValid && ticks == _signatureTicks && length == _signatureLength) return false;
+
+                ProfileStyleSettings draft;
+                if (!TryLoadDraft(_configFilePath, out draft) || draft == null)
+                {
+                    Utils.Logger.Warning("外部配置变更未能解析，保留当前内存设置：" + _configFilePath);
+                    return false;
+                }
+
+                _currentSettings.CopyFrom(draft);
+                _signatureTicks = ticks;
+                _signatureLength = length;
+                _signatureValid = true;
+                Utils.Logger.Info("检测到外部配置变更，已就地重载设置。");
+                OnSettingsChanged();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Error("检查外部配置变更失败", ex);
+                return false;
+            }
         }
 
         /// <summary>
@@ -178,16 +271,69 @@ namespace CadSectionTool.Services
                 }
 
                 string json = SerializeToJson(_currentSettings);
-                File.WriteAllText(_configFilePath, json);
+
+                // F-08 · 原子写：先写同目录临时文件，再用 File.Replace 原子替换目标，
+                // 避免异常中断留下半写 JSON。File.Replace 在部分文件系统/无目标文件时
+                // 不可用，故保留 backup 路径并回退到 Move 覆盖；任何一步失败都保留原文件。
+                string tmpPath = _configFilePath + ".tmp";
+                string bakPath = _configFilePath + ".bak";
+                try
+                {
+                    if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                    File.WriteAllText(tmpPath, json);
+
+                    if (File.Exists(_configFilePath))
+                    {
+                        if (File.Exists(bakPath)) File.Delete(bakPath);
+                        try
+                        {
+                            File.Replace(tmpPath, _configFilePath, bakPath);
+                        }
+                        catch (PlatformNotSupportedException)
+                        {
+                            File.Copy(tmpPath, _configFilePath, true);
+                            File.Delete(tmpPath);
+                        }
+                        catch (IOException)
+                        {
+                            // 目标存在但被占用/跨卷等：尽力以覆盖复制完成，仍失败则抛出由外层记录。
+                            File.Copy(tmpPath, _configFilePath, true);
+                            File.Delete(tmpPath);
+                        }
+                    }
+                    else
+                    {
+                        // 首次保存：临时文件原子移动到正式路径。
+                        File.Move(tmpPath, _configFilePath);
+                    }
+                }
+                catch
+                {
+                    // 清理临时文件，绝不让它冒充正式配置；原配置保持不动。
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); }
+                    catch (Exception cleanEx) { Utils.Logger.Debug("清理配置临时文件失败：" + cleanEx.Message); }
+                    throw;
+                }
 
                 Utils.Logger.Info($"配置已保存到：{_configFilePath}");
+                // A3 · 自己的写入不算外部变更，先刷新签名再广播。
+                CaptureSignature();
                 // 通知订阅者
                 OnSettingsChanged();
                 return true;
             }
             catch (Exception ex)
             {
+                // H3 · 保存失败不再静默吞掉：命令行明确告知用户「未落盘」，
+                // 避免界面照常提示「已保存」而重启后设置丢失。所有调用方无需改动。
                 Utils.Logger.Error($"保存配置失败：{ex.Message}", ex);
+                // H3 · 通过宿主注入的报告器把失败显示到命令行；服务层保持 CAD-free。
+                Action<string> reporter = ErrorReporter;
+                if (reporter != null)
+                {
+                    try { reporter("设置未能保存到磁盘：" + ex.Message + "。请检查磁盘空间/权限，本次修改仅在当前会话有效。"); }
+                    catch (System.Exception noticeEx) { Utils.Logger.Debug("保存失败命令行提示异常：" + noticeEx.Message); }
+                }
                 return false;
             }
         }
@@ -295,12 +441,13 @@ namespace CadSectionTool.Services
         }
 
         /// <summary>
-        /// 外部调用以通知设置已在内存中更新（但未必已保存到文件）
-        /// 用于在设置界面实时预览参数变更
+        /// 外部调用以通知设置已在内存中更新（但未必已保存到文件），仅用于界面实时刷新。
+        /// H3 · 不再递增版本：Save() 成功时已 bump 一次，这里再 bump 会让一次保存虚增两次，
+        /// 导致 SectionSession.Stale 误报「设置已变更请重出图」。预览联动仍通过事件广播实现。
         /// </summary>
         public void NotifySettingsUpdated()
         {
-            OnSettingsChanged();
+            RaiseSettingsChanged();
         }
 
         #endregion
@@ -372,6 +519,9 @@ namespace CadSectionTool.Services
                 sw.WriteLine($"  \"PointSearchWidth\": {s.PointSearchWidth.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"ZeroElevationStrategy\": {s.ZeroElevationStrategy.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"IncludeBlocks\": {s.IncludeBlocks.ToString().ToLower()},");
+                // V3.31.0 · 迁移标记：只标识「这份配置已被新版本读过一次」，
+                // 值本身不参与往返比较，因此写成常量 true。
+                sw.WriteLine("  \"BlockScanMigrated331\": true,");
                 sw.WriteLine($"  \"IncludeXrefs\": {s.IncludeXrefs.ToString().ToLower()},");
                 sw.WriteLine($"  \"IncludeFrozenLayers\": {s.IncludeFrozenLayers.ToString().ToLower()},");
                 sw.WriteLine($"  \"NestedEntityLimit\": {s.NestedEntityLimit.ToString(CultureInfo.InvariantCulture)},");
@@ -380,6 +530,7 @@ namespace CadSectionTool.Services
                 sw.WriteLine($"  \"PreflightAutoCsv\": {s.PreflightAutoCsv.ToString().ToLower()},");
                 sw.WriteLine($"  \"UseCecsCheck\": {s.UseCecsCheck.ToString().ToLower()},");
                 sw.WriteLine($"  \"UsePreviewConfirm\": {s.UsePreviewConfirm.ToString().ToLower()},");
+                sw.WriteLine($"  \"InsertPointMode\": {s.InsertPointMode.ToString(CultureInfo.InvariantCulture)},");
                 // V3.5.0 数据层纠偏开关：漏写会让"保存后重开 AutoCAD 静默回落默认值"。
                 sw.WriteLine($"  \"UseLegacyLayerFallback\": {s.UseLegacyLayerFallback.ToString().ToLower()},");
                 sw.WriteLine($"  \"ShowAditAuxLabel\": {s.ShowAditAuxLabel.ToString().ToLower()},");
@@ -432,7 +583,16 @@ namespace CadSectionTool.Services
                 sw.WriteLine($"  \"RulerTickY\": {s.RulerTickY.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"RulerTickX\": {s.RulerTickX.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"RulerTickDigits\": {s.RulerTickDigits.ToString(CultureInfo.InvariantCulture)},");
-                sw.WriteLine($"  \"ProfileLineLinetype\": \"{EscapeJson(s.ProfileLineLinetype)}\"");
+                sw.WriteLine($"  \"ProfileLineLinetype\": \"{EscapeJson(s.ProfileLineLinetype)}\",");
+                // V3.41.0 · CASS 高程点采集模式：持久化供下次启动读取。
+                sw.WriteLine($"  \"SourceMode\": {s.SourceMode.ToString(CultureInfo.InvariantCulture)},");
+                sw.WriteLine($"  \"CassCombineMode\": {s.CassCombineMode.ToString(CultureInfo.InvariantCulture)},");
+                sw.WriteLine($"  \"CassPickRule\": {s.CassPickRule.ToString(CultureInfo.InvariantCulture)},");
+                sw.WriteLine($"  \"CassDensityPreset\": {s.CassDensityPreset.ToString(CultureInfo.InvariantCulture)},");
+                sw.WriteLine($"  \"CassManualDeltaText\": \"{EscapeJson(s.CassManualDeltaText ?? "")}\",");
+                sw.WriteLine($"  \"CassAllowUncoded\": {s.CassAllowUncoded.ToString().ToLower()},");
+                sw.WriteLine($"  \"CassUseMerge\": {s.CassUseMerge.ToString().ToLower()},");
+                sw.WriteLine($"  \"CassDesensitizeExport\": {s.CassDesensitizeExport.ToString().ToLower()}");
                 sw.WriteLine("}");
                 return sw.ToString();
             }
@@ -521,6 +681,7 @@ namespace CadSectionTool.Services
                         case "PointSearchWidth": s.PointSearchWidth = ParseDouble(val, s.PointSearchWidth); break;
                         case "ZeroElevationStrategy": s.ZeroElevationStrategy = ParseInt(val, s.ZeroElevationStrategy); break;
                         case "IncludeBlocks": s.IncludeBlocks = ParseBool(val, s.IncludeBlocks); break;
+                        case "BlockScanMigrated331": break; // 迁移标记，无对应设置字段
                         case "IncludeXrefs": s.IncludeXrefs = ParseBool(val, s.IncludeXrefs); break;
                         case "IncludeFrozenLayers": s.IncludeFrozenLayers = ParseBool(val, s.IncludeFrozenLayers); break;
                         case "NestedEntityLimit": s.NestedEntityLimit = ParseInt(val, s.NestedEntityLimit); break;
@@ -529,6 +690,7 @@ namespace CadSectionTool.Services
                         case "PreflightAutoCsv": s.PreflightAutoCsv = ParseBool(val, s.PreflightAutoCsv); break;
                         case "UseCecsCheck": s.UseCecsCheck = ParseBool(val, s.UseCecsCheck); break;
                         case "UsePreviewConfirm": s.UsePreviewConfirm = ParseBool(val, s.UsePreviewConfirm); break;
+                        case "InsertPointMode": s.InsertPointMode = ParseInt(val, s.InsertPointMode); break;
                         case "UseLegacyLayerFallback": s.UseLegacyLayerFallback = ParseBool(val, s.UseLegacyLayerFallback); break;
                         case "ShowAditAuxLabel": s.ShowAditAuxLabel = ParseBool(val, s.ShowAditAuxLabel); break;
                         case "RequireZeroElevationForPmLabel": s.RequireZeroElevationForPmLabel = ParseBool(val, s.RequireZeroElevationForPmLabel); break;
@@ -570,6 +732,15 @@ namespace CadSectionTool.Services
                         case "RulerTickY": s.RulerTickY = ParseDouble(val, s.RulerTickY); break;
                         case "RulerTickX": s.RulerTickX = ParseDouble(val, s.RulerTickX); break;
                         case "RulerTickDigits": s.RulerTickDigits = ParseInt(val, s.RulerTickDigits); break;
+                        // V3.41.0 · CASS 高程点采集模式：缺键回落出厂 0（原模式），旧配置不改也能启动。
+                        case "SourceMode": s.SourceMode = ParseInt(val, s.SourceMode); break;
+                        case "CassCombineMode": s.CassCombineMode = ParseInt(val, s.CassCombineMode); break;
+                        case "CassPickRule": s.CassPickRule = ParseInt(val, s.CassPickRule); break;
+                        case "CassDensityPreset": s.CassDensityPreset = ParseInt(val, s.CassDensityPreset); break;
+                        case "CassManualDeltaText": s.CassManualDeltaText = ParseString(val, s.CassManualDeltaText); break;
+                        case "CassAllowUncoded": s.CassAllowUncoded = ParseBool(val, s.CassAllowUncoded); break;
+                        case "CassUseMerge": s.CassUseMerge = ParseBool(val, s.CassUseMerge); break;
+                        case "CassDesensitizeExport": s.CassDesensitizeExport = ParseBool(val, s.CassDesensitizeExport); break;
                     }
                 }
                 // V3.16.2：旧配置里的图名占位值（CS / 空 / 地形剖面图）迁移为出厂模板，
@@ -577,6 +748,11 @@ namespace CadSectionTool.Services
                 // 用户真正自定义的图名原样保留，迁移不覆盖任何有效输入。
                 s.ChartTitle = CadSectionTool.Core.AnnotationDefaults.NormalizeChartTitle(s.ChartTitle);
                 s.ElevationDatum = CadSectionTool.Core.AnnotationDefaults.EffectiveDatum(s.ElevationDatum);
+                // V3.31.0 · 一次性迁移：老配置里显式写死的 IncludeBlocks=false 会让
+                // 「块内相交线默认采集」永远不生效；仅迁移一次，之后完全尊重用户勾选。
+                bool migrated331 = json.IndexOf("\"BlockScanMigrated331\"",
+                    StringComparison.Ordinal) >= 0;
+                if (!migrated331) s.IncludeBlocks = true;
                 return s;
             }
             catch (Exception ex)
@@ -618,17 +794,67 @@ namespace CadSectionTool.Services
                 "\"" + EscapeJsonStatic(kv.Key) + "\":" + kv.Value.ToString(CultureInfo.InvariantCulture))) + "}";
         }
 
+        /// <summary>
+        /// R2/P0-5 · 按 JSON 字符串字面量切分对象，而不是裸逗号切分。
+        /// AutoCAD 图层名允许含逗号（禁用字符不含 ','），旧实现会把 "土层,粉质黏土"
+        /// 截成两段并静默丢配置。状态机与 ParseStringList 同口径：处理 \" 与 \\ 转义。
+        /// </summary>
         private static IEnumerable<KeyValuePair<string, string>> MapPairs(string val)
         {
             string body = (val ?? "").Trim();
             if (body.StartsWith("{") && body.EndsWith("}")) body = body.Substring(1, body.Length - 2);
-            foreach (string part in body.Split(','))
+
+            int i = 0;
+            while (i < body.Length)
             {
-                int c = part.IndexOf(':');
-                if (c < 0) continue;
-                string key = part.Substring(0, c).Trim().Trim('"');
-                string value = part.Substring(c + 1).Trim().Trim('"');
-                if (key.Length > 0) yield return new KeyValuePair<string, string>(key, value);
+                // key：跳到下一个带引号的字符串
+                while (i < body.Length && body[i] != '"') i++;
+                if (i >= body.Length) break;
+                var keySb = new System.Text.StringBuilder();
+                i++;
+                while (i < body.Length)
+                {
+                    char c = body[i];
+                    if (c == '\\' && i + 1 < body.Length) { keySb.Append(c); keySb.Append(body[i + 1]); i += 2; continue; }
+                    if (c == '"') { i++; break; }
+                    keySb.Append(c); i++;
+                }
+
+                // 冒号
+                while (i < body.Length && body[i] != ':') i++;
+                if (i >= body.Length) break;
+                i++;
+
+                // value：两种形态都要支持——
+                // ① 带引号字符串（LayerMap，可含逗号）："土层,粉质黏土"
+                // ② 裸数值（TextHeights / LayerColors 经 ParseDoubleMap 复用本方法）：3、2.5
+                // 旧实现只认引号会漏掉全部数字条目，导致 V3.2 往返测试丢 TickLabel 键。
+                while (i < body.Length && (body[i] == ',' || char.IsWhiteSpace(body[i]))) i++;
+                if (i >= body.Length) break;
+                string valueText;
+                if (body[i] == '"')
+                {
+                    var valSb = new System.Text.StringBuilder();
+                    i++;
+                    while (i < body.Length)
+                    {
+                        char c = body[i];
+                        if (c == '\\' && i + 1 < body.Length) { valSb.Append(c); valSb.Append(body[i + 1]); i += 2; continue; }
+                        if (c == '"') { i++; break; }
+                        valSb.Append(c); i++;
+                    }
+                    valueText = UnescapeJsonStatic(valSb.ToString());
+                }
+                else
+                {
+                    int vs = i;
+                    while (i < body.Length && body[i] != ',') i++;
+                    valueText = body.Substring(vs, i - vs).Trim();
+                }
+
+                string key = UnescapeJsonStatic(keySb.ToString());
+                if (key.Length > 0)
+                    yield return new KeyValuePair<string, string>(key, valueText);
             }
         }
 

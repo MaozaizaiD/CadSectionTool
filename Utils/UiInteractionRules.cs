@@ -397,6 +397,18 @@ namespace CadSectionTool.Utils
         /// </summary>
         public bool UseLegacySegmentScan { get; set; }
 
+        // ---- V3.41.0 采集源模式（CASS 高程点）----
+        // SourceMode=0 保持原等高线交点模式；仅显式切换后走 CASS 链。
+        // 这些字段默认全为 0/空，Final()/旧设置文件行为与定稿版逐点一致。
+        public int SourceMode { get; set; }
+        public int CassCombineMode { get; set; }
+        public int CassPickRule { get; set; }
+        public int CassDensityPreset { get; set; }
+        public string CassManualDeltaText { get; set; }
+        public bool CassAllowUncoded { get; set; }
+        public bool CassUseMerge { get; set; }
+        public bool CassDesensitizeExport { get; set; }
+
         public QpProfileOptions()
         {
             PlanScale = 1000.0;
@@ -409,11 +421,11 @@ namespace CadSectionTool.Utils
             TerrainLayers = "";
             GeologyLayers = "";
             AditLayers = "";
-            // V3.6.1：出厂默认恢复原 VBA DZPM.bas:35 的 SZIA=0（optZIngore）。
-            // V3.5.0 把默认写成 3（全按平峒），于是所有 Z≈0 的交点都拿到 pmN，
-            // 图面出现成片「多余的 PM*」。想标平峒的用户显式选「平峒点(P)」，
+            // V3.28.2-p1 / V3.28.3：按用户真机要求，出厂默认 0 值点改判「全部作为地质点（DZ）」(=1)。
+            // V3.6.1 起曾对齐原 VBA DZPM.bas:35 的 SZIA=0（忽略），现为合法选项而非常驻默认。
+            // V3.5.0 的 3（全按平峒）仍不回退：想标平峒的用户显式选「平峒点(P)」，
             // 或改用按图层模式把平峒线图层填进 AditLayers。
-            ZeroElevationMode = 0;
+            ZeroElevationMode = 1;
             UseLegacyLayerFallback = false;
             ShowAditAuxLabel = false;
             RequireZeroElevationForPmLabel = true;
@@ -436,7 +448,8 @@ namespace CadSectionTool.Utils
             UseElevationPoints = false;
             PointSearchWidth = 10.0;
             ZeroElevationStrategy = 0;
-            IncludeBlocks = false;
+            // V3.31.0 · 块内相交线默认参与采集（较短剖面上原本会漏掉整批块内线）。
+            IncludeBlocks = true;
             IncludeXrefs = false;
             IncludeFrozenLayers = false;
             NestedEntityLimit = 20000;
@@ -446,6 +459,15 @@ namespace CadSectionTool.Utils
             UseCecsCheck = false;
             UsePreviewConfirm = false;
             UseLegacySegmentScan = false;
+            // CASS 模式全部保持出厂默认（0/空/false），与定稿版逐点一致。
+            SourceMode = 0;
+            CassCombineMode = 0;
+            CassPickRule = 1;              // StationNearest 是新模式默认规则
+            CassDensityPreset = 0;         // Auto
+            CassManualDeltaText = "";
+            CassAllowUncoded = false;
+            CassUseMerge = false;
+            CassDesensitizeExport = false;
         }
 
         /// <summary>取得 QP 最后定稿版本的参数快照，调用方可安全改写副本。</summary>
@@ -521,6 +543,16 @@ namespace CadSectionTool.Utils
             options.BoreholeEnabled = settings.BoreholeEnabled;
             options.BoreholeBlockName = settings.BoreholeBlockName ?? "";
             options.BoreholeSearchRadius = settings.BoreholeSearchRadius;
+
+            // V3.41.0 · CASS 采集源模式：非法/越界值经枚举护栏回落，Hybrid(2) 不进 UI。
+            options.SourceMode = (int)CadSectionTool.Core.CassEnumGuard.SourceModeForUi(settings.SourceMode);
+            options.CassCombineMode = (int)CadSectionTool.Core.CassEnumGuard.CombineMode(settings.CassCombineMode);
+            options.CassPickRule = (int)CadSectionTool.Core.CassEnumGuard.PickRule(settings.CassPickRule);
+            options.CassDensityPreset = (int)CadSectionTool.Core.CassEnumGuard.DensityPreset(settings.CassDensityPreset);
+            options.CassManualDeltaText = settings.CassManualDeltaText ?? "";
+            options.CassAllowUncoded = settings.CassAllowUncoded;
+            options.CassUseMerge = settings.CassUseMerge;
+            options.CassDesensitizeExport = settings.CassDesensitizeExport;
 
             // N9 · 把界面上 10 项原本只被旧生成器读取的设置，桥接成定稿成图器可消费的
             // 显示决策。默认参数下 UiOptionCoverage.IsDefaultAppearance 为 true，

@@ -45,10 +45,15 @@ namespace CadSectionTool.Services
                 // 如果没有可调用方法，尝试通过命令串让宿主加载（较弱的方法）
                 try
                 {
-                    string cmd = $"-LINETYPE\nLOAD\n{filePath}\n\n";
-                    Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument.SendStringToExecute(cmd, true, false, false);
-                    message = "已发送命令行请求加载线型（异步），请检查线型表。";
-                    return true;
+                    // R2/P1-15 · 路径含空格（Program Files / OneDrive）时命令行按空格切分，
+                    // 不引号会被截成两段导致加载失败；SendStringToExecute 是异步 fire-and-forget，
+                    // 无法确认结果，返回 false 让调用方显示"需复查线型表"，不再谎报成功。
+                    string cmd = $"-LINETYPE\nLOAD\n\"{filePath}\"\n\n";
+                    // A1 · 与 Ribbon / 面板共用同一命令网关，避免 -LINETYPE 被用户别名劫持。
+                    string send = CadSectionTool.Core.CommandDispatch.NormalizeForSend(cmd);
+                    Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument.SendStringToExecute(send, true, false, false);
+                    message = "已异步请求加载线型（路径已加引号），请检查线型表确认结果。";
+                    return false;
                 }
                 catch (System.Exception ex)
                 {

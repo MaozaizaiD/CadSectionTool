@@ -55,6 +55,18 @@ namespace CadSectionTool.Core
             return new Box2(minX, minY, maxX, maxY);
         }
 
+        /// <summary>
+        /// V3.33.0 · 把包围盒四向外扩 distance，使缓冲带内的块内实体也进入预筛范围。
+        /// 空盒（minX&gt;maxX）与非正 / 非有限距离原样返回，避免溢出成反向盒。
+        /// </summary>
+        public static Box2 Expand(Box2 box, double distance)
+        {
+            if (box.MinX > box.MaxX || box.MinY > box.MaxY) return box;
+            if (double.IsNaN(distance) || double.IsInfinity(distance) || distance <= 0) return box;
+            return new Box2(box.MinX - distance, box.MinY - distance,
+                box.MaxX + distance, box.MaxY + distance);
+        }
+
         /// <summary>把 [minX,minY,maxX,maxY] 数组转成 Box2；长度不足或含非有限值返回 null（放弃裁剪）。</summary>
         public static Box2? ToBox(double[] raw)
         {

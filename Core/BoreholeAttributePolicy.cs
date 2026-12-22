@@ -26,6 +26,13 @@ namespace CadSectionTool.Core
     /// 钻孔属性块 → 孔号 / 孔口高程 的纯函数判定。
     /// 不引用任何 AutoCAD 类型，可直接链接进纯逻辑单元测试实跑。
     ///
+    /// R2/P2-1 · 语义澄清（非 bug，勿"统一"）：本类服务的是 QP 采集链里的「块属性钻孔点」
+    /// （VbaInterpreter → VbaPointData 分类 ZKD → VbaProfileGenerator 的 dzCol 点标注），
+    /// 只解析孔号与孔口高程两项，不含孔深/分层/世界坐标投影。它与地质工具箱手工录入的
+    /// 完整钻孔对象（Borehole → GeologyPlot.Build 的孔轨 + 孔口三角 +「孔号(高程)」标注）
+    /// 是两条不汇合的链，图面语义差异是有意的业务区分，不是缺陷。AH2~AH4（孔深不得当孔口
+    /// 高程）正是为锁定这一口径。若要合并两条链需重写 5+ 条契约单测，成本远超收益。
+    ///
     /// 原 VBA ufmPM.frm 的 INCISEPL 里：
     ///   ZKARA = ZKRF.GetAttributes
     ///   ZKELMNT(1) = ZKARA(1).TextString    '孔号
@@ -44,7 +51,14 @@ namespace CadSectionTool.Core
 
         private static readonly string[] ElevationTagHints =
         {
-            "孔口高程", "孔口标高", "高程", "标高", "孔深", "ELEV", "ELEVATION", "Z", "H"
+            // P0/A3 · "孔深"是沿孔轴距离，不是孔口绝对标高，严禁参与高程识别。
+            "孔口高程", "孔口标高", "高程", "标高", "ELEV", "ELEVATION", "Z", "H"
+        };
+
+        /// <summary>孔深类标签：单独识别并从所有高程取值路径中排除。</summary>
+        private static readonly string[] DepthTagHints =
+        {
+            "孔深", "终孔深度", "钻孔深度", "深度", "DEPTH"
         };
 
         public static BoreholeReadResult Read(IList<string> tags, IList<string> values)
@@ -61,7 +75,10 @@ namespace CadSectionTool.Core
             }
             result.HoleId = (values[idIndex] ?? "").Trim();
 
-            int elevIndex = MatchTag(tags, values, ElevationTagHints);
+            // P0/A3 · 先剔除孔深标签。英文 DEPTH 含 H，会被 ElevationTagHints 的
+            // 单字母 "H" 命中，因此必须显式排除该索引，而不是只从词表里删掉"孔深"。
+            int depthIndex = MatchTag(tags, values, DepthTagHints);
+            int elevIndex = MatchTag(tags, values, ElevationTagHints, depthIndex);
             double elev;
             if (elevIndex >= 0 && TryNumber(values[elevIndex], out elev))
             {
@@ -71,17 +88,17 @@ namespace CadSectionTool.Core
             }
 
             // 回退到原 VBA 顺序：第 1 个属性是孔口高程。
-            if (count >= 2 && TryNumber(values[0], out elev))
+            if (count >= 2 && depthIndex != 0 && TryNumber(values[0], out elev))
             {
                 result.CollarElevation = elev;
                 result.HasCollarElevation = true;
                 return result;
             }
 
-            // 最后兜底：任意属性里第一个可解析且有限的数字，但不能把孔号当高程。
+            // 最后兜底：任意属性里第一个可解析且有限的数字，但不能把孔号或孔深当高程。
             for (int i = 0; i < count; i++)
             {
-                if (i == idIndex) continue;
+                if (i == idIndex || i == depthIndex) continue;
                 if (TryNumber(values[i], out elev))
                 {
                     result.CollarElevation = elev;
@@ -95,10 +112,17 @@ namespace CadSectionTool.Core
         /// <summary>标签名含任一提示词且对应值非空时返回该索引。</summary>
         private static int MatchTag(IList<string> tags, IList<string> values, string[] hints)
         {
+            return MatchTag(tags, values, hints, -1);
+        }
+
+        /// <summary>可排除指定索引的标签匹配，用于把孔深属性从高程识别中剔除。</summary>
+        private static int MatchTag(IList<string> tags, IList<string> values, string[] hints, int excluded)
+        {
             if (tags == null) return -1;
             int count = Math.Min(tags.Count, values == null ? 0 : values.Count);
             for (int i = 0; i < count; i++)
             {
+                if (i == excluded) continue;
                 string tag = tags[i] ?? "";
                 if (tag.Length == 0) continue;
                 if (string.IsNullOrWhiteSpace(values[i])) continue;

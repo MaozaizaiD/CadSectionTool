@@ -54,8 +54,13 @@ namespace CadSectionTool.Services
         private static readonly string[] DipAzNames = { "倾向", "倾向方位角", "倾向方位", "dipdirection", "dipazimuth", "dd" };
         private static readonly string[] TrueDipNames = { "真倾角", "倾角", "dip", "truedip", "alpha" };
         private static readonly string[] LithNames = { "岩性", "岩性代号", "岩性名称", "lithology", "code", "litho" };
-        private static readonly string[] XNames = { "x", "东坐标", "东", "e", "easting" };
-        private static readonly string[] YNames = { "y", "北坐标", "北", "n", "northing" };
+        // V3.28.3 · 真机实测修复：用户按界面列名导出的表头是「X(东)」「Y(北)」，
+        // 旧别名表只有裸 x/东坐标/东，FindColumn 又是精确相等匹配，导致 X/Y 两列读成空。
+        // 补入界面同款表头（括号全/半角由 FindColumn 归一化），并保留选填字样兼容。
+        private static readonly string[] XNames =
+            { "x", "x(东)", "x(东)选填", "x东", "东坐标", "东", "e", "easting" };
+        private static readonly string[] YNames =
+            { "y", "y(北)", "y(北)选填", "y北", "北坐标", "北", "n", "northing" };
         private static readonly string[] AzNames = { "方位角", "方位", "azimuth", "az" };
         private static readonly string[] IncNames = { "倾角", "孔斜", "井斜", "inclination", "inc", "dip" };
         private static readonly string[] DepthNames = { "孔深", "深度", "终孔深度", "depth", "md", "totaldepth" };
@@ -66,6 +71,9 @@ namespace CadSectionTool.Services
         // V3.28.2 · A 方案投影方式列（可选）：填 垂足/footprint/A/投影 时按坐标最近点垂足投影重算里程。
         private static readonly string[] ProjectionNames =
             { "投影方式", "投影", "垂足投影", "footprint", "projection", "a" };
+        // R2/P0-3 · 分层续接列（可选）：填 否/no/false 时关闭自动续接，保留原始分层值。
+        private static readonly string[] ContinuityNames =
+            { "分层续接", "续接", "continuity", "forcecontinuity" };
 
         /// <summary>解析一张 CSV 文本。表头缺失时按该类别的默认列序兜底。</summary>
         public static GeologyCsvReport Parse(string text, GeologyCsvKind kind)
@@ -122,15 +130,41 @@ namespace CadSectionTool.Services
             try
             {
                 if (!File.Exists(path)) { message = "文件不存在：" + path; return false; }
-                report = Parse(Decode(File.ReadAllBytes(path)), kind);
+                // V3.28.3 · 真机实测：连续导入同一个 CSV 时，若 Excel/WPS/杀软正瞬时扫描该文件，
+                // File.ReadAllBytes 会抛 IOException「正由另一进程使用」。此前直接失败，用户被迫
+                // 手工关 Excel 再重试。改为短暂重试（3 次 × 200ms），覆盖绝大多数瞬时占用。
+                byte[] raw = ReadWithRetry(path, 3, 200);
+                report = Parse(Decode(raw), kind);
                 message = report.Summary();
                 return report.RowCount() > 0;
+            }
+            catch (IOException ioEx)
+            {
+                message = "读取失败：文件正被其它程序占用，请关闭 Excel/WPS 后重试。" +
+                          Environment.NewLine + "技术信息：" + ioEx.Message;
+                return false;
             }
             catch (Exception ex)
             {
                 message = "读取失败：" + ex.Message;
                 return false;
             }
+        }
+
+        /// <summary>读文件字节，遇到瞬时占用重试。所有 CSV 导入共用，避免外部程序短暂锁文件导致失败。</summary>
+        private static byte[] ReadWithRetry(string path, int retries, int delayMs)
+        {
+            IOException last = null;
+            for (int i = 0; i <= retries; i++)
+            {
+                try { return File.ReadAllBytes(path); }
+                catch (IOException ex)
+                {
+                    last = ex;
+                    if (i < retries) System.Threading.Thread.Sleep(delayMs);
+                }
+            }
+            throw last;
         }
 
         /// <summary>把导入结果按孔号归并进会话态。返回新增/更新的钻孔数。</summary>
@@ -140,7 +174,22 @@ namespace CadSectionTool.Services
             if (GeologyStore.Attitudes == null) GeologyStore.Attitudes = new List<AttitudeRecord>();
             if (GeologyStore.Boreholes == null) GeologyStore.Boreholes = new List<Borehole>();
 
-            foreach (var a in report.Attitudes) GeologyStore.Attitudes.Add(a);
+            // P0/A2 · 幂等：同一份 CSV 再次导入不得重复追加产状。
+            // 按「里程+倾向+倾角」内容去重；保留首次录入顺序。
+            foreach (var a in report.Attitudes)
+            {
+                bool dup = false;
+                for (int i = 0; i < GeologyStore.Attitudes.Count; i++)
+                {
+                    var e = GeologyStore.Attitudes[i];
+                    if (e != null && Math.Abs(e.Mileage - a.Mileage) < 1e-6 &&
+                        Math.Abs(e.DipAzimuth - a.DipAzimuth) < 1e-6 &&
+                        Math.Abs(e.TrueDip - a.TrueDip) < 1e-6 &&
+                        string.Equals(e.Lithology ?? "", a.Lithology ?? "", StringComparison.Ordinal))
+                    { dup = true; break; }
+                }
+                if (!dup) GeologyStore.Attitudes.Add(a);
+            }
 
             var index = new Dictionary<string, Borehole>(StringComparer.OrdinalIgnoreCase);
             foreach (var b in GeologyStore.Boreholes)
@@ -166,15 +215,34 @@ namespace CadSectionTool.Services
                 }
             }
 
+            // P0/A2 · 按内容去重，保证同一份 CSV 重复导入幂等；不清空已有数据，
+            // 避免多文件分批录入时后导入的测斜站/分层把先导入的覆盖掉。
             foreach (var row in report.SurveyRows)
             {
                 var bh = EnsureBorehole(index, row.Item1);
-                bh.Survey.Add(row.Item2);
+                bool dup = false;
+                foreach (var s in bh.Survey)
+                {
+                    if (s != null && Math.Abs(s.Depth - row.Item2.Depth) < 1e-6 &&
+                        Math.Abs(s.Azimuth - row.Item2.Azimuth) < 1e-6 &&
+                        Math.Abs(s.Inclination - row.Item2.Inclination) < 1e-6)
+                    { dup = true; break; }
+                }
+                if (!dup) bh.Survey.Add(row.Item2);
             }
             foreach (var row in report.IntervalRows)
             {
                 var bh = EnsureBorehole(index, row.Item1);
-                bh.Intervals.Add(row.Item2);
+                bool dup = false;
+                foreach (var it in bh.Intervals)
+                {
+                    if (it != null && Math.Abs(it.FromDepth - row.Item2.FromDepth) < 1e-6 &&
+                        Math.Abs(it.ToDepth - row.Item2.ToDepth) < 1e-6 &&
+                        string.Equals(it.Code ?? "", row.Item2.Code ?? "", StringComparison.Ordinal) &&
+                        string.Equals(it.Name ?? "", row.Item2.Name ?? "", StringComparison.Ordinal))
+                    { dup = true; break; }
+                }
+                if (!dup) bh.Intervals.Add(row.Item2);
             }
             return GeologyStore.Boreholes.Count;
         }
@@ -329,6 +397,7 @@ namespace CadSectionTool.Services
                     Put(map, header, "az", AzNames); Put(map, header, "inc", IncNames);
                     Put(map, header, "depth", DepthNames);
                     Put(map, header, "projection", ProjectionNames);
+                    Put(map, header, "continuity", ContinuityNames);
                     break;
                 case GeologyCsvKind.Survey:
                     Put(map, header, "hole", HoleNames); Put(map, header, "depth", DepthNames);
@@ -448,6 +517,7 @@ namespace CadSectionTool.Services
                         CollarZ = autoZ ? 0 : tz,
                         AutoCollarElevation = autoZ,
                         FootprintProjection = IsFootprint(Str(cells, m, "projection")),
+                        ForceIntervalContinuity = !IsNoContinuity(Str(cells, m, "continuity")),
                         TotalDepth = OptNum(cells, m, "depth", 0),
                         CollarAzimuth = OptNullable(cells, m, "az"),
                         CollarInclination = OptNullable(cells, m, "inc")
@@ -495,6 +565,13 @@ namespace CadSectionTool.Services
             string s = (raw ?? "").Trim().ToLowerInvariant();
             return s == "垂足" || s == "垂足投影" || s == "投影" ||
                    s == "a" || s == "footprint" || s == "projection";
+        }
+
+        /// <summary>R2/P0-3 · 留空视为默认续接；否/no/false/0 关闭。</summary>
+        private static bool IsNoContinuity(string raw)
+        {
+            string s = (raw ?? "").Trim().ToLowerInvariant();
+            return s == "否" || s == "不续接" || s == "no" || s == "false" || s == "0";
         }
 
         private static void Put(Dictionary<string, int> map, string[] header, string key, string[] names)
@@ -564,11 +641,8 @@ namespace CadSectionTool.Services
 
         private static string Decode(byte[] raw)
         {
-            string utf8 = new UTF8Encoding(false).GetString(raw);
-            if (utf8.Length > 0 && utf8[0] == '\uFEFF') utf8 = utf8.Substring(1);
-            if (utf8.IndexOf('\uFFFD') < 0) return utf8;
-            try { return Encoding.Default.GetString(raw); }
-            catch (Exception) { return utf8; }
+            // R2/P1-14 · 编码识别收敛到单一真源（UTF-16 / UTF-8 BOM / GBK）。
+            return CadSectionTool.Utils.CsvTextDecoder.Decode(raw);
         }
 
         private static string[] SplitCsvLine(string line)

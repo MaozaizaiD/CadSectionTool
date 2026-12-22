@@ -80,13 +80,17 @@ namespace CadSectionTool.Core
 
         private static string BuildStatusText(StepState st)
         {
+            // A11 步骤对齐（V3.42.1）：展示层收敛为 4 步，与面板真实按钮一一对应。
+            // ①选线（含自动采集，Collect 并入）②编辑（数据编辑，hasData 后可用）
+            // ③预览 ④出图（含后处理导出/统计，PostProcess 并入）。
+            // 内部 5 个 StepMark 字段仍保留，按钮可用性判定逻辑不变，仅展示合并。
+            StepMark edit = st.HasData ? (st.Draw == StepMark.Done ? StepMark.Done : StepMark.Available) : StepMark.Locked;
             StringBuilder sb = new StringBuilder();
             sb.Append("步骤 ");
             sb.Append(MarkStep("①选线", st.SelectLine)).Append(' ');
-            sb.Append(MarkStep("②采集", st.Collect)).Append(' ');
+            sb.Append(MarkStep("②编辑", edit)).Append(' ');
             sb.Append(MarkStep("③预览", st.Preview)).Append(' ');
-            sb.Append(MarkStep("④出图", st.Draw)).Append(' ');
-            sb.Append(MarkStep("⑤后处理", st.PostProcess));
+            sb.Append(MarkStep("④出图", st.Draw));
             sb.Append("  |  ");
             sb.Append(st.HasData ? "已采 " + st.PointCount + " 点" : "请先选剖面线");
             if (st.Stale) sb.Append(StaleSuffix);

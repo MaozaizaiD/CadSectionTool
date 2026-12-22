@@ -115,6 +115,11 @@ namespace CadSectionTool.Tests
                   .Append(KV("s2", l.S2)).Append(KV("e2", l.E2))
                   .Append(KV("ci", l.ColorIndex)).Append(KV("w", l.Weight))
                   .Append(KV("dashed", l.Dashed ? 1 : 0)).Append(KV("layer", l.Layer))
+                  .Append(KV("layerName", l.LayerName ?? ""))
+                  .Append(KV("hidden", l.Hidden ? 1 : 0))
+                  .Append(KV("useFig", l.UseFigOffset ? 1 : 0))
+                  .Append(KV("fdx1", l.FigDx1)).Append(KV("fdy1", l.FigDy1))
+                  .Append(KV("fdx2", l.FigDx2)).Append(KV("fdy2", l.FigDy2))
                   .Append(KV("tag", l.Tag, false, true)).Append("}")
                   .Append(i + 1 < plot.Lines.Count ? ",\n" : "\n");
             }
@@ -126,7 +131,7 @@ namespace CadSectionTool.Tests
                 var d = plot.Dots[i];
                 sb.Append("    {").Append(KV("s", d.S, true)).Append(KV("e", d.E))
                   .Append(KV("ci", d.ColorIndex)).Append(KV("r", d.Radius))
-                  .Append(KV("layer", d.Layer))
+                  .Append(KV("layer", d.Layer)).Append(KV("layerName", d.LayerName ?? ""))
                   .Append(KV("tag", d.Tag, false, true)).Append("}")
                   .Append(i + 1 < plot.Dots.Count ? ",\n" : "\n");
             }
@@ -140,6 +145,11 @@ namespace CadSectionTool.Tests
                   .Append(KV("text", l.Text)).Append(KV("ci", l.ColorIndex))
                   .Append(KV("layer", l.Layer)).Append(KV("size", l.Size))
                   .Append(KV("dx", l.Dx)).Append(KV("dy", l.Dy))
+                  .Append(KV("layerName", l.LayerName ?? "")).Append(KV("absHeight", l.AbsHeight))
+                  .Append(KV("hAlign", l.HAlign)).Append(KV("vCenter", l.VCenter ? 1 : 0))
+                  .Append(KV("hidden", l.Hidden ? 1 : 0))
+                  .Append(KV("useFig", l.UseFigOffset ? 1 : 0))
+                  .Append(KV("fdx", l.FigDx)).Append(KV("fdy", l.FigDy))
                   .Append(KV("tag", l.Tag, false, true)).Append("}")
                   .Append(i + 1 < plot.Labels.Count ? ",\n" : "\n");
             }

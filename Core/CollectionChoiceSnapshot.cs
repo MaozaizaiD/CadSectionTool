@@ -35,6 +35,9 @@ namespace CadSectionTool.Core
             if (o == null) return "NULL";
             return string.Join("|", new string[]
             {
+                // V3.41.1 · 采集源属于本批参数：中途改模式必须让快照不一致，
+                // 否则同一批剖面前半用等高线、后半用 CASS 点却报"全批统一"。
+                ((int)CassEnumGuard.SourceModeForUi(o.SourceMode)).ToString(CultureInfo.InvariantCulture),
                 ZeroElevationChoice.Normalize(o.ZeroElevationMode).ToString(CultureInfo.InvariantCulture),
                 o.ByLayer ? "L" : "M",
                 Flag(o.TerrainLayers),
@@ -63,16 +66,22 @@ namespace CadSectionTool.Core
             if (!string.IsNullOrWhiteSpace(o.GeologyLayers)) configured++;
             if (!string.IsNullOrWhiteSpace(o.AditLayers)) configured++;
 
-            return "采集参数快照：0高程=" +
+            // V3.41.2 · 三态回显：Hybrid 不能再被二值判断说成等高线交点。
+            SectionSourceMode source = CassEnumGuard.SourceModeForUi(o.SourceMode);
+            string sourceName = source == SectionSourceMode.Hybrid ? "混合(等高线+CASS)" :
+                                source == SectionSourceMode.CassElevationPoints ? "CASS高程点" :
+                                "等高线交点";
+            return "采集参数快照：源=" + sourceName +
+                   "，0高程=" +
                    ZeroElevationChoice.ShortName(o.ZeroElevationMode) +
-                   "，方式=" + (o.ByLayer ? "按图层" : "混合") +
+                   "，方式=" + (o.ByLayer ? "按图层分别采集" : "一次选全部交点") +
                    "（三类图层 " + configured.ToString(CultureInfo.InvariantCulture) + "/3 已配置）" +
                    "，钻孔=" + (o.BoreholeEnabled
                        ? "启用（范围 " + o.BoreholeSearchRadius.ToString("F2", CultureInfo.InvariantCulture) + "）"
                        : "不采集");
         }
 
-        /// <summary>批量报告首行：明确「全批统一」，便于事后追溯。</summary>
+        /// <summary>批量报告的采集参数行（位于完成摘要之后）：明确「全批统一」，便于事后追溯。</summary>
         public static string Header(QpProfileOptions o)
         {
             return "本批采集参数（全批统一）：" + Describe(o);

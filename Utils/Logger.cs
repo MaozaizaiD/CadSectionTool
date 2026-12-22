@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Autodesk.AutoCAD.ApplicationServices;
+using CadSectionTool.Core;
 
 namespace CadSectionTool.Utils
 {
@@ -26,6 +27,9 @@ namespace CadSectionTool.Utils
         private static LogLevel _currentLevel = LogLevel.Debug;
         private static bool _outputToCommandLine = true;
         private static readonly Stopwatch _performanceWatch = new Stopwatch();
+
+        // C06 · 日志滚动：按写入行数节流检查文件大小，避免逐行 Stat；判据在 LogRotationPolicy。
+        private static int _linesSinceRotationCheck;
 
         // N0 · 分段计时：每段独立 Stopwatch，避免旧的单实例 _performanceWatch 在多段
         // 串联时被后续 Start 重置。纯函数格式规则放在 Core/PhaseTiming.cs。
@@ -256,9 +260,10 @@ namespace CadSectionTool.Utils
                             if (File.Exists(LogFilePath))
                             {
                                 FileInfo fi = new FileInfo(LogFilePath);
-                                if (fi.Length > 5 * 1024 * 1024)
+                                // C06 · 与运行期滚动共用同一备份路径判据，避免 .bak/.log.1 两份共存。
+                                if (LogRotationPolicy.ShouldRotate(fi.Length, LogRotationPolicy.DefaultMaxBytes))
                                 {
-                                    string backupPath = LogFilePath + ".bak";
+                                    string backupPath = LogRotationPolicy.BackupPathFor(LogFilePath);
                                     if (File.Exists(backupPath))
                                         File.Delete(backupPath);
                                     File.Move(LogFilePath, backupPath);
@@ -279,6 +284,14 @@ namespace CadSectionTool.Utils
 
                 lock (_lockObj)
                 {
+                    // C06 · 长会话日志滚动：每 CheckIntervalLines 行查一次大小，超阈值滚到 .log.1。
+                    // 单次烟测日志量远低于 5MB，不会触发，既有按 offset 读本次日志的判据不受影响。
+                    _linesSinceRotationCheck++;
+                    if (LogRotationPolicy.IsCheckDue(_linesSinceRotationCheck, 0))
+                    {
+                        _linesSinceRotationCheck = 0;
+                        TryRotateLocked();
+                    }
                     File.AppendAllText(LogFilePath, logLine);
                 }
 
@@ -296,6 +309,30 @@ namespace CadSectionTool.Utils
                 }
             }
             catch { /* 日志通道自身失败时不得再调用日志，避免递归 */ }
+        }
+
+        /// <summary>
+        /// C06 · 在持有 _lockObj 时检查并滚动日志。只保留最近一份 .log.1；
+        /// 任何失败静默吞掉（日志通道自身失败不得再调日志，避免递归）。
+        /// </summary>
+        private static void TryRotateLocked()
+        {
+            try
+            {
+                string path = LogFilePath;
+                if (!File.Exists(path)) return;
+                var fi = new FileInfo(path);
+                if (!LogRotationPolicy.ShouldRotate(fi.Length, LogRotationPolicy.DefaultMaxBytes)) return;
+
+                string backup = LogRotationPolicy.BackupPathFor(path);
+                if (File.Exists(backup)) File.Delete(backup);
+                File.Move(path, backup);
+                // 滚动后写会话起点标记，便于按 offset 只读本次日志的脚本识别新段。
+                string head = "\n========== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                              + " 日志滚动后续写 ==========\n";
+                File.AppendAllText(path, head);
+            }
+            catch { /* 静默：日志通道不得因自身滚动失败而递归报错 */ }
         }
 
         #endregion

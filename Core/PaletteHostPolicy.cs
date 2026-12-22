@@ -52,11 +52,70 @@ namespace CadSectionTool.Core
             return dockableEnabled && !creationFailed;
         }
 
+        // C08 · 受控重试：一次失败不再永久锁死本会话，但重试必须有上限，避免反复崩溃。
+        public const int DefaultMaxCreationRetries = 3;
+        public const long DefaultRetryWindowTicks = 30 * TimeSpan.TicksPerSecond;
+
+        /// <summary>
+        /// 显式打开工作台（QPPAL）时是否允许清除失败标记再试一次。
+        /// - failures 已达上限：不再重试（返回 false）；
+        /// - 两次尝试间隔小于窗口：不重试，避免连续命令风暴；
+        /// - 否则允许重试。纯函数，便于单测覆盖三种分支。
+        /// </summary>
+        public static bool ShouldRetryCreation(int failures, int maxRetries, long elapsedTicks, long windowTicks)
+        {
+            int max = maxRetries > 0 ? maxRetries : DefaultMaxCreationRetries;
+            long window = windowTicks > 0 ? windowTicks : DefaultRetryWindowTicks;
+            // failures<=0：从未失败（首次创建），无需重试等待，直接允许。
+            if (failures <= 0) return true;
+            if (failures >= max) return false;
+            if (elapsedTicks < 0) return false;
+            return elapsedTicks >= window;
+        }
+
+        /// <summary>
+        /// V3.39.1 · 停靠态尺寸同步判据（CAD-free）。
+        /// 只要窗体实际客户区与宿主客户区不一致，或窗体自身下限大于宿主客户区，
+        /// 就必须强制收缩重排——否则 Dock=Fill 会把宿主撑大，右侧/底部被容器裁掉。
+        /// 真机取证：AutoScaleMode.Font 把 420x814 放大成 539x1048，
+        /// 宿主只有 394x804，判据两项同时命中。
+        /// </summary>
+        public static bool NeedsHostFit(int hostW, int hostH, int viewW, int viewH,
+            int viewMinW, int viewMinH)
+        {
+            if (hostW < 240 || hostH < 300) return false;
+            if (Math.Abs(hostW - viewW) > 1 || Math.Abs(hostH - viewH) > 1) return true;
+            return viewMinW > hostW || viewMinH > hostH;
+        }
+
+
         /// <summary>零文档状态一律隐藏；有文档时沿用隐藏前的可见性。</summary>
         public static bool VisibleForDocument(int documentCount, bool wasVisible)
         {
+            return VisibleForDocument(documentCount, wasVisible, false);
+        }
+
+        /// <summary>
+        /// V3.32.1 · 用户主动关闭面板是显式意图，优先级高于「有文档就恢复」。
+        /// 只有零文档自动隐藏（非用户关闭）才在重新开图时恢复可见。
+        /// </summary>
+        public static bool VisibleForDocument(int documentCount, bool wasVisible, bool userClosed)
+        {
             if (documentCount <= 0) return false;
+            if (userClosed) return false;
             return wasVisible;
+        }
+
+        /// <summary>可见性由真变假且并非程序设置，判为用户主动关闭。</summary>
+        public static bool IsUserClosure(bool observedVisible, bool lastKnownVisible)
+        {
+            return !observedVisible && lastKnownVisible;
+        }
+
+        /// <summary>可见性由假变真且并非程序设置，判为用户主动重新打开。</summary>
+        public static bool IsUserReopen(bool observedVisible, bool lastKnownVisible)
+        {
+            return observedVisible && !lastKnownVisible;
         }
 
         public static WorkbenchHostDecision Decide(

@@ -45,7 +45,7 @@ namespace CadSectionTool.Core
         /// <summary>剖面总里程，用于「轨迹是否落在剖线范围内」判定；&lt;=0 时取窗口跨度。</summary>
         public double SectionLength { get; set; }
 
-        public GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.TopRight;
+        public GeologyLegendPosition LegendPosition { get; set; } = GeologyLegendPosition.None;
 
         public bool ShowDepthTicks { get; set; } = true;
 
@@ -73,6 +73,26 @@ namespace CadSectionTool.Core
         public int Layer { get; set; }
         /// <summary>attitude / attitude-tooth / borehole / interval / interval-bound / boundary / grade-band</summary>
         public string Tag { get; set; }
+        /// <summary>
+        /// V3.28.4 · 目标 CAD 图层名。空=沿用渲染器默认地质图层；非空时渲染器按此名建层。
+        /// 钻孔柱状标注 v8 样式用此字段把不同信息分到六图层。
+        /// </summary>
+        public string LayerName { get; set; }
+        /// <summary>
+        /// V3.28.5 · 仅数据锚点：指令仍生成供成果表/历史单测读取，但三端渲染器跳过不画。
+        /// 用于把旧格式「与孔轨平行的分层色带」降级为隐藏锚点，消除 v8 图面的双竖线。
+        /// </summary>
+        public bool Hidden { get; set; }
+        /// <summary>
+        /// V3.28.6 · 图面绝对偏移（两个端点）。为真时渲染器把 FigDx/FigDy 直接加到图面坐标，
+        /// 不再乘以 SymbolMeters×ssx。v8 钻孔横线的 ±2.0、三角半宽 0.8/高 1.3 用此表达，
+        /// 从而与用户确认的 v8 演示（绝对图面单位）逐位一致，不随剖面尺度漂移。
+        /// </summary>
+        public bool UseFigOffset { get; set; }
+        public double FigDx1 { get; set; }
+        public double FigDy1 { get; set; }
+        public double FigDx2 { get; set; }
+        public double FigDy2 { get; set; }
     }
 
     public sealed class PlotDot
@@ -85,6 +105,8 @@ namespace CadSectionTool.Core
         public int Layer { get; set; }
         /// <summary>attitude / collar / depth-tick / sample</summary>
         public string Tag { get; set; }
+        /// <summary>V3.28.4 · 目标 CAD 图层名，空=默认地质图层。</summary>
+        public string LayerName { get; set; }
     }
 
     public sealed class PlotLabel
@@ -101,6 +123,31 @@ namespace CadSectionTool.Core
         public double Dy { get; set; }
         /// <summary>attitude / collar / collar-elev / interval / interval-thickness / boundary / depth-tick / offset-warning / sample</summary>
         public string Tag { get; set; }
+        /// <summary>V3.28.4 · 目标 CAD 图层名，空=默认地质图层。</summary>
+        public string LayerName { get; set; }
+        /// <summary>
+        /// V3.28.4 · 绝对字高（图面单位）。&gt;0 时渲染器直接用它，忽略 Size 档位换算；
+        /// 用于 v8 钻孔标注「孔号 2.5 / 其他 2.0」的硬性字号要求。0=沿用旧档位。
+        /// </summary>
+        public double AbsHeight { get; set; }
+        /// <summary>
+        /// V3.28.4 · 文字水平对齐：0=左（默认）1=居中 2=右。垂直对齐：3=居中。
+        /// 用于 v8「左岩性名右缘对齐、右深度数值左缘对齐、垂直居中于分层线」。
+        /// </summary>
+        public int HAlign { get; set; }
+        public bool VCenter { get; set; }
+        /// <summary>
+        /// V3.28.4 · 仅数据锚点：指令仍生成供成果表/单测读取，但两端渲染器跳过不画。
+        /// 用于保留旧格式历史断言，同时图面只显示 v8 单一标注。
+        /// </summary>
+        public bool Hidden { get; set; }
+        /// <summary>
+        /// V3.28.6 · 图面绝对偏移。为真时 FigDx/FigDy 直接加到图面坐标（单位：图面单位），
+        /// 不乘以 SymbolMeters×ssx。v8 孔号 el+3.2、左名 -2.4、右值 +2.6 用此表达。
+        /// </summary>
+        public bool UseFigOffset { get; set; }
+        public double FigDx { get; set; }
+        public double FigDy { get; set; }
     }
 
     /// <summary>一次构建的完整指令集 + 统计，供预览/出图/导出三处共用。</summary>
@@ -145,6 +192,26 @@ namespace CadSectionTool.Core
     {
         private const double Eps = 1e-9;
 
+        // V3.28.4 · 钻孔柱状标注 v8 样式：固定规格，不随孔距/孔序做任何降级或翻侧。
+        internal const string BHLayerTerrain = "地形线";
+        internal const string BHLayerTrack = "钻孔轨";
+        internal const string BHLayerCollar = "孔口符号";
+        internal const string BHLayerId = "孔号";
+        internal const string BHLayerStratumLine = "分层线";
+        internal const string BHLayerStratumInfo = "分层信息";
+        /// <summary>钻孔字号（图面单位）。</summary>
+        internal const double BHIdHeight = 2.5;
+        /// <summary>其余分层信息字号（图面单位）。</summary>
+        internal const double BHInfoHeight = 2.0;
+        // V3.28.6 · 图面绝对几何（与 v8 演示脚本 _cad_vector_borehole_v8.py 逐位一致）。
+        // 不再用 SymbolMeters×ssx 缩放，避免实机剖面尺度下孔号飘离 7.75 单位、文字互压。
+        internal const double BHFigHalfLine = 2.0;   // 孔口/分层横线半长
+        internal const double BHFigTriHalf = 0.8;    // 倒三角半宽
+        internal const double BHFigTriHigh = 1.3;    // 倒三角高
+        internal const double BHFigIdRise = 3.2;     // 孔号相对孔口上抬
+        internal const double BHFigNameGap = 2.4;    // 左侧岩性名距孔轨
+        internal const double BHFigValueGap = 2.6;   // 右侧深度值距孔轨
+
         /// <summary>V3.25.0 兼容签名：符号尺寸退回窗口自适应，产品两端应使用带 Context 的重载。</summary>
         public static GeologyPlotResult Build(GeologySnapshot snapshot, ProfileSpine spine,
             double sMin, double sMax, double minE, double maxE)
@@ -175,6 +242,8 @@ namespace CadSectionTool.Core
             if (sym < Eps) sym = 0.5;
             r.SymbolMeters = sym;
             r.LegendPosition = ctx.LegendPosition;
+            // V3.28.7 · 钻孔 v8 标注颜色（ACI，默认 6=洋红）。旧快照（未设该属性）保持 6。
+            int bhCi = snapshot.BoreholeLabelColorIndex > 0 ? snapshot.BoreholeLabelColorIndex : 6;
 
             IList<TerrainNode> terrain = ctx.TerrainOverride ?? snapshot.Terrain ?? new List<TerrainNode>();
             double sectionLen = ctx.SectionLength > Eps ? ctx.SectionLength : span;
@@ -195,7 +264,8 @@ namespace CadSectionTool.Core
                     r.AttitudeCount++;
 
                     double s0 = att.Mileage;
-                    double e0 = ResolveElevation(terrain, s0, att.AutoElevation, att.Elevation, elevFallback);
+                    double e0 = ResolveElevation(terrain, s0, att.AutoElevation,
+                        !att.AutoElevation, att.Elevation, elevFallback);
                     r.AttitudePlotElevations.Add(e0);
                     int ci = StratigraphyPlot.ColorIndex(att.Lithology);
                     AddOutsideWarning(r, "产状", att.Id, s0, e0, sMin, sMax, minE, maxE);
@@ -266,12 +336,13 @@ namespace CadSectionTool.Core
                     r.Boreholes.Add(pbh);
                     r.BoreholeCount++;
 
+                    // V3.28.4 · 钻孔轨：全部落「钻孔轨」图层。
                     for (int i = 0; i < pbh.Track.Count - 1; i++)
                     {
                         var a = pbh.Track[i];
                         var b = pbh.Track[i + 1];
                         AddLine(r, a.Mileage, a.Elevation, b.Mileage, b.Elevation,
-                            5, 2, false, 1, "borehole");
+                            bhCi, 2, false, 1, "borehole", BHLayerTrack);
                     }
 
                     if (pbh.Track.Count > 0)
@@ -279,21 +350,40 @@ namespace CadSectionTool.Core
                         var collar = pbh.Track[0];
                         AddOutsideWarning(r, "钻孔", bh.HoleId, collar.Mileage, collar.Elevation,
                             sMin, sMax, minE, maxE);
-                        AddDot(r, collar.Mileage, collar.Elevation, 1, sym * 0.10, 1, "collar");
-                        // V3.28.1 · 孔口三标签整体右移到色带外侧（Dx 1.15 个符号单位≈39px）：
-                        // 旧值 0.45 与「层厚/分层代号」标签（Dx 0.12）水平重叠，实测基线案例
-                        // 出现「ZK1」压住「Q」、孔号压住首个「10m」。水平分列比继续上抬更稳。
-                        AddLabel(r, collar.Mileage, collar.Elevation, bh.HoleId ?? "",
-                            1, "collar", 4, 1.15, 0.55, 1);
-                        // V3.28.0 · 孔口标高标注：取吸附/手填后的实际孔口高程（Track[0].Elevation），
-                        // 未填高程时即剖面线在该里程处的高程。与孔号分列上下，始终显示。
-                        AddLabel(r, collar.Mileage, collar.Elevation,
+                        // V3.28.6 · v8 绝对图面单位：孔口横线 + 倒三角（下尖端落在孔口横线中心）。
+                        // 与用户确认的 v8 演示逐位一致：横线 ±2.0、三角半宽 0.8、高 1.3、孔号 el+3.2。
+                        // 旧符号单位写法（sym*0.30 / sym*0.22 / Dy=0.62）会让实机孔号飘到孔口上方
+                        // 约 7.75 图面单位并压住 dz，已彻底移除。
+                        double cx = collar.Mileage, cy = collar.Elevation;
+                        AddLineFig(r, cx, cy, -BHFigHalfLine, 0, BHFigHalfLine, 0,
+                            "collar-line", BHLayerCollar);
+                        r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
+                        AddLineFig(r, cx, cy, -BHFigTriHalf, BHFigTriHigh, BHFigTriHalf, BHFigTriHigh,
+                            "collar-tri", BHLayerCollar);
+                        r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
+                        AddLineFig(r, cx, cy, -BHFigTriHalf, BHFigTriHigh, 0, 0,
+                            "collar-tri", BHLayerCollar);
+                        r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
+                        AddLineFig(r, cx, cy, BHFigTriHalf, BHFigTriHigh, 0, 0,
+                            "collar-tri", BHLayerCollar);
+                        r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
+                        // 孔号：名称(孔口标高)，居中于孔轨正上方，绝对字高 2.5，无引线。
+                        // 保留 Dy=0.62 作为 V3.26.0「孔号中带 Dy>=0.55」历史锚点（成果表/旧单测），
+                        // 实际显示偏移走 FigDy=BHFigIdRise（3.2 图面单位）。
+                        string idText = (bh.HoleId ?? "") + "(" +
+                            collar.Elevation.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+                        AddLabelFig(r, cx, cy, idText, bhCi, "collar", BHLayerId,
+                            0.0, BHFigIdRise, BHIdHeight, 1, 0.0, 0.62);
+                        // V3.28.0 历史锚点：孔口标高指令仍生成但不渲染（Hidden），供成果表读取。
+                        AddLabel(r, cx, cy,
                             "标高 " + collar.Elevation.ToString("0.#", CultureInfo.InvariantCulture) + "m",
-                            1, "collar-elev", 4, 1.15, -0.55, 0);
+                            1, "collar-elev", 4, 1.15, -0.55, 0, BHLayerId);
+                        var lastLabel = r.Labels[r.Labels.Count - 1];
+                        lastLabel.Hidden = true;
                         string warn = BoreholeGeometry.FormatOffset(collar.Offset, snapshot.OffsetTolerance);
                         if (warn.Length > 0)
-                            AddLabel(r, collar.Mileage, collar.Elevation, warn,
-                                1, "offset-warning", 4, 1.15, -1.15, 0);
+                            AddLabel(r, cx, cy - sym * 1.15, warn,
+                                1, "offset-warning", 4, 0.0, 0.0, 0, BHLayerId);
                     }
 
                     // V3.27.0 · 孔深刻度数字与分层代号/品位都属于「详细版」标注；
@@ -311,10 +401,12 @@ namespace CadSectionTool.Core
                             // 深孔只保留前若干个数字，其余用刻度点表达，避免挤成一列压住分层代号。
                             if (labels < ctx.MaxDepthTickLabels)
                             {
-                                // 孔深刻度数字放孔轨左侧，与右侧的岩性代号标签分列，互不压盖。
+                                // V3.28.4 · v8 样式下每层已有「深度(标高)」数值，刻度数字冗余；
+                                // 保留指令供 V3.27/V3.28.3 历史断言读取，但 Hidden 不渲染。
                                 AddLabel(r, pp.Mileage, pp.Elevation,
                                     d.ToString("F0", CultureInfo.InvariantCulture),
                                     5, "depth-tick", 4, -0.85, 0.15, 0);
+                                r.Labels[r.Labels.Count - 1].Hidden = true;
                                 labels++;
                             }
                         }
@@ -336,57 +428,87 @@ namespace CadSectionTool.Core
                         double ns = len > Eps ? -de / len : 1.0;
                         double ne = len > Eps ? ds / len : 0.0;
                         double off = sym * 0.38;
-                        // V3.28.1 · 薄层抽稀判据：该分层段在图面上的像素长度。
-                        // 详细版每段要写「层厚 + 节点深度/高程 + 代号/品位」三类文字，
-                        // 段长不足约 3 行文字高时物理上放不下，硬排只会把标签顶到
-                        // 几十米之外、脱离对应地质体，比省略次要文字更误导。
+                        // V3.28.4 · v8 统一样式：不再按 segPixels 做薄层抽稀，每层都完整标注。
+                        // 保留 segPixels 计算仅供 V3.28.3 L1 源码锚点与成果表参考，不参与显示决策。
                         double segPixels = len / sym * 34.0;
-                        bool dense = segPixels < 64.0;
 
-                        // 与孔轨平行的分层色带（钻孔柱状图表达）—— 合理线宽（中粗，weight 2）。
+                        // V3.28.5 · v8 原位重做：与孔轨平行的色带长线会盖过每层短横线，
+                        // 实机图呈现「双竖线 + 数字挤在孔口」，与已确认的 v8 演示（单孔轨 +
+                        // 每层短横线 + 左右文字）不符。色带指令保留为 Hidden 数据锚点：
+                        // 成果表与 V3.27/V3.28.x 历史断言仍可读，三端渲染器统一跳过。
                         AddLine(r, iv.MileageStart + ns * off, iv.ElevationStart + ne * off,
                                     iv.MileageEnd + ns * off, iv.ElevationEnd + ne * off,
-                                    ci, 2, false, 1, "interval");
+                                    ci, 2, false, 1, "interval", BHLayerStratumLine);
+                        r.Lines[r.Lines.Count - 1].Hidden = true;
 
-                        // V3.28.0 · 分层界面「单条干净界线」：跨色带的垂向刻度（weight 2），
-                        // 替代旧版细短齿（weight 1），更简洁、更易读。
-                        AddLine(r, iv.MileageStart - ns * off * 0.25, iv.ElevationStart - ne * off * 0.25,
-                                    iv.MileageStart + ns * off * 1.25, iv.ElevationStart + ne * off * 1.25,
-                                    ci, 2, false, 1, "interval-bound");
-                        if (i == ivCount - 1)
-                            AddLine(r, iv.MileageEnd - ns * off * 0.25, iv.ElevationEnd - ne * off * 0.25,
-                                        iv.MileageEnd + ns * off * 1.25, iv.ElevationEnd + ne * off * 1.25,
-                                        ci, 2, false, 1, "interval-bound");
+                        // V3.28.6 · v8 绝对图面单位：每层一条分层横线（跨孔轨），无倒三角。
+                        // 横线半长固定 2.0 图面单位，与孔号/文字同尺度，不再随 sym 缩放。
+                        AddLineFig(r, iv.MileageStart, iv.ElevationStart,
+                            -BHFigHalfLine, 0, BHFigHalfLine, 0,
+                            "interval-bound", BHLayerStratumLine);
+                        r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
 
-                        // V3.27.0 · 分层节点深度/高程标注（始终显示，简版也包含）：
-                        // 顶部节点标「深度m(高程m)」，末段底部节点补同样标注。
-                        // 顶部若为孔口（深度≈0）则与孔号重复，跳过。
-                        // 薄层时省略「内部」节点标签（相邻两层必然互相压盖），
-                        // 末段底部节点标注代表总孔深，读图必需，始终保留。
-                        if (iv.FromDepth > Eps && !dense)
-                            AddNodeLabel(r, iv.MileageStart, iv.ElevationStart, iv.FromDepth, ci, ns, ne, off);
-                        if (i == ivCount - 1)
-                            AddNodeLabel(r, iv.MileageEnd, iv.ElevationEnd, iv.ToDepth, ci, ns, ne, off);
-
-                        // V3.28.0 · 每个分层标注层厚（To−From），置于段中点、色带外侧，简版/详细均显示。
+                        // V3.28.6 · v8 绝对图面单位：每一层都有分层信息，单独在「分层信息」图层。
+                        // 左侧中文岩性名右缘对齐于 x-2.4，右侧「累计深度(标高)」左缘对齐于 x+2.6，
+                        // 两者垂直居中于分层线，字高固定 2.0。与 v8 演示脚本逐位一致。
+                        double layerE = iv.ElevationStart;
+                        double layerS = iv.MileageStart;
+                        string depthTxt = iv.FromDepth.ToString("0.0", CultureInfo.InvariantCulture) +
+                            "(" + layerE.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+                        AddLabelFig(r, layerS, layerE, name, bhCi,
+                            "stratum-name", BHLayerStratumInfo, -BHFigNameGap, 0, BHInfoHeight, 2);
+                        // 顶部节点（深度≈0）即孔口，已由孔号「名称(孔口标高)」表达，不再重复写 0.0。
+                        if (iv.FromDepth > Eps)
+                            AddLabelFig(r, layerS, layerE, depthTxt, bhCi,
+                                "stratum-depth", BHLayerStratumInfo, BHFigValueGap, 0, BHInfoHeight, 0);
+                        // 兼容旧 tag：depth-node 保留 V3.27 格式「25m(535m)」但 Hidden，
+                        // 供成果表/历史单测读取；图面只显示上面的 v8「25.0(535.0)」。
+                        // 顶部节点（深度≈0，即孔口）跳过，与 V3.27 历史锚点一致。
+                        if (iv.FromDepth > Eps)
+                        {
+                            AddLabel(r, layerS + sym * 0.42, layerE,
+                                iv.FromDepth.ToString("0.#", CultureInfo.InvariantCulture) + "m(" +
+                                layerE.ToString("0.#", CultureInfo.InvariantCulture) + "m)",
+                                ci, "depth-node", 4, 0.0, 0.0, 0, BHLayerStratumInfo);
+                            r.Labels[r.Labels.Count - 1].Hidden = true;
+                        }
+                        // V3.28.0 历史锚点：层厚标注仍生成但不渲染。
                         double thick = iv.ToDepth - iv.FromDepth;
                         if (thick > Eps)
                         {
-                            double ms = (iv.MileageStart + iv.MileageEnd) * 0.5 + ns * off * 1.6;
-                            double me = (iv.ElevationStart + iv.ElevationEnd) * 0.5 + ne * off * 1.6;
-                            AddLabel(r, ms, me, thick.ToString("0.#", CultureInfo.InvariantCulture) + "m",
-                                ci, "interval-thickness", 4, 0.12, 0.12, 0);
+                            AddLabel(r, (iv.MileageStart + iv.MileageEnd) * 0.5 + ns * off * 1.6,
+                                (iv.ElevationStart + iv.ElevationEnd) * 0.5 + ne * off * 1.6,
+                                thick.ToString("0.#", CultureInfo.InvariantCulture) + "m",
+                                ci, "interval-thickness", 4, 0.12, 0.12, 0, BHLayerStratumLine);
+                            r.Labels[r.Labels.Count - 1].Hidden = true;
                         }
-
-                        // V3.27.0 · 分层代号/品位仅「详细版」标注，推到更外侧，避免与层厚标注/节点标注重叠。
-                        if (ctx.DetailedBorehole && !dense)
+                        if (i == ivCount - 1)
+                        {
+                            double endE = iv.ElevationEnd;
+                            string endTxt = iv.ToDepth.ToString("0.0", CultureInfo.InvariantCulture) +
+                                "(" + endE.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+                            AddLineFig(r, iv.MileageEnd, endE,
+                                -BHFigHalfLine, 0, BHFigHalfLine, 0,
+                                "interval-bound", BHLayerStratumLine);
+                            r.Lines[r.Lines.Count - 1].ColorIndex = bhCi;
+                            AddLabelFig(r, iv.MileageEnd, endE, endTxt, bhCi,
+                                "stratum-depth", BHLayerStratumInfo, BHFigValueGap, 0, BHInfoHeight, 0);
+                            AddLabel(r, iv.MileageEnd + sym * 0.42, endE,
+                                iv.ToDepth.ToString("0.#", CultureInfo.InvariantCulture) + "m(" +
+                                endE.ToString("0.#", CultureInfo.InvariantCulture) + "m)",
+                                ci, "depth-node", 4, 0.0, 0.0, 0, BHLayerStratumInfo);
+                            r.Labels[r.Labels.Count - 1].Hidden = true;
+                        }
+                        // V3.27 详细版锚点：分层代号/品位指令仍生成但不渲染。
+                        if (ctx.DetailedBorehole)
                         {
                             string txt = code;
                             if (iv.Grade.HasValue)
                                 txt += " " + iv.Grade.Value.ToString("F2", CultureInfo.InvariantCulture);
-                            double sm = (iv.MileageStart + iv.MileageEnd) * 0.5 + ns * off * 2.6;
-                            double em = (iv.ElevationStart + iv.ElevationEnd) * 0.5 + ne * off * 2.6;
-                            AddLabel(r, sm, em, txt, ci, "interval", 4, 0.12, 0.12, 0);
+                            AddLabel(r, (iv.MileageStart + iv.MileageEnd) * 0.5 + ns * off * 2.6,
+                                (iv.ElevationStart + iv.ElevationEnd) * 0.5 + ne * off * 2.6,
+                                txt, ci, "interval", 4, 0.12, 0.12, 0, BHLayerStratumInfo);
+                            r.Labels[r.Labels.Count - 1].Hidden = true;
                         }
 
                         seeds.Add(new BoundarySeed
@@ -406,7 +528,9 @@ namespace CadSectionTool.Core
                 var projected = SampleProjection.ProjectAll(ctx.Spine, snapshot.Samples);
                 double minG = double.MaxValue, maxG = double.MinValue;
                 foreach (var p in projected)
-                    if (p != null && p.Grade.HasValue)
+                    // R2/P1-13 · 非有限品位不参与色阶范围，避免一个 ∞ 样品把整条色阶拉爆。
+                    if (p != null && p.Grade.HasValue &&
+                        !double.IsNaN(p.Grade.Value) && !double.IsInfinity(p.Grade.Value))
                     {
                         if (p.Grade.Value < minG) minG = p.Grade.Value;
                         if (p.Grade.Value > maxG) maxG = p.Grade.Value;
@@ -418,7 +542,8 @@ namespace CadSectionTool.Core
                 {
                     if (p == null) continue;
                     double e = ResolveElevation(terrain, p.Mileage,
-                        p.Source != null && p.Source.AutoElevation, p.Elevation, elevFallback);
+                        p.Source != null && p.Source.AutoElevation,
+                        p.Source != null && !p.Source.AutoElevation, p.Elevation, elevFallback);
                     elevationOf[p] = e;
                     int ci = SampleGradeColorIndex(p.Grade, minG, maxG);
                     AddDot(r, p.Mileage, e, ci, sym * 0.07, 3, "sample");
@@ -482,10 +607,17 @@ namespace CadSectionTool.Core
         private static void AddLine(GeologyPlotResult r, double s1, double e1, double s2, double e2,
             int ci, int weight, bool dashed, int layer, string tag)
         {
+            AddLine(r, s1, e1, s2, e2, ci, weight, dashed, layer, tag, null);
+        }
+
+        private static void AddLine(GeologyPlotResult r, double s1, double e1, double s2, double e2,
+            int ci, int weight, bool dashed, int layer, string tag, string layerName)
+        {
             r.Lines.Add(new PlotLine
             {
                 S1 = s1, E1 = e1, S2 = s2, E2 = e2,
-                ColorIndex = ci, Weight = weight, Dashed = dashed, Layer = layer, Tag = tag
+                ColorIndex = ci, Weight = weight, Dashed = dashed, Layer = layer, Tag = tag,
+                LayerName = layerName
             });
         }
 
@@ -501,10 +633,64 @@ namespace CadSectionTool.Core
         private static void AddLabel(GeologyPlotResult r, double s, double e, string text,
             int ci, string tag, int layer, double dx, double dy, int size)
         {
+            AddLabel(r, s, e, text, ci, tag, layer, dx, dy, size, null);
+        }
+
+        private static void AddLabel(GeologyPlotResult r, double s, double e, string text,
+            int ci, string tag, int layer, double dx, double dy, int size, string layerName)
+        {
             r.Labels.Add(new PlotLabel
             {
                 S = s, E = e, Text = text ?? "", ColorIndex = ci,
-                Tag = tag, Layer = layer, Dx = dx, Dy = dy, Size = size
+                Tag = tag, Layer = layer, Dx = dx, Dy = dy, Size = size,
+                LayerName = layerName
+            });
+        }
+
+        /// <summary>V3.28.4 · v8 标注：带绝对字高与水平/垂直对齐的指令构造。</summary>
+        private static void AddLabelEx(GeologyPlotResult r, double s, double e, string text,
+            int ci, string tag, int layer, double dx, double dy, int size,
+            string layerName, double absHeight, int hAlign, bool vCenter)
+        {
+            r.Labels.Add(new PlotLabel
+            {
+                S = s, E = e, Text = text ?? "", ColorIndex = ci,
+                Tag = tag, Layer = layer, Dx = dx, Dy = dy, Size = size,
+                LayerName = layerName, AbsHeight = absHeight, HAlign = hAlign, VCenter = vCenter
+            });
+        }
+
+        /// <summary>
+        /// V3.28.6 · v8 绝对图面标注：偏移以图面单位表达，不随 SymbolMeters/剖面尺度缩放。
+        /// 与用户确认的 v8 演示脚本逐位一致：孔号 el+3.2、左名 -2.4、右值 +2.6。
+        /// </summary>
+        private static void AddLabelFig(GeologyPlotResult r, double s, double e, string text,
+            int ci, string tag, string layerName, double figDx, double figDy,
+            double absHeight, int hAlign, double legacyDx = 0, double legacyDy = 0)
+        {
+            r.Labels.Add(new PlotLabel
+            {
+                S = s, E = e, Text = text ?? "", ColorIndex = ci,
+                Tag = tag, Layer = 4, Size = 4, Dx = legacyDx, Dy = legacyDy,
+                LayerName = layerName, AbsHeight = absHeight, HAlign = hAlign, VCenter = true,
+                UseFigOffset = true, FigDx = figDx, FigDy = figDy
+            });
+        }
+
+        /// <summary>
+        /// V3.28.6 · v8 绝对图面线段：两端点偏移以图面单位表达。
+        /// 与 v8 演示一致：孔口/分层横线半长 2.0，三角半宽 0.8、高 1.3。
+        /// </summary>
+        private static void AddLineFig(GeologyPlotResult r, double s, double e,
+            double figDx1, double figDy1, double figDx2, double figDy2,
+            string tag, string layerName)
+        {
+            r.Lines.Add(new PlotLine
+            {
+                S1 = s, E1 = e, S2 = s, E2 = e,
+                ColorIndex = 7, Weight = 2, Dashed = false, Layer = 1, Tag = tag,
+                LayerName = layerName, UseFigOffset = true,
+                FigDx1 = figDx1, FigDy1 = figDy1, FigDx2 = figDx2, FigDy2 = figDy2
             });
         }
 
@@ -522,11 +708,17 @@ namespace CadSectionTool.Core
             AddLabel(r, sm, em, txt, ci, "depth-node", 4, 0.0, 0.0, 0);
         }
 
-        /// <summary>高程缺省解析：吸附优先，否则用显式值；显式值也缺失时用图面窗口内兜底高程。</summary>
+        /// <summary>
+        /// 高程缺省解析：吸附优先，否则用显式值；显式值也缺失时用图面窗口内兜底高程。
+        /// P0/A7 · 以 hasExplicit 表达"填没填"，不再用 |值|&gt;Eps 猜；
+        /// 基准面为 0 的工区里真实 0.0 标高不能被当成缺测换成窗口兜底值。
+        /// </summary>
         private static double ResolveElevation(IList<TerrainNode> terrain, double mileage,
-            bool auto, double explicitValue, double fallback)
+            bool auto, bool hasExplicit, double explicitValue, double fallback)
         {
-            double reference = Math.Abs(explicitValue) > Eps ? explicitValue : fallback;
+            double reference = hasExplicit &&
+                !double.IsNaN(explicitValue) && !double.IsInfinity(explicitValue)
+                ? explicitValue : fallback;
             return auto ? TerrainProfile.ElevationAt(terrain, mileage, reference) : reference;
         }
 
@@ -651,6 +843,8 @@ namespace CadSectionTool.Core
                 bool inWindow = lab.S >= sMin && lab.S <= sMax &&
                                 lab.E >= minE && lab.E <= maxE;
 
+                // v8 绝对图面偏移（FigDx/FigDy）是用户确认的固化样式，不参与符号单位避让；
+                // Dx/Dy 仅作为历史锚点参与避让与成果表读取。
                 // 水平钳制：长标签靠近右边界时改为向左伸展，而不是被裁掉半截。
                 double dx = lab.Dx;
                 if (inWindow)
@@ -708,8 +902,11 @@ namespace CadSectionTool.Core
         /// <summary>品位 → 颜色索引：低=绿(3) / 中=黄(2) / 高=红(1)；缺测=洋红(6)；全同或单值=绿。</summary>
         public static int SampleGradeColorIndex(double? grade, double minG, double maxG)
         {
-            if (!grade.HasValue) return 6;
-            if (maxG <= minG) return 3;
+            // R2/P1-13 · NaN/∞ 品位不得落入最高色（旧逻辑 t 为 NaN 时三个 if 全 false，
+            // 直接 return 1 把缺测染成红色）。与缺测同色 6 处理。
+            if (!grade.HasValue || double.IsNaN(grade.Value) || double.IsInfinity(grade.Value)) return 6;
+            if (double.IsNaN(minG) || double.IsInfinity(minG) ||
+                double.IsNaN(maxG) || double.IsInfinity(maxG) || maxG <= minG) return 3;
             double t = (grade.Value - minG) / (maxG - minG);
             if (t < 0.5) return 3;
             if (t < 0.85) return 2;

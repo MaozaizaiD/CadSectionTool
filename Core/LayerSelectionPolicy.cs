@@ -5,7 +5,7 @@ namespace CadSectionTool.Core
 {
     /// <summary>
     /// 采集时的图层选择模式。
-    /// Mixed        = 原 VBA optAccL=False：一次混合选择 "*" + nx=100。
+    /// Mixed        = 原 VBA optAccL=False：一次选全部交点 "*" + nx=100。
     /// ByLayer      = 原 VBA optAccL=True：分别按三个图层名过滤，至少有一个非空图层名。
     /// EmptyByLayer = 用户勾了按图层却没填任何图层名：原 VBA 的过滤器 8="" 选不到实体，
     ///                必须显式记为空选择集，绝不能把它悄悄当成"全选"。

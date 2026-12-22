@@ -84,17 +84,18 @@ namespace CadSectionTool.Models
         #region 线宽设置
 
         /// <summary>
-        /// 剖面线线宽（mm）
+        /// 剖面线线宽（mm）。R2/P2-2 · 已退役：正式成图链不读取，由图层/图式模板统一控制；
+        /// 保留属性仅为兼容旧配置 JSON 反序列化与设置往返，界面已无对应控件（V3.13 起）。
         /// </summary>
         public double ProfileLineWidth { get; set; }
 
         /// <summary>
-        /// 坐标轴线宽
+        /// 坐标轴线宽。R2/P2-2 · 已退役，同 ProfileLineWidth：仅兼容旧配置，正式链不读。
         /// </summary>
         public double AxisLineWidth { get; set; }
 
         /// <summary>
-        /// 网格线宽
+        /// 网格线宽。R2/P2-2 · 已退役，同 ProfileLineWidth：仅兼容旧配置，正式链不读。
         /// </summary>
         public double GridLineWidth { get; set; }
 
@@ -286,18 +287,15 @@ namespace CadSectionTool.Models
         #region 扩展设置
 
         /// <summary>
-        /// 是否按剖面长度使用百分比作为扫描缓冲
+        /// V3.33.0 已退役：保留属性只为兼容旧配置反序列化与设置往返测试。
+        /// 真正生效的采集缓冲是 <see cref="ExtendDistance"/>，设置窗也只写它。
         /// </summary>
         public bool BufferAsPercent { get; set; }
 
-        /// <summary>
-        /// 扫描缓冲百分比（例如5表示5%）
-        /// </summary>
+        /// <summary>V3.33.0 已退役，仅兼容旧配置；采集缓冲以 ExtendDistance 为准。</summary>
         public double BufferPercent { get; set; }
 
-        /// <summary>
-        /// 扫描缓冲（图面单位），当 BufferAsPercent 为 false 时使用
-        /// </summary>
+        /// <summary>V3.33.0 已退役，仅兼容旧配置；采集缓冲以 ExtendDistance 为准。</summary>
         public double ScanBufferUnits { get; set; }
 
         /// <summary>
@@ -391,6 +389,12 @@ namespace CadSectionTool.Models
         public bool UsePreviewConfirm { get; set; }
 
         /// <summary>
+        /// R2 · 插入点模式：0=视图中心自动落点，1=手动指定（出厂默认）。
+        /// 默认手动，由用户在 CAD 中点选插入位置；自动化脚本可用 QPGENA 走免拾取自动落点。
+        /// </summary>
+        public int InsertPointMode { get; set; }
+
+        /// <summary>
         /// V3.5.0 回退开关：true 时恢复 V3.4.0「空图层名当全选、同一批曲线采三次」的旧行为。
         /// 仅供新旧图面对照，默认 false，不作为交付默认。
         /// </summary>
@@ -420,7 +424,7 @@ namespace CadSectionTool.Models
         /// <summary>V3.6.1：0 高程点去向。0 忽略 / 1 地质点 / 2 地形点 / 3 平峒点；默认 0（原 VBA SZIA=0）。</summary>
         public int ZeroElevationMode { get; set; }
 
-        /// <summary>V3.6.1：是否按图层分别采集地形 / 地质 / 平峒线；默认 false（一次混合选择）。</summary>
+        /// <summary>V3.6.1：是否按图层分别采集地形 / 地质 / 平峒线；默认 false（一次选全部交点）。</summary>
         public bool ByLayer { get; set; }
 
         /// <summary>V3.6.1：地形线图层名，逗号分隔；仅 ByLayer=true 时生效。</summary>
@@ -437,7 +441,9 @@ namespace CadSectionTool.Models
         #region 主面板设置
 
         /// <summary>
-        /// 是否启用双向延伸
+        /// 是否启用双向延伸。R2/P2-2 · 已退役（UiOptionCoverage 分类 retired）：正式采集/成图链
+        /// 不读取，界面无对应控件；保留属性仅为兼容旧配置 JSON 反序列化与设置往返。
+        /// 现行缓冲口径统一走 ExtendDistance / ExtendOption（V3.33.0 起）。
         /// </summary>
         public bool ExtendEnabled { get; set; }
 
@@ -479,6 +485,19 @@ namespace CadSectionTool.Models
         /// </summary>
         public double BoreholeSearchRadius { get; set; }
 
+        #endregion
+
+        #region V3.41.0 采集源模式（CASS 高程点）
+        // 缺键/非法值一律回落 0（原等高线交点模式），旧 settings.json 不改也能照常启动。
+        /// <summary>采集源：0=等高线交点(默认)，1=CASS 高程点，2=混合(预留禁用)。</summary>
+        public int SourceMode { get; set; }
+        public int CassCombineMode { get; set; }
+        public int CassPickRule { get; set; }
+        public int CassDensityPreset { get; set; }
+        public string CassManualDeltaText { get; set; }
+        public bool CassAllowUncoded { get; set; }
+        public bool CassUseMerge { get; set; }
+        public bool CassDesensitizeExport { get; set; }
         #endregion
 
         #region 构造函数 - 默认值
@@ -590,6 +609,15 @@ namespace CadSectionTool.Models
             BoreholeEnabled = false;
             BoreholeBlockName = "钻孔";
             BoreholeSearchRadius = 10.0;
+            // V3.41.0 CASS 模式：字符串字段必须初始化为空串，保证反射全字段往返一致。
+            CassManualDeltaText = "";
+            SourceMode = 0;
+            CassCombineMode = 0;
+            CassPickRule = 1;   // 新模式取点默认 B「按间距站位最近点」；仅 CASS 模式生效，原等高线模式不受影响。
+            CassDensityPreset = 0;
+            CassAllowUncoded = false;
+            CassUseMerge = false;
+            CassDesensitizeExport = false;
 
             // V3.2 图式默认值：逐项等于定稿成图器里的字面量，保证"不配置"时逐实体一致。
             TextHeights = new Dictionary<string, double>
@@ -612,12 +640,15 @@ namespace CadSectionTool.Models
             UnitLabel = "m";
             TemplateName = "默认图式";
 
-            // V3.1 采集开关全部默认关闭：新开关全关时输出与 V2.7.1 定稿逐点一致。
+            // V3.31.0 · 块内相交线默认参与采集：用户实测较短剖面线上部分相交线漏采，
+            // 根因是这些线位于块定义内，而 V3.1 起「采集块内实体」默认关闭。
+            // 扫描器有走廊包围盒预筛，只展开与剖面线相交的块，正常图纸开销可控。
+            // Xref / 高程点 / 预检仍保持默认关闭，避免改变既有里程与点序口径。
             DrawingUnitMode = 0;
             UseElevationPoints = false;
             PointSearchWidth = 10.0;
             ZeroElevationStrategy = 0;
-            IncludeBlocks = false;
+            IncludeBlocks = true;
             IncludeXrefs = false;
             IncludeFrozenLayers = false;
             NestedEntityLimit = 20000;
@@ -626,6 +657,7 @@ namespace CadSectionTool.Models
             PreflightAutoCsv = false;
             UseCecsCheck = false;
             UsePreviewConfirm = false;
+            InsertPointMode = Core.InsertionPointPolicy.ManualPick;
 
             // V3.5.0 数据层纠偏的默认口径：不回退、单处主标、有高程值不标 pm。
             UseLegacyLayerFallback = false;
@@ -635,9 +667,10 @@ namespace CadSectionTool.Models
             AutoTickInterval = false;
             UseStructuredLabelLane = true;
 
-            // V3.6.1：出厂默认对齐原 VBA ——0 值点忽略、一次混合选择、三类图层名为空。
-            // 用户可用 QP 命令或主面板改成按图层采集，并给地质点 / 平峒点指定图层。
-            ZeroElevationMode = 0;
+            // V3.28.2-p1 / V3.28.3：按用户真机要求，出厂默认 0 值点改判「全部作为地质点（DZ）」。
+            // V3.6.1 起曾对齐原 VBA 的 SZIA=0（忽略），现保留为合法选项但不再是默认。
+            // 一次混合选择、三类图层名为空的口径不变。
+            ZeroElevationMode = 1;
             ByLayer = false;
             TerrainLayers = "";
             GeologyLayers = "";

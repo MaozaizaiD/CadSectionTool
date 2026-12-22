@@ -15,7 +15,7 @@ using CadSectionTool.UI;
 namespace FullUiProbe
 {
     /// <summary>
-    /// V3.28.1 全界面真实窗体渲染探针。
+    /// V3.28.3 全界面真实窗体渲染探针。
     /// 直接编译产品 UI 源码（不是仿制控件），在 STA 线程实例化每一个真实 Form，
     /// 逐页签 / 逐模式 Show() 后 DrawToBitmap 出 PNG，并做控件级自动审计：
     /// 越界裁切、文字宽度溢出、同级控件压盖、DataGridView 可见行数。
@@ -26,7 +26,10 @@ namespace FullUiProbe
         private static string _out;
         private static readonly StringBuilder Rep = new StringBuilder();
         private static readonly List<string> Problems = new List<string>();
-        private static int _forms, _formFail, _png, _auditFail;
+        // R0 视觉基线：审计态逐控件导出字号/色值/产品态坐标，供 R1 设计 token 前后逐项比对。
+        private static readonly Dictionary<string, string> VisualBaseline =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static int _forms, _formFail, _png, _auditFail, _ellipsisOut;
         private const string AcadDir = @"C:\Program Files\Autodesk\AutoCAD 2026";
 
         // 图文操作手册专用：同一份实例数据贯穿所有窗口，并导出控件坐标供截图编号标注。
@@ -122,6 +125,15 @@ namespace FullUiProbe
             HookAcadResolve();
             _out = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "full_ui_probe");
             Directory.CreateDirectory(_out);
+
+            // V3.41.5 后台用户流程模拟：离屏驱动真实窗体，不显示、不激活、不抢占输入。
+            if (args.Length > 1 && args[1] == "--flowsim")
+            {
+                int flowRc = FlowSim.Run(_out);
+                Console.WriteLine("FLOWSIM_EXIT=" + flowRc);
+                return flowRc;
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -137,11 +149,36 @@ namespace FullUiProbe
                 return trc;
             }
 
-            Rep.AppendLine("=== V3.28.1 全界面真实窗体渲染探针 ===");
+            Rep.AppendLine("=== V3.28.3 全界面真实窗体渲染探针 ===");
             Rep.AppendLine("生成时间=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             Rep.AppendLine("口径=产品真实 Form 源码编译 + 真实 Show() + DrawToBitmap；不仿制控件");
             Rep.AppendLine("CAD 上下文=主工作台 / 编辑数据两个窗体使用产品源码逐字副本，仅替换构造中 3 行活动文档读取；");
             Rep.AppendLine("            字段初始化器、控件定义、布局与事件接线全部保持产品原样");
+
+            // V3.28.2-p2 真机实测：审计态多个窗体构造时会 Save() 设置，
+            // 实测跑一次门禁就把用户刚选的 0 高程去向从 1 覆盖成 3。
+            // 先复制本机配置到探针输出目录再改指针：渲染口径与本机当前值保持一致，
+            // 而所有 Save 只落副本，不再污染用户的个人设置。
+            try
+            {
+                var svcAudit = CadSectionTool.Services.SettingsService.Instance;
+                string userCfg = svcAudit.ConfigFilePath;
+                string auditCfg = Path.Combine(_out, "audit_settings.json");
+                if (!string.IsNullOrEmpty(userCfg) && File.Exists(userCfg))
+                    File.Copy(userCfg, auditCfg, true);
+                svcAudit.ConfigFilePath = auditCfg;
+                Rep.AppendLine("SETTINGS_ISOLATION=审计态写入 " + auditCfg + "（不改动本机个人设置）");
+            }
+            catch (Exception ex)
+            {
+                // V3.28.3：配置隔离失败必须 fail-fast。旧实现只记 SKIP 就继续构造窗体，
+                // 而多个窗体构造时会 Save() —— 隔离没生效就等于直接写用户真实 settings.json。
+                // 门禁宁可显式 FAIL，也不能在用户机器上有任何污染个人配置的机会。
+                Rep.AppendLine("SETTINGS_ISOLATION_FAIL " + ex.GetType().Name + " " + ex.Message);
+                File.WriteAllText(Path.Combine(_out, "full_ui_report.txt"), Rep.ToString());
+                Console.Error.WriteLine("FATAL: 配置隔离失败，拒绝继续渲染（避免污染用户设置）: " + ex);
+                Environment.Exit(3);
+            }
 
             SeedGeology();
             SectionData data = MakeData();
@@ -165,6 +202,9 @@ namespace FullUiProbe
                     Shot(f, tag + "_h" + h); Audit(f, tag + "_h" + h);
                 }
             });
+
+            // ---- 1b V3.39.1 宿主承载适配：复现真机 394x804 容器 + 被放大的窗体 ----
+            AuditHostFit();
 
             // ---- 2 参数设置（全部页签）----
             Handle("settings", () => new SettingsForm(null), TabVariants);
@@ -202,12 +242,92 @@ namespace FullUiProbe
                            " PNG=" + _png + " AUDIT_FAIL=" + _auditFail);
             Rep.AppendLine("PROBLEM_COUNT=" + Problems.Count);
             foreach (string p in Problems) Rep.AppendLine("PROBLEM " + p);
+            Rep.AppendLine("VISUAL_BASELINE_TAGS=" + VisualBaseline.Count +
+                           " ELLIPSIS_OUT=" + _ellipsisOut);
             Rep.AppendLine("ALL_OK=" + (_formFail == 0 && _auditFail == 0 && Problems.Count == 0));
+            WriteVisualBaseline();
             string text = Rep.ToString();
             File.WriteAllText(Path.Combine(_out, "full_ui_report.txt"), text, new UTF8Encoding(false));
             Console.WriteLine("FULL_UI_DONE PNG=" + _png + " FORM_FAIL=" + _formFail +
                               " AUDIT_FAIL=" + _auditFail + " PROBLEMS=" + Problems.Count);
             return (_formFail == 0 && _auditFail == 0 && Problems.Count == 0) ? 0 : 1;
+        }
+
+        /// <summary>
+        /// V3.39.1 · PaletteSet 宿主适配门禁。
+        /// 真机 Win32 枚举取证：AutoScaleMode.Font 把窗体放大到 539x1048，
+        /// 宿主容器只有 394x804，右侧/底部被裁。这里在探针里复现同一条件，
+        /// 断言 PrepareForPaletteHost + FitToHostClientSize 后窗体完全落入宿主客户区。
+        /// </summary>
+        private static void AuditHostFit()
+        {
+            const int hw = 394, hh = 804;
+            MainPaletteForm view = null;
+            UserControl host = null;
+            try
+            {
+                view = new MainPaletteForm();
+                view.TopLevel = false;
+                view.FormBorderStyle = FormBorderStyle.None;
+                view.Dock = DockStyle.Fill;
+                // 复现真机被 AutoScale 放大的状态（设计 420x814 -> 539x1048）。
+                view.AutoScaleMode = AutoScaleMode.Font;
+                view.MinimumSize = new Size(539, 1048);
+                view.PrepareForPaletteHost();
+                host = new UserControl
+                {
+                    Dock = DockStyle.Fill,
+                    AutoScaleMode = AutoScaleMode.None,
+                    MinimumSize = Size.Empty,
+                    Margin = Padding.Empty
+                };
+                host.Controls.Add(view);
+                host.Size = new Size(hw, hh);
+                Application.DoEvents();
+                view.FitToHostClientSize(host.ClientSize);
+                host.PerformLayout();
+                Application.DoEvents();
+
+                bool modeOk = view.AutoScaleMode == AutoScaleMode.None;
+                bool minOk = view.MinimumSize == Size.Empty;
+                bool sizeOk = Math.Abs(view.ClientSize.Width - host.ClientSize.Width) <= 1 &&
+                              Math.Abs(view.ClientSize.Height - host.ClientSize.Height) <= 1;
+                int outside = 0;
+                var all = new List<Control>();
+                Collect(view, all.Add);
+                foreach (Control c in all)
+                {
+                    if (c == view || !IsReallyVisible(c) || c.Width <= 0 || c.Height <= 0) continue;
+                    Point pt = view.PointToClient(c.PointToScreen(Point.Empty));
+                    if (pt.X < -3 || pt.Y < -3 ||
+                        pt.X + c.Width > view.ClientSize.Width + 3 ||
+                        pt.Y + c.Height > view.ClientSize.Height + 3) outside++;
+                }
+                bool ok = modeOk && minOk && sizeOk && outside == 0;
+                Rep.AppendLine("HOST_FIT tag=palette_394x804 client=" +
+                    view.ClientSize.Width + "x" + view.ClientSize.Height +
+                    " host=" + host.ClientSize.Width + "x" + host.ClientSize.Height +
+                    " autoScale=" + view.AutoScaleMode + " min=" +
+                    view.MinimumSize.Width + "x" + view.MinimumSize.Height +
+                    " outside=" + outside + " OK=" + ok);
+                if (!ok)
+                {
+                    _auditFail++;
+                    Problems.Add("HOST_FIT palette_394x804 modeOk=" + modeOk +
+                        " minOk=" + minOk + " sizeOk=" + sizeOk + " outside=" + outside);
+                }
+            }
+            catch (Exception ex)
+            {
+                _auditFail++;
+                Problems.Add("HOST_FIT 异常 " + ex.GetType().Name + " " + ex.Message);
+                Rep.AppendLine("HOST_FIT_FAIL " + ex);
+            }
+            finally
+            {
+                try { if (view != null) view.Dispose(); } catch { }
+                try { if (host != null) host.Dispose(); } catch { }
+            }
         }
 
         // ------------------------------------------------------------------
@@ -300,13 +420,13 @@ namespace FullUiProbe
         }
 
         // ------------------------------------------------------------------
-        // V3.28.1 图文操作手册 · 实例窗口渲染
+        // V3.28.3 图文操作手册 · 实例窗口渲染
         // 与审计模式分离：教学态把同一份示例数据注入每个真实窗体，
         // 让新手看到的截图就是手册里要求他照着填的数据。
         // ------------------------------------------------------------------
         private static int RenderTutorial()
         {
-            TutRep.AppendLine("=== V3.28.1 图文操作手册 · 实例窗口渲染 ===");
+            TutRep.AppendLine("=== V3.28.3 图文操作手册 · 实例窗口渲染 ===");
             TutRep.AppendLine("生成时间=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             TutRep.AppendLine("口径=产品真实 Form 源码 + 真实 Show() + DrawToBitmap；同一份实例数据贯穿全部窗口");
 
@@ -325,7 +445,11 @@ namespace FullUiProbe
             }
             catch (Exception ex)
             {
-                TutRep.AppendLine("SETTINGS_RESET_SKIP " + ex.GetType().Name);
+                // V3.28.3：同审计态，教学态配置隔离失败也必须 fail-fast，
+                // 否则后续 TutWindow 构造的窗体会把示例态设置写回用户真实配置。
+                TutRep.AppendLine("SETTINGS_RESET_FAIL " + ex.GetType().Name + " " + ex.Message);
+                Console.Error.WriteLine("FATAL: 教学态配置隔离失败，拒绝继续渲染: " + ex);
+                Environment.Exit(4);
             }
 
             SeedTutorialGeology();
@@ -1008,6 +1132,10 @@ namespace FullUiProbe
             Collect(f, all.Add);
             int visible = 0, clip = 0, overflow = 0, overlap = 0, gridRows = -1;
             var details = new List<string>();
+            var baselineRows = new List<string>();
+            var fontSizes = new SortedSet<string>(StringComparer.Ordinal);
+            var colors = new SortedSet<string>(StringComparer.Ordinal);
+            int ellipsisIn = 0, ellipsisOut = 0;
 
             foreach (Control c in all)
             {
@@ -1026,12 +1154,46 @@ namespace FullUiProbe
                 }
                 if (c is DataGridView dg) gridRows = dg.DisplayedRowCount(true);
 
+                // ---- R0：产品态样式/坐标取证（真实控件树，不用探针仿制图）----
+                string fsz = c.Font == null ? "" : c.Font.Name + "|" + c.Font.SizeInPoints.ToString("0.##");
+                if (!string.IsNullOrEmpty(fsz)) fontSizes.Add(fsz);
+                string fc = ColorHex(c.ForeColor), bc = ColorHex(c.BackColor);
+                colors.Add(fc);
+                // TabControl/TabPage 的背景由 Windows 视觉样式绘制，读回值不是产品可设置的 token；
+                // 不计入主色板统计，避免把 OS 系统灰误判为设计色。
+                if (!(c is TabControl) && !(c is TabPage)) colors.Add(bc);
+                Point formPt = f.PointToClient(c.PointToScreen(Point.Empty));
+                var lab = c as Label;
+                bool ellipsis = lab != null && lab.AutoEllipsis;
+                bool truncated = false;
+                if (lab != null && ellipsis && !string.IsNullOrEmpty(lab.Text))
+                {
+                    // 多行/自动换行标签不能用单行 MeasureText 判截断，否则高度足够的两行说明会被误报。
+                    int lineH = TextRenderer.MeasureText("高", lab.Font).Height;
+                    bool wrapped = lab.Text.IndexOf('\n') >= 0 || lab.Height > lineH + 4;
+                    if (!wrapped)
+                    {
+                        Size needE = TextRenderer.MeasureText(lab.Text, lab.Font);
+                        truncated = needE.Width > lab.ClientSize.Width - lab.Padding.Horizontal + 6;
+                        bool designIn = lab.Text.StartsWith("比例可直接改", StringComparison.Ordinal) ||
+                                        lab.Text.StartsWith("0 值点写 pmN", StringComparison.Ordinal) ||
+                                        lab.Text.StartsWith("只定 0 值点", StringComparison.Ordinal);
+                        if (truncated && designIn) ellipsisIn++;
+                        else if (truncated) ellipsisOut++;
+                    }
+                }
+                baselineRows.Add("{\"n\":" + Js(Name(c)) + ",\"k\":" + Js(c.GetType().Name) +
+                    ",\"x\":" + formPt.X + ",\"y\":" + formPt.Y +
+                    ",\"w\":" + c.Width + ",\"h\":" + c.Height +
+                    ",\"f\":" + Js(fsz) + ",\"fc\":" + Js(fc) + ",\"bc\":" + Js(bc) +
+                    ",\"e\":" + (ellipsis ? "true" : "false") +
+                    ",\"tr\":" + (truncated ? "true" : "false") + "}");
+
                 if (c is Label || c is Button || c is CheckBox || c is RadioButton)
                 {
                     string t = c.Text ?? "";
                     if (t.Length == 0) continue;
                     bool autoSize = c is Label lb && lb.AutoSize;
-                    bool ellipsis = c is Label lb2 && lb2.AutoEllipsis;
                     Size need = TextRenderer.MeasureText(t, c.Font);
                     int avail = c.ClientSize.Width - c.Padding.Horizontal;
                     if (!autoSize && !ellipsis && need.Width > avail + 6 && avail > 0)
@@ -1068,6 +1230,15 @@ namespace FullUiProbe
             Rep.AppendLine("AUDIT tag=" + tag + " controls=" + all.Count + " visible=" + visible +
                            " clip=" + clip + " textOverflow=" + overflow + " overlap=" + overlap +
                            " gridRows=" + gridRows);
+            Rep.AppendLine("VISUAL_BASELINE tag=" + tag + " controls=" + visible +
+                           " fontSizes=" + fontSizes.Count + " colors=" + colors.Count +
+                           " ellipsisIn=" + ellipsisIn + " ellipsisOut=" + ellipsisOut);
+            VisualBaseline[tag] = "{\"form\":\"" + f.Width + "x" + f.Height +
+                "\",\"controls\":" + JsonArray(baselineRows) +
+                ",\"fontSizes\":" + JsonArray(fontSizes.Select(x => Js(x)).ToList()) +
+                ",\"colors\":" + JsonArray(colors.Select(x => Js(x)).ToList()) +
+                ",\"ellipsisIn\":" + ellipsisIn + ",\"ellipsisOut\":" + ellipsisOut + "}";
+            _ellipsisOut += ellipsisOut;
             foreach (string d in details) Rep.AppendLine("  " + d);
             if (clip > 0 || overflow > 0 || overlap > 0)
             {
@@ -1085,6 +1256,30 @@ namespace FullUiProbe
                 cur = cur.Parent;
             }
             return true;
+        }
+
+        private static string ColorHex(Color c)
+        {
+            return c.IsEmpty ? "" : c.ToArgb().ToString("X8");
+        }
+
+        private static void WriteVisualBaseline()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("{");
+            sb.AppendLine("  \"version\": 1,");
+            sb.AppendLine("  \"note\": \"R0 product-state visual baseline; coordinates are form-relative\",");
+            bool first = true;
+            foreach (var kv in VisualBaseline)
+            {
+                if (!first) sb.AppendLine(",");
+                first = false;
+                sb.Append("  " + Js(kv.Key) + ": " + kv.Value);
+            }
+            sb.AppendLine();
+            sb.AppendLine("}");
+            File.WriteAllText(Path.Combine(_out, "visual_baseline.json"), sb.ToString(),
+                new UTF8Encoding(false));
         }
 
         private static string Name(Control c)

@@ -64,6 +64,15 @@ namespace CadSectionTool.Core
             return string.IsNullOrEmpty(documentName) ? NoDocumentKey : documentName;
         }
 
+        /// <summary>
+        /// V3.41.3 · 采集源切换是否必须让已有数据失效。previous=-1 表示尚未记录基准，不误清。
+        /// 采集源属于数据口径，切换后旧点集不能继续以新模式标题预览/出图/导出。
+        /// </summary>
+        public static bool ShouldInvalidateOnSourceChange(int previous, int current)
+        {
+            return previous >= 0 && current >= 0 && previous != current;
+        }
+
         public static SectionSessionState For(string documentKey)
         {
             string key = KeyFor(documentKey);
@@ -96,6 +105,55 @@ namespace CadSectionTool.Core
                 // 新数据一律使预览 / 出图标记失效，杜绝"换了一条线还显示上一条已出图"。
                 s.Previewed = false;
                 s.Generated = false;
+            }
+        }
+
+        /// <summary>
+        /// 第1轮 S2 · 文档切回时的状态恢复。
+        /// 数据实体缓存按 Document 对象长期保留，而流程状态按 key 隔离；
+        /// 若切走期间会话被清、但该文档缓存仍有数据，按点数回填 HasData/PointCount。
+        /// 刻意不动 Previewed/Generated/DrawnSettingsVersion：那属于"已做过什么"的流程事实，
+        /// 一旦丢失不能伪恢复成已出图（宁可让用户重新预览/出图，也不误报状态、误交付旧图）。
+        /// 返回 true 表示确实回填了。
+        /// </summary>
+        public static bool RestoreDataIfMissing(string documentKey, int pointCount)
+        {
+            SectionSessionState s = For(documentKey);
+            lock (_lock)
+            {
+                if (s.HasData || pointCount <= 0) return false;
+                s.HasData = true;
+                s.PointCount = pointCount;
+                return true;
+            }
+        }
+
+        /// <summary>第1轮 S2 · 文档关闭时移除会话条目，替代切换时的 PurgeExcept 清理，避免长期累积。</summary>
+        public static bool Remove(string documentKey)
+        {
+            string key = KeyFor(documentKey);
+            lock (_lock) { return _map.Remove(key); }
+        }
+
+        /// <summary>
+        /// 第1轮 S2 · 按需清理：只移除"既非活动文档、又没有数据"的空壳会话。
+        /// 与 PurgeExcept 的区别：有数据的文档会话一律保留（切回时状态不脱钩），
+        /// 只有真正空置的条目才回收，避免随打开过的文档数无限累积。
+        /// 返回实际移除数。
+        /// </summary>
+        public static int PruneEmptyExcept(string activeDocumentKey)
+        {
+            string keep = KeyFor(activeDocumentKey);
+            lock (_lock)
+            {
+                List<string> dead = new List<string>();
+                foreach (var kv in _map)
+                {
+                    if (string.Equals(kv.Key, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!kv.Value.HasData) dead.Add(kv.Key);
+                }
+                foreach (string k in dead) _map.Remove(k);
+                return dead.Count;
             }
         }
 

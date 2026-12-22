@@ -10,7 +10,7 @@ namespace CadSectionTool.UI
     /// <summary>
     /// V3.7.0 采集选项对话框：把 QP 命令行的四组交互搬到图形界面。
     ///
-    /// 原 VBA ufmPM.frm 让用户自己决定：0 值点归到哪里、按图层分别选还是一次混合选、
+    /// 原 VBA ufmPM.frm 让用户自己决定：0 值点归到哪里、按图层分别选还是一次选全部交点、
     /// 三类线各自的图层名、是否连钻孔及其图块与搜索范围。V3.6.1 只在 QP 命令行恢复了
     /// 这四组交互，用户日常使用的 QPPAL 主面板一个入口都没有。
     ///
@@ -20,8 +20,11 @@ namespace CadSectionTool.UI
     /// </summary>
     public class CollectionOptionsForm : Form
     {
+        private GroupBox grpZero;
         private ComboBox cmbZeroMode;
         private Label lblZeroHint;
+        // M-4 · 0 高程同源说明的悬停提示（解释 pmN/DZ/PM 缩写，只在此处写一次）。
+        private ToolTip _zeroHintTip;
         private RadioButton optMixed;
         private RadioButton optByLayer;
         private TextBox txtTerrain;
@@ -42,6 +45,7 @@ namespace CadSectionTool.UI
             // 高 DPI 下说明文字折行而固定 Height 不涨，被 GroupBox 下边框裁掉。
             AcadDialogHelper.EnableFontScaling(this);
             AcadDialogHelper.EnableEscapeToClose(this);
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
         private void InitializeComponent()
@@ -52,13 +56,13 @@ namespace CadSectionTool.UI
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.ShowInTaskbar = false;
-            this.Font = new Font("微软雅黑", 9F);
+            this.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             this.ClientSize = new Size(470, 470);
             // V3.19.0：可调整大小的窗体补最小尺寸。
             this.MinimumSize = new Size(470, 470);
 
             // ---- 0 高程点处理 ----
-            GroupBox grpZero = new GroupBox();
+            grpZero = new GroupBox();
             grpZero.Text = "0 高程点处理（无高程值的交点）";
             grpZero.Location = new Point(10, 10);
             grpZero.Size = new Size(450, 88);
@@ -79,8 +83,8 @@ namespace CadSectionTool.UI
             lblZeroHint = new Label();
             lblZeroHint.Location = new Point(12, 52);
             lblZeroHint.Size = new Size(425, 30);
-            lblZeroHint.ForeColor = Color.DarkSlateGray;
-            lblZeroHint.Font = new Font("微软雅黑", 8F);
+            lblZeroHint.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            lblZeroHint.Font = CadSectionTool.Core.UiDesignTokens.SecondaryFont();
             lblZeroHint.AutoEllipsis = true;
 
             grpZero.Controls.Add(lblZero);
@@ -94,7 +98,8 @@ namespace CadSectionTool.UI
             grpMode.Size = new Size(450, 52);
 
             optMixed = new RadioButton();
-            optMixed.Text = "混合（一次选择全部交点）";
+            // UI 审查 H2：「混合」专指采集源（等高线+CASS），采集方式不再共用该词。
+            optMixed.Text = "一次选全部交点";
             optMixed.Location = new Point(12, 20);
             optMixed.Size = new Size(200, 22);
             optMixed.CheckedChanged += (s, e) => UpdateEnabled();
@@ -123,8 +128,8 @@ namespace CadSectionTool.UI
             // 折行后第二行又被 GroupBox 下边框裁切。下移 + 加高到两行容量。
             lblLayerHint.Location = new Point(12, 96);
             lblLayerHint.Size = new Size(425, 30);
-            lblLayerHint.ForeColor = Color.DarkSlateGray;
-            lblLayerHint.Font = new Font("微软雅黑", 8F);
+            lblLayerHint.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            lblLayerHint.Font = CadSectionTool.Core.UiDesignTokens.SecondaryFont();
             lblLayerHint.AutoEllipsis = true;
             grpLayers.Controls.Add(lblLayerHint);
 
@@ -162,8 +167,8 @@ namespace CadSectionTool.UI
             lblBoreHint.Text = "按块属性读取孔号与孔口高程；范围只作用于本次采集窗口。";
             lblBoreHint.Location = new Point(220, 56);
             lblBoreHint.Size = new Size(215, 44);
-            lblBoreHint.ForeColor = Color.DarkSlateGray;
-            lblBoreHint.Font = new Font("微软雅黑", 8F);
+            lblBoreHint.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            lblBoreHint.Font = CadSectionTool.Core.UiDesignTokens.SecondaryFont();
             lblBoreHint.AutoEllipsis = true;
 
             grpBore.Controls.Add(chkBorehole);
@@ -219,6 +224,16 @@ namespace CadSectionTool.UI
         private void LoadFromSettings()
         {
             ProfileStyleSettings s = SettingsService.Instance.Current;
+            // V3.41.4 · 与主面板同源：CASS 单独模式下高程来自注记/实体 Z，0 高程交点处理不适用。
+            bool contourZeroUsed = CadSectionTool.Core.CassEnumGuard.SourceModeForUi(s.SourceMode)
+                != CadSectionTool.Core.SectionSourceMode.CassElevationPoints;
+            if (grpZero != null)
+            {
+                grpZero.Enabled = contourZeroUsed;
+                grpZero.Text = contourZeroUsed
+                    ? "0 高程点处理（无高程值的交点）"
+                    : "0 高程点处理（CASS 模式不适用）";
+            }
             cmbZeroMode.SelectedIndex =
                 CadSectionTool.Core.ZeroElevationChoice.ModeToIndex(s.ZeroElevationMode);
             optMixed.Checked = !s.ByLayer;
@@ -249,7 +264,14 @@ namespace CadSectionTool.UI
         {
             if (lblZeroHint == null || cmbZeroMode == null) return;
             int mode = CadSectionTool.Core.ZeroElevationChoice.IndexToMode(cmbZeroMode.SelectedIndex);
-            lblZeroHint.Text = CadSectionTool.Core.ZeroElevationChoice.LoggingText(mode);
+            // M-4 · 与主面板【0 高程点处理】共用同一份 LoggingText 描述，并标明同源、同步生效；
+            // pmN / DZ / PM 缩写只在此处 tooltip 解释一次，不在两处各写半句。
+            lblZeroHint.Text = CadSectionTool.Core.ZeroElevationChoice.LoggingText(mode)
+                + "（与主面板【0 高程点处理】为同一设置，修改同步生效）";
+            if (_zeroHintTip == null) _zeroHintTip = new ToolTip();
+            _zeroHintTip.SetToolTip(lblZeroHint,
+                "pmN = 按里程编号的 0 值点；DZ = 地质点；PM = 剖面点。"
+                + "本处与主面板【0 高程点处理】共用同一设置项。");
             if (lblLayerHint != null)
                 lblLayerHint.Text = CadSectionTool.Core.ZeroElevationChoice.LayerHint(
                     optByLayer != null && optByLayer.Checked,
@@ -265,7 +287,7 @@ namespace CadSectionTool.UI
             if (!CadSectionTool.Core.ZeroElevationChoice.ValidateBorehole(
                     chkBorehole.Checked, txtBlockName.Text, txtRadius.Text, out radius, out error))
             {
-                MessageBox.Show(this, error, "采集选项", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AcadDialogHelper.Info("采集选项校验失败：" + error);
                 return;
             }
 

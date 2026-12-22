@@ -30,6 +30,12 @@ namespace CadSectionTool.Core
 
         /// <summary>V3.5.0：是否有真实高程值；决定该点能否写 pm 标注。</summary>
         public bool HasElevationValue { get; set; } = true;
+        /// <summary>
+        /// V3.41.5：高程数值是否为实测所得（CASS 注记 / 实体 Z）。实测 0.00 m 是合法高程，
+        /// 不得再按 |z|≤0.001 归入「无高程值点」并改写成 DZD / PMD / INO。
+        /// 等高线链保持 false，原有 0 高程四档口径逐位不变。
+        /// </summary>
+        public bool MeasuredElevation { get; set; } = false;
         /// <summary>V3.5.0：标注来源（DXD / DZ / PM / IN），成图器不再靠字符串猜语义。</summary>
         public string LabelSource { get; set; } = string.Empty;
     }
@@ -118,7 +124,10 @@ namespace CadSectionTool.Core
                     if (_scanner != null)
                     {
                         // N10 分块裁剪：剖面折线整体包围盒传给扫描器，仅展开与走廊重叠的块/外部参照。
-                        CorridorCull.Box2 cb = CorridorCull.ProfileBBox(profileCoords);
+                        // V3.33.0 · 缓冲采集必须对块内实体同样生效：预筛盒按外扩距离四向扩张，
+                        // 否则只落在外扩带内、不落在原始剖线盒内的块内线会被裁掉。
+                        CorridorCull.Box2 cb = CorridorCull.Expand(
+                            CorridorCull.ProfileBBox(profileCoords), extendDistance);
                         double[] corridorBBox = (cb.MinX <= cb.MaxX && cb.MinY <= cb.MaxY)
                             ? new double[] { cb.MinX, cb.MinY, cb.MaxX, cb.MaxY }
                             : null;
@@ -223,9 +232,9 @@ namespace CadSectionTool.Core
                             if (selectionMode == LayerSelectionMode.EmptyByLayer && !legacy)
                             {
                                 Utils.Logger.Warning("按图层模式已启用，但三个图层名均为空；" +
-                                    "按原 VBA 语义本次不选择任何实体。请填写图层名或改用混合选择。");
+                                    "按原 VBA 语义本次不选择任何实体。请填写图层名或改用一次选全部交点。");
                                 _editor.WriteMessage("\n[剖面工具] 三个图层名均为空，本次未选择任何实体；" +
-                                    "请填写图层名，或改用一次混合选择（默认）。");
+                                    "请填写图层名，或改用一次选全部交点（默认）。");
                             }
                             SelectEntity(tr, ms, sspTl, extSlsX, extSlsY, ps, sl, ipCol,
                                 terrainLayers, 0, 1.0, 0, zeroMode, ucsZ, xlh - startOffset, legacy);
@@ -251,6 +260,26 @@ namespace CadSectionTool.Core
                     if (Progress != null) Progress.Report(ProgressPhase.Intersect, 65.0);
                     if (Progress != null) Progress.Report(ProgressPhase.Sort, 70.0);
                     List<object[]> sipCol = SortByDistance(ipCol);
+
+                    // V3.33.0 · 缓冲带只负责「采得到」，不改变成果范围：
+                    // 里程在 [0, L] 外的点连同高程一并丢弃，不进交点表、不出图、不进标尺、
+                    // 也不参与端点补正。
+                    double realLength = ProfileRangePolicy.RealLength(profileCoords, ps);
+                    List<object[]> inRange = new List<object[]>();
+                    int bufferedCount = 0;
+                    foreach (var e in sipCol)
+                    {
+                        if (!ProfileRangePolicy.IsInside(Convert.ToDouble(e[3]), realLength))
+                        {
+                            bufferedCount++;
+                            continue;
+                        }
+                        inRange.Add(e);
+                    }
+                    if (bufferedCount > 0)
+                        Utils.Logger.Info("缓冲带交点未进成果表：" + bufferedCount +
+                            " 个（真实里程 0~" + realLength.ToString("F2") + "）");
+                    sipCol = inRange;
 
                     int dfi = 0, pfi = 0;
                     foreach (var elem in sipCol)
@@ -421,7 +450,7 @@ namespace CadSectionTool.Core
                     {
                         if (selectionMode == LayerSelectionMode.EmptyByLayer && !legacyFallback)
                         {
-                            _editor.WriteMessage("\n[剖面工具] 三个图层名均为空，本次未选择任何实体；请填写图层名，或改用一次混合选择（默认）。");
+                            _editor.WriteMessage("\n[剖面工具] 三个图层名均为空，本次未选择任何实体；请填写图层名，或改用一次选全部交点（默认）。");
                         }
                         List<ObjectId> tIds = SelectCorridorCurves(terrainLayers, corridor, legacyFallback);
                         ProcessSelection(tr, ms, tIds, 0, 0, ps, spine, ipCol, 0, 1.0, 0, zeroMode, ucsZ, 0, profileSpine, extendDistance);
@@ -682,7 +711,8 @@ namespace CadSectionTool.Core
                 if (curve == null) continue;
                 if (!sc.BBox.Overlaps(segBox, CorridorCull.Tolerance)) continue;
                 double ze = GetCurveElevation(curve);
-                sl.Elevation = ze;
+                // 求交基准保持原几何行为；交点高程按局部几何采样。
+                sl.Elevation = IntersectionBaselineZ(curve);
 
                 Point3dCollection hits = new Point3dCollection();
                 try
@@ -698,7 +728,9 @@ namespace CadSectionTool.Core
                 for (int k = 0; k < hits.Count; k++)
                 {
                     Point3d pt = hits[k];
-                    double elev = ResolvePointElevation(pt, ze);
+                    double sampled = CurveElevationSampler.At(curve, pt);
+                    double baseZ = CurveElevationPolicy.IsUsable(sampled) ? sampled : ze;
+                    double elev = ResolvePointElevation(pt, baseZ);
                     ProcessIntersectionPoint(ipCol, pt, elev, slsX, slsY, ps, 0, 1.0, ucsZ,
                         zeroMode, sc.Handle, sc.ColorIndex, accumulated);
                 }
@@ -738,10 +770,24 @@ namespace CadSectionTool.Core
             }
         }
 
+        /// <summary>
+        /// V3.32.2 · 单一高程真源：块内/外部参照内曲线与顶层曲线共用同一采样器。
+        /// 旧实现只读 Polyline.Elevation，顶点带 Z 的二维多段线与旧式 Polyline2d 都会丢高程。
+        /// </summary>
         private static double GetCurveElevation(Curve curve)
+        {
+            return CurveElevationSampler.Uniform(curve);
+        }
+
+        /// <summary>
+        /// 求交用的几何基准 Z，保持原有行为，避免改变 IntersectWith 的三维求交结果。
+        /// 与「交点高程语义」分离：后者统一走 CurveElevationSampler.At。
+        /// </summary>
+        private static double IntersectionBaselineZ(Curve curve)
         {
             if (curve == null) return 0;
             if (curve is Polyline pl) return pl.Elevation;
+            if (curve is Polyline2d p2) return p2.Elevation;
             if (curve is Line line) return line.StartPoint.Z;
             if (curve is Arc arc) return arc.Center.Z;
             if (curve is Circle circle) return circle.Center.Z;
@@ -835,33 +881,12 @@ namespace CadSectionTool.Core
                     continue;
                 }
 
-                double ze = 0;
-                if (ent is Polyline pl)
-                {
-                    ze = pl.Elevation;
-                }
-                else if (ent is Line line)
-                {
-                    ze = line.StartPoint.Z;
-                }
-                else if (ent is Arc arc)
-                {
-                    // 圆弧等高线的高程在圆心 Z 上。旧实现落到默认 0，
-                    // 结果是把真实高程当成“零高程”丢掉或错误地归入地质层。
-                    ze = arc.Center.Z;
-                }
-                else if (ent is Circle circle)
-                {
-                    ze = circle.Center.Z;
-                }
-                else if (ent is Ellipse ellipse)
-                {
-                    ze = ellipse.Center.Z;
-                }
-
-                sl.Elevation = ze;
                 Curve curve = ent as Curve;
                 if (curve == null) continue;
+
+                // 求交基准 Z 保持原有几何行为，避免改变三维求交是否命中；
+                // 交点高程语义改为按局部几何采样，二者职责分离。
+                sl.Elevation = IntersectionBaselineZ(curve);
 
                 Point3dCollection eplPt = new Point3dCollection();
                 try
@@ -873,7 +898,10 @@ namespace CadSectionTool.Core
                 for (int fi = 0; fi < eplPt.Count; fi++)
                 {
                     Point3d pt = eplPt[fi];
-                    ProcessIntersectionPoint(ipCol, pt, ze, slsX, slsY, ps, nx, zh, ucsZ, zeroMode, ent.Handle.ToString(), colorIndex, accumulatedLength, distanceSpine, extendDist);
+                    // V3.32.2 · 二维多段线顶点各自带 Z、旧式 Polyline2d 等情况，
+                    // 不再把整线 Elevation（可能为 0）直接当成交点高程。
+                    double elevation = CurveElevationSampler.At(curve, pt);
+                    ProcessIntersectionPoint(ipCol, pt, elevation, slsX, slsY, ps, nx, zh, ucsZ, zeroMode, ent.Handle.ToString(), colorIndex, accumulatedLength, distanceSpine, extendDist);
                 }
             }
         }
@@ -1017,12 +1045,14 @@ namespace CadSectionTool.Core
                     break;
             }
 
-            // N9：脊线单趟路径下，里程由距离脊线 ArcLengthAt 给出（含两端外扩），
-            // 公式 (ArcLengthAt - 2·extendDist)·ps 在 extendDistance=0 时与 legacy 逐位相等；
-            // distanceSpine==null 时保持 legacy（dist(pt,段起点)·ps + accumulatedLength），零改动。
+            // V3.33.0 · 里程基准：真实剖面起点 = 0、终点 = L。
+            // 脊线 ArcLengthAt 是对「两端各外扩 extendDist 的脊线」量的弧长，
+            // 真实起点处读数为 extendDist，因此只扣一次外扩偏移即为 0；
+            // 旧公式扣 2 次会把真实起点错写成 -extendDist，导致成果图横向多出缓冲。
+            // legacy 逐段路径 dist(pt,外扩段起点)·ps + (xlh - extendDist·ps) 本来就是 0~L，保持不变。
             double distance;
             if (distanceSpine != null)
-                distance = (distanceSpine.ArcLengthAt(pt) - 2.0 * extendDist) * ps;
+                distance = (distanceSpine.ArcLengthAt(pt) - extendDist) * ps;
             else
                 distance = Math.Sqrt(Math.Pow(pt.X - slsX, 2) + Math.Pow(pt.Y - slsY, 2)) * ps + accumulatedLength;
             ipElmnt[3] = distance;
@@ -1099,10 +1129,10 @@ namespace CadSectionTool.Core
                         Point3d position = br.Position;
                         // 折线剖面时里程必须加上前面各段的累计长度，
                         // 否则第 2 段之后的钻孔全部落在第一段的里程区间里。
-                        // N9：脊线单趟下改用距离脊线 ArcLengthAt（含两端外扩）。
+                        // V3.33.0 · 与交点同一里程基准：扣一次外扩偏移，真实起点为 0。
                         double distance;
                         if (distanceSpine != null)
-                            distance = (distanceSpine.ArcLengthAt(position) - 2.0 * extendDist) * ps;
+                            distance = (distanceSpine.ArcLengthAt(position) - extendDist) * ps;
                         else
                             distance = Math.Sqrt(Math.Pow(position.X - slsX, 2) + Math.Pow(position.Y - slsY, 2)) * ps
                                       + accumulatedLength;

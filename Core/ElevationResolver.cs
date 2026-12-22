@@ -9,7 +9,8 @@ namespace CadSectionTool.Core
     /// <summary>
     /// 高程解析器
     /// 负责从各种来源解析等高线的高程值
-    /// 来源优先级：Z值 > 高程文字标注 > 图层名 > 扩展数据
+    /// 来源优先级：高程文字标注 > 非零实体 Z/Elevation > 图层名。
+    /// P0/A4：与 ContourScanner 收敛到同一入口，消除两套相反口径。
     /// </summary>
     public class ElevationResolver
     {
@@ -195,55 +196,9 @@ namespace CadSectionTool.Core
 
             try
             {
-                double z;
-                if (curve is Line line)
-                {
-                    z = (line.StartPoint.Z + line.EndPoint.Z) / 2.0;
-                }
-                else if (curve is Polyline pline)
-                {
-                    z = double.IsNaN(pline.Elevation) ? 0 : pline.Elevation;
-                    if (Math.Abs(z) <= Utils.Tolerance.Global)
-                    {
-                        double sumZ = 0;
-                        int countZ = 0;
-                        for (int i = 0; i < pline.NumberOfVertices; i++)
-                        {
-                            double vz = pline.GetPoint3dAt(i).Z;
-                            if (Math.Abs(vz) > Utils.Tolerance.Global)
-                            {
-                                sumZ += vz;
-                                countZ++;
-                            }
-                        }
-                        if (countZ > 0)
-                            z = sumZ / countZ;
-                    }
-                }
-                else if (curve is Arc arc)
-                {
-                    z = arc.Center.Z;
-                }
-                else if (curve is Circle circle)
-                {
-                    z = circle.Center.Z;
-                }
-                else if (curve is Spline spline)
-                {
-                    z = spline.StartPoint.Z;
-                }
-                else
-                {
-                    try { z = curve.StartPoint.Z; }
-                    catch { return null; }
-                }
-
-                if (double.IsNaN(z) || double.IsInfinity(z))
-                    return null;
-
-                // Z≈0 是"2D 实体没有 Z 信息"，不是"高程 0 米"。
-                // 返回 null 才能让图层名/文字标注这些后续来源生效。
-                return Math.Abs(z) > Utils.Tolerance.Global ? (double?)z : null;
+                // V3.32.2 · 全实体类型统一采样；Z≈0 返回 null 才能让图层名/文字生效。
+                double? z = CurveElevationSampler.UniformOrNull(curve);
+                return z.HasValue && Math.Abs(z.Value) > Utils.Tolerance.Global ? z : null;
             }
             catch (Exception ex)
             {

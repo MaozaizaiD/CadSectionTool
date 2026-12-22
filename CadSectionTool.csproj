@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -67,6 +67,14 @@
       <HintPath>$(AcadDir)\AcWindows.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <!-- P1 · Ribbon API 位于 AdWindows.dll（不是 AcWindows.dll）。 -->
+    <Reference Include="AdWindows" Condition="Exists('$(AcadDir)\AdWindows.dll')">
+      <HintPath>$(AcadDir)\AdWindows.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -93,6 +101,9 @@
     <Compile Include="Services\SettingsService.cs" />
     <Compile Include="Services\ProfileTemplateService.cs" />
     <Compile Include="Services\CsvImportService.cs" />
+    <Compile Include="Services\CassPointReader.cs" />
+    <Compile Include="Services\CassAuditCsv.cs" />
+    <Compile Include="Services\CassProfileCollector.cs" />
     <Compile Include="Services\SampleCsvService.cs" />
     <Compile Include="Services\GeologyCsvService.cs" />
     <Compile Include="Services\DataExportService.cs" />
@@ -100,6 +111,14 @@
     <Compile Include="Core\SectionData.cs" />
     <Compile Include="Core\ProfileSpine.cs" />
     <Compile Include="Core\ContourScanner.cs" />
+    <Compile Include="Core\CurveElevationSampler.cs" />
+    <Compile Include="Core\CurveElevationPolicy.cs" />
+    <Compile Include="Core\ZeroElevationPolicy.cs" />
+    <Compile Include="Core\BatchThreadPolicy.cs" />
+    <Compile Include="Core\InsertionPointPolicy.cs" />
+    <Compile Include="Core\GeologyClearPolicy.cs" />
+    <Compile Include="Core\UiDesignTokens.cs" />
+    <Compile Include="Core\ProfileRangePolicy.cs" />
     <Compile Include="Core\ContourInfo.cs" />
     <Compile Include="Core\IntersectionCalculator.cs" />
     <Compile Include="Core\ElevationResolver.cs" />
@@ -111,6 +130,7 @@
     <Compile Include="Utils\LayerPatternMatcher.cs" />
     <Compile Include="Utils\UiInteractionRules.cs" />
     <Compile Include="Utils\CustomExceptions.cs" />
+    <Compile Include="Utils\CsvTextDecoder.cs" />
     <Compile Include="Core\Commands.cs" />
     <Compile Include="Core\Controls\ProfileToolControl.cs" />
     <Compile Include="Commands\SectionToolCommand.cs" />
@@ -134,6 +154,9 @@
     <Compile Include="Core\BoreholeModel.cs" />
     <Compile Include="Core\StratigraphyModel.cs" />
     <Compile Include="Core\GeologyStore.cs" />
+    <Compile Include="Core\GeologyDocumentScope.cs" />
+    <Compile Include="Core\LogRotationPolicy.cs" />
+    <Compile Include="Core\BatchResultSummary.cs" />
     <Compile Include="Core\GeologyPlot.cs" />
     <Compile Include="Core\TerrainProfile.cs" />
     <Compile Include="Core\CecsChecklist.cs" />
@@ -151,8 +174,19 @@
     <Compile Include="Core\ZeroElevationProfile.cs" />
     <Compile Include="Core\ZeroElevationPreview.cs" />
     <Compile Include="Core\PaletteHostPolicy.cs" />
+    <Compile Include="Core\WindowModalPolicy.cs" />
     <Compile Include="Core\PanelLayoutEngine.cs" />
     <Compile Include="Core\QuickTuningPolicy.cs" />
+    <Compile Include="Core\PreviewScalePolicy.cs" />
+    <Compile Include="Core\CassProfileEnums.cs" />
+    <Compile Include="Core\CassStationPolicy.cs" />
+    <Compile Include="Core\CassElevationResolver.cs" />
+    <Compile Include="Core\CassGeometry.cs" />
+    <Compile Include="Core\CassMergePolicy.cs" />
+    <Compile Include="Core\CassProfileSampler.cs" />
+    <Compile Include="Core\CassHybridMerge.cs" />
+    <Compile Include="Core\CassPointMeta.cs" />
+    <Compile Include="Core\CassCsvText.cs" />
     <Compile Include="Core\ProfileLineGeometry.cs" />
     <Compile Include="Core\LabelLeader.cs" />
     <Compile Include="Core\PhaseTiming.cs" />
@@ -162,6 +196,11 @@
     <Compile Include="Core\StepState.cs" />
     <Compile Include="Core\LightPreflight.cs" />
     <Compile Include="Core\CommandCatalog.cs" />
+    <Compile Include="Core\HelpTopics.cs" />
+    <Compile Include="Core\RibbonSpec.cs" />
+    <Compile Include="Core\CommandDispatch.cs" />
+    <Compile Include="Utils\HelpLauncher.cs" />
+    <Compile Include="Core\RibbonIntegration.cs" />
     <Compile Include="Core\GridPlan.cs" />
     <Compile Include="Core\ScaleSpec.cs" />
     <Compile Include="Core\ScaleBarGeometry.cs" />

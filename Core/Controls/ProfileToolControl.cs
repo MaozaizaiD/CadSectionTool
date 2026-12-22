@@ -31,6 +31,7 @@ namespace CadSectionTool.Core
         private ProgressBar _progress;
         private TextBox _txtLog;
         private CheckBox _chkEchoCommands;
+        private ToolTip _diagTip;
         private BackgroundWorker _worker;
 
         // 等待命令完成的超时时间（ms）
@@ -65,22 +66,51 @@ namespace CadSectionTool.Core
         {
             this.Dock = DockStyle.Fill;
 
-            _btnRunQPTest = new Button { Text = "运行 QPTEST (生成测试)", Width = 160, Left = 8, Top = 8 };
-            _btnRunFullTest = new Button { Text = "运行 QPFULLTEST (完整)", Width = 160, Left = 180, Top = 8 };
-            _btnGenerateDirect = new Button { Text = "打开主面板（选线/出图）", Width = 200, Left = 360, Top = 8 };
-            _btnSelectExisting = new Button { Text = "打开主面板（已有线）", Width = 160, Left = 580, Top = 8 };
-            _btnStartSandbox = new Button { Text = "开始沙盒测试", Width = 160, Left = 8, Top = 44 };
-            _btnCancel = new Button { Text = "取消运行", Width = 100, Left = 180, Top = 44, Enabled = false };
+            // H-1 · 动作按钮区改为 FlowLayoutPanel：自动换行，不再依赖硬编码 Left/Top，
+            // 面板放大/缩小时全部按钮保持可见可达。L-1：按钮用动作名，内部命令名移入 ToolTip。
+            _diagTip = new ToolTip();
+            FlowLayoutPanel actionBar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                FlowDirection = System.Windows.Forms.FlowDirection.LeftToRight,
+                WrapContents = true,
+                Padding = new Padding(4, 4, 4, 0),
+                Margin = Padding.Empty
+            };
+            _btnRunQPTest = new Button { Text = "生成测试等高线", Width = 132, Height = 30, Margin = new Padding(2) };
+            _diagTip.SetToolTip(_btnRunQPTest, "对应命令 QPTEST（仅 Debug 构建注册）");
+            _btnRunFullTest = new Button { Text = "完整流程自测", Width = 120, Height = 30, Margin = new Padding(2) };
+            _diagTip.SetToolTip(_btnRunFullTest, "对应命令 QPFULLTEST（仅 Debug 构建注册）");
+            _btnGenerateDirect = new Button { Text = "打开主面板（选线/出图）", Width = 186, Height = 30, Margin = new Padding(2) };
+            _btnSelectExisting = new Button { Text = "打开主面板（已有线）", Width = 156, Height = 30, Margin = new Padding(2) };
+            _btnStartSandbox = new Button { Text = "开始沙盒测试", Width = 110, Height = 30, Margin = new Padding(2) };
+            _btnCancel = new Button { Text = "取消运行", Width = 90, Height = 30, Enabled = false, Margin = new Padding(2) };
+            _numIterations = new NumericUpDown { Width = 76, Minimum = 1, Maximum = 10000, Value = 30, Margin = new Padding(2) };
+            Label lblIter = new Label { Text = "迭代次数", Width = 64, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(2) };
+            _chkEchoCommands = new CheckBox { Text = "回显命令", Checked = true, Width = 88, Margin = new Padding(2) };
 
-            // 参数区
-            _grpParams = new GroupBox { Text = "参数配置（只读 · 请在设置窗修改）", Left = 8, Top = 360, Width = 600, Height = 140 };
+            actionBar.Controls.Add(_btnRunQPTest);
+            actionBar.Controls.Add(_btnRunFullTest);
+            actionBar.Controls.Add(_btnGenerateDirect);
+            actionBar.Controls.Add(_btnSelectExisting);
+            actionBar.Controls.Add(_btnStartSandbox);
+            actionBar.Controls.Add(_btnCancel);
+            actionBar.Controls.Add(lblIter);
+            actionBar.Controls.Add(_numIterations);
+            actionBar.Controls.Add(_chkEchoCommands);
+
+            // 参数区：保持内部绝对坐标（每项都已在 600×140 内），容器本身改 Dock=Top，
+            // 让动作栏 / 进度 / 日志按停靠顺序铺满，不再出现参数区落在 Top=360 视区外。
+            // Dock=Top 时显式给足高度，容纳最后一行（采样数 Top=132 + 控件高 + 内边距）。
+            _grpParams = new GroupBox { Text = "参数配置（只读 · 请在设置窗修改）", Dock = DockStyle.Top, Height = 182, Padding = new Padding(4, 4, 4, 4) };
             Label lblMap = new Label { Text = "图纸比例 (1:)", Left = 8, Top = 22, Width = 100 };
             _numMapScale = new NumericUpDown { Left = 110, Top = 18, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
             Label lblH = new Label { Text = "横向比例 (1:)", Left = 220, Top = 22, Width = 100 };
             _numHScale = new NumericUpDown { Left = 320, Top = 18, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
             Label lblV = new Label { Text = "纵向比例 (1:)", Left = 8, Top = 52, Width = 100 };
             _numVScale = new NumericUpDown { Left = 110, Top = 48, Width = 100, Minimum = 1, Maximum = 1000000, Value = 1000 };
-            Label lblBuf = new Label { Text = "扫描缓冲 (units)", Left = 220, Top = 52, Width = 100 };
+            Label lblBuf = new Label { Text = "扫描缓冲(u)", Left = 220, Top = 52, Width = 100 };
             _numBuffer = new NumericUpDown { Left = 320, Top = 48, Width = 100, Minimum = 0, Maximum = 10000, Value = 10 };
             Label lblProfLayer = new Label { Text = "剖面线图层", Left = 8, Top = 82, Width = 80 };
             _txtProfileLineLayer = new TextBox { Left = 90, Top = 80, Width = 120, Text = "剖面-地形线" };
@@ -91,10 +121,10 @@ namespace CadSectionTool.Core
 
             _chkShowGridParam = new CheckBox { Text = "显示网格", Left = 8, Top = 112, Width = 100 };
             _btnApplySettings = new Button { Text = "打开设置", Left = 220, Top = 108, Width = 100 };
-            _btnSaveSettings = new Button { Text = "打开设置（参数）", Left = 340, Top = 108, Width = 100 };
+            _btnSaveSettings = new Button { Text = "打开设置（参数）", Left = 340, Top = 108, Width = 130 };
 
-            // 扩展控件初始化
-            _chkBufferPercent = new CheckBox { Text = "缓冲值设为百分比", Width = 120, Left = 8, Top = 132 };
+            // 扩展控件初始化（H-1 容器化暴露的换行重叠：加宽复选框避免文字折行压到下一行）
+            _chkBufferPercent = new CheckBox { Text = "缓冲值设为百分比", Width = 160, Left = 8, Top = 130 };
             _numSamplePoints = new NumericUpDown { Left = 360, Top = 132, Width = 80, Minimum = 1, Maximum = 1000, Value = 10 };
             var lblSamplePoints = new Label { Text = "曲线采样数", Left = 220, Top = 132, Width = 100 };
 
@@ -119,26 +149,16 @@ namespace CadSectionTool.Core
             _grpParams.Controls.Add(lblSamplePoints);
             _grpParams.Controls.Add(_numSamplePoints);
 
-            _numIterations = new NumericUpDown { Left = 360, Top = 44, Width = 80, Minimum = 1, Maximum = 10000, Value = 30 };
-            var lblIter = new Label { Text = "迭代次数", Left = 360, Top = 24, Width = 80 };
+            // H-1 · 进度条与日志改 Dock：面板放大后日志区吃满剩余空间。
+            _progress = new ProgressBar { Dock = DockStyle.Top, Height = 20 };
+            _txtLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical };
 
-            _chkEchoCommands = new CheckBox { Text = "回显命令 (Echo)", Left = 460, Top = 44, Checked = true };
-
-            _progress = new ProgressBar { Left = 8, Top = 84, Width = 600, Height = 20 };
-            _txtLog = new TextBox { Left = 8, Top = 110, Width = 600, Height = 260, Multiline = true, ScrollBars = ScrollBars.Vertical };
-
-            this.Controls.Add(_btnRunQPTest);
-            this.Controls.Add(_btnRunFullTest);
-            this.Controls.Add(_btnGenerateDirect);
-            this.Controls.Add(_btnSelectExisting);
-            this.Controls.Add(_btnStartSandbox);
-            this.Controls.Add(_btnCancel);
-            this.Controls.Add(_numIterations);
-            this.Controls.Add(lblIter);
-            this.Controls.Add(_chkEchoCommands);
-            this.Controls.Add(_progress);
+            // Dock 停靠的 Z 序：后 Add 的先贴边。按「日志(Fill) → 进度(Top) → 参数(Top) → 按钮(Top)」
+            // 反序添加，使视觉顺序为 按钮 / 参数 / 进度 / 日志，且日志填满下方剩余。
             this.Controls.Add(_txtLog);
+            this.Controls.Add(_progress);
             this.Controls.Add(_grpParams);
+            this.Controls.Add(actionBar);
 
             _btnRunQPTest.Click += BtnRunQPTest_Click;
             _btnRunFullTest.Click += BtnRunFullTest_Click;
@@ -178,8 +198,7 @@ namespace CadSectionTool.Core
 #if DEBUG
             RunSingleCommandWithWait("QPTEST", DefaultCommandTimeoutMs);
 #else
-            MessageBox.Show("测试等高线命令只在 Debug 构建中注册，交付版本不向当前图纸写入测试数据。",
-                "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            CadSectionTool.UI.AcadDialogHelper.Info("测试等高线命令只在 Debug 构建中注册，交付版本不向当前图纸写入测试数据。");
 #endif
         }
 
@@ -188,21 +207,19 @@ namespace CadSectionTool.Core
 #if DEBUG
             RunSingleCommandWithWait("QPFULLTEST", DefaultCommandTimeoutMs);
 #else
-            MessageBox.Show("完整流程测试只在 Debug 构建中可用，交付版本不向当前图纸写入测试数据。",
-                "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            CadSectionTool.UI.AcadDialogHelper.Info("完整流程测试只在 Debug 构建中可用，交付版本不向当前图纸写入测试数据。");
 #endif
         }
 
         private void BtnStartSandbox_Click(object sender, EventArgs e)
         {
 #if !DEBUG
-            MessageBox.Show("沙盒循环测试依赖 Debug 构建中的 QPTEST 命令，交付版本不提供。",
-                "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            CadSectionTool.UI.AcadDialogHelper.Info("沙盒循环测试依赖 Debug 构建中的 QPTEST 命令，交付版本不提供。");
             return;
 #else
             if (_worker.IsBusy)
             {
-                MessageBox.Show("测试正在运行中，请先取消", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                CadSectionTool.UI.AcadDialogHelper.Info("测试正在运行中，请先取消");
                 return;
             }
 
@@ -242,7 +259,7 @@ namespace CadSectionTool.Core
             var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
             {
-                MessageBox.Show("未检测到活动图纸文档", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                CadSectionTool.UI.AcadDialogHelper.Error("未检测到活动图纸文档");
                 return;
             }
 
@@ -253,7 +270,7 @@ namespace CadSectionTool.Core
             Log($"命令 {command} 完成状态：{(finished ? "已完成" : "未完成")}. 说明：{resultReason}");
             if (!finished)
             {
-                MessageBox.Show($"命令 {command} 未在 {timeoutMs}ms 内完成：{resultReason}", "超时/错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                CadSectionTool.UI.AcadDialogHelper.Info($"命令 {command} 未在 {timeoutMs}ms 内完成：{resultReason}");
             }
         }
 
@@ -382,7 +399,15 @@ namespace CadSectionTool.Core
                 {
                     doc.CommandEnded += handler;
 
-                    doc.SendStringToExecute(command + " ", echoCommands, false, false);
+                    // A1 · 下发统一 "._" 前缀；args.GlobalCommandName 仍返回全局命令名，
+                    // 所以上面的名称比对继续用原始 command，不受前缀影响。
+                    string send = CommandDispatch.NormalizeForSend(command);
+                    if (send.Length == 0)
+                    {
+                        reason = "命令为空";
+                        return false;
+                    }
+                    doc.SendStringToExecute(send + " ", echoCommands, false, false);
                     Log($"已发送命令 '{command}'，等待 CommandEnded 事件...");
 
                     int waited = 0;
@@ -470,12 +495,13 @@ namespace CadSectionTool.Core
                 "，文字样式=" + _txtTextStyle.Text +
                 "，线型=" + _txtProfileLinetype.Text);
             var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-            using (var dlg = new CadSectionTool.UI.SettingsForm(doc))
+            var dlg = new CadSectionTool.UI.SettingsForm(doc);
+            CadSectionTool.UI.AcadDialogHelper.ShowModeless(dlg, () =>
             {
-                CadSectionTool.UI.AcadDialogHelper.ShowModal(dlg);
-            }
-            LoadSettingsToUI();
-            Log("参数请在【设置】→「采集参数」页修改；诊断面板只读。");
+                LoadSettingsToUI();
+                Log("参数请在【设置】→「采集参数」页修改；诊断面板只读。");
+                dlg.Dispose();
+            });
         }
 
         private void LoadSettingsToUI()
@@ -488,11 +514,11 @@ namespace CadSectionTool.Core
                 _numHScale.Value = Math.Max(_numHScale.Minimum, Math.Min(_numHScale.Maximum, s.HorizontalScale));
                 _numVScale.Value = Math.Max(_numVScale.Minimum, Math.Min(_numVScale.Maximum, s.VerticalScale));
                 _chkShowGridParam.Checked = s.ShowGridLines;
-                _chkBufferPercent.Checked = s.BufferAsPercent;
-                if (s.BufferAsPercent)
-                    _numBuffer.Value = (decimal)s.BufferPercent;
-                else
-                    _numBuffer.Value = (decimal)s.ScanBufferUnits;
+                // R2/P1-10 · BufferAsPercent / BufferPercent / ScanBufferUnits 均已在 V3.33.0
+                // 退役为兼容字段，真正生效的采样外扩距离只有 ExtendDistance。
+                // 诊断面板必须回显生效值，否则显示 10、实际用 0，误导漏采/多采判断。
+                _chkBufferPercent.Checked = false;
+                _numBuffer.Value = (decimal)s.ExtendDistance;
                 _numSamplePoints.Value = Math.Max(_numSamplePoints.Minimum, Math.Min(_numSamplePoints.Maximum, s.SamplePointsPerCurve));
                 _txtProfileLineLayer.Text = s.ProfileLineLayer;
                 _txtTextStyle.Text = s.TextStyleName;

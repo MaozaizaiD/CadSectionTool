@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
@@ -29,8 +29,45 @@ namespace CadSectionTool.UI
         /// </summary>
         public void PrepareForPaletteHost()
         {
+            // V3.39.1 · 真机 Win32 枚举取证（2026-12-10）：
+            // 设计期 ClientSize=420x814 / AutoScaleDimensions=6x12 / AutoScaleMode=Font。
+            // CAD PaletteSet 承载环境的有效字体与设计基线不一致，WinForms 在句柄创建时
+            // 把窗体整体放大约 1.28 倍 → 实测 539x1048；而 PaletteSet 容器只有 394x804，
+            // Dock=Fill 又受窗体自身被同步放大的 MinimumSize 约束，无法收缩。
+            // 结果：右侧约 140px、底部约 244px 被容器裁掉——纵向比例尺、更多设置/采集选项、
+            // 表格末列、状态栏全部不可见。这是多轮"布局修了又犯"的真正根因。
+            // 停靠态尺寸由 PaletteSet 决定，这里必须关闭字体自动缩放并清空自身下限，
+            // 让 Dock=Fill 真正按宿主客户区收缩；独立窗体仍保留 Font 自动缩放。
+            this.AutoScaleMode = AutoScaleMode.None;
+            this.MinimumSize = System.Drawing.Size.Empty;
             this.SetStyle(ControlStyles.SupportsTransparentBackColor, true);
-            this.BackColor = System.Drawing.SystemColors.Control;
+            this.BackColor = CadSectionTool.Core.UiDesignTokens.Surface;
+        }
+
+        /// <summary>
+        /// V3.39.1 · 宿主尺寸变化时把窗体约束到宿主客户区并立即重排。
+        /// 与 Dock=Fill 互为保险：即使宿主在句柄创建后才拿到最终尺寸，
+        /// 也不会再出现"窗体比容器大、右侧/底部被裁"的假象。
+        /// </summary>
+        public void FitToHostClientSize(System.Drawing.Size hostClient)
+        {
+            if (IsDisposed) return;
+            if (!CadSectionTool.Core.PaletteHostPolicy.NeedsHostFit(
+                    hostClient.Width, hostClient.Height,
+                    ClientSize.Width, ClientSize.Height,
+                    MinimumSize.Width, MinimumSize.Height)) return;
+            SuspendLayout();
+            try
+            {
+                // 停靠态不保留任何自身下限；否则 Dock 会被 MinimumSize 撑住。
+                MinimumSize = System.Drawing.Size.Empty;
+                if (ClientSize != hostClient) ClientSize = hostClient;
+                ApplyCompactLayout();
+            }
+            finally
+            {
+                ResumeLayout(true);
+            }
         }
 
         #region 字段
@@ -38,6 +75,8 @@ namespace CadSectionTool.UI
         // A2 · _currentData 只是表格的显示缓存；流程真相在 SectionSession（按文档隔离），
         // 剖面实体在 SectionToolCommand 的按文档缓存。不再有游离的预览 / 出图布尔字段。
         private SectionData _currentData;
+        // V3.41.3 · 上一次已生效的采集源索引；变化时必须清掉旧口径数据，禁止旧数据换标题出图。
+        private int _lastSourceMode = -1;
         private bool _busy;
         private bool _captureSubscribed;
         private Label lblEngine;
@@ -77,6 +116,7 @@ namespace CadSectionTool.UI
             RefreshStepState();
             AcadDialogHelper.EnableFontScaling(this);
             AcadDialogHelper.EnableEscapeToClose(this);
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
         /// <summary>
@@ -94,11 +134,11 @@ namespace CadSectionTool.UI
         private string CurrentSessionKey()
         {
             string key = CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(GetDoc());
-            if (!string.Equals(key, _sessionKey, StringComparison.Ordinal))
-            {
-                _sessionKey = key;
-                CadSectionTool.Core.SectionSession.PurgeExcept(key);
-            }
+            // 第1轮 S2：切图时不再 PurgeExcept。会话本就按文档 key 隔离，读写都走当前 key，
+            // 不会把 A 图标记带到 B 图；purge 反而把"有缓存数据但暂未激活"的文档状态清成空，
+            // 切回时数据与状态脱钩（表格有点、状态栏却提示先选线，Stale 失效可能交付旧图）。
+            // 清理改到主面板的 DocumentToBeDestroyed（文档真正关闭）时进行。
+            _sessionKey = key;
             CadSectionTool.Core.SectionSession.SetSettingsVersion(key, SettingsService.Instance.Version);
             return key;
         }
@@ -108,11 +148,17 @@ namespace CadSectionTool.UI
             if (IsDisposed) return;
             string key = CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(GetDoc());
             _sessionKey = key;
-            CadSectionTool.Core.SectionSession.PurgeExcept(key);
+            // 第1轮 S2：同上，不 purge；保留该文档既有的 Previewed/Generated 流程事实。
+            // 只回收无数据的空壳会话，避免条目随打开过的文档累积。
+            CadSectionTool.Core.SectionSession.PruneEmptyExcept(key);
             CadSectionTool.Core.SectionSession.SetSettingsVersion(key, SettingsService.Instance.Version);
             AcadDialogHelper.SafeInvoke(this, () =>
             {
                 _currentData = CadSectionTool.Commands.SectionToolCommand.GetCurrentSectionData(GetDoc());
+                // 第1轮 S2：缓存按 Document 对象保留，切回时若会话标记缺失但有数据，按点数回填，
+                // 恢复 HasData/PointCount；Generated/Previewed 不伪恢复，避免误报已出图状态。
+                if (_currentData != null)
+                    CadSectionTool.Core.SectionSession.RestoreDataIfMissing(key, _currentData.PointCount);
                 RefreshDataGrid();
                 Log("已切换图纸：会话状态按文档隔离。" +
                     CadSectionTool.Core.StepState.From(
@@ -126,7 +172,7 @@ namespace CadSectionTool.UI
 
         private void InitUI()
         {
-            this.Text = "CAD剖面工具 v3.28.2（QP 定稿链 · 单一工作台）";
+            this.Text = "CAD剖面工具 v3.39.0.21（QP 定稿链 · 单一工作台）";
             this.TopMost = false;
             this.FormBorderStyle = FormBorderStyle.SizableToolWindow;
             this.ShowInTaskbar = false;
@@ -170,6 +216,8 @@ namespace CadSectionTool.UI
                 cmbZeroMode.SelectedIndex =
                     CadSectionTool.Core.ZeroElevationChoice.ModeToIndex(s.ZeroElevationMode);
                 UpdateZeroHint();
+                SyncSourceModeFromSettings();
+                UpdateSourceModeHint();
             }
             finally
             {
@@ -208,6 +256,8 @@ namespace CadSectionTool.UI
             if (old == value)
             {
                 box.Text = CadSectionTool.Core.QuickTuningPolicy.ScaleText(value);
+                // U-5 · 即时保存回执：值未变也明确告知已确认，避免用户怀疑没落盘。
+                ShowSaveToast(label + "已保存（值未变）");
                 return;
             }
             if (field == "map") s.MapScale = value;
@@ -216,6 +266,7 @@ namespace CadSectionTool.UI
             SettingsService.Instance.Save();
             SettingsService.Instance.NotifySettingsUpdated();
             Log(label + "已设为 1:" + value + "（已保存，重新出图生效）");
+            ShowSaveToast("参数已保存");
         }
 
         private void BindScaleBox(TextBox box, string field, string label)
@@ -408,9 +459,16 @@ namespace CadSectionTool.UI
             int mode = CadSectionTool.Core.ZeroElevationChoice.IndexToMode(cmbZeroMode.SelectedIndex);
             // V3.16.2：主面板「关键点」勾选已按用户反馈删除，在此指路，
             // 同时明示两者不是一回事：这里只决定 0 值点的分类去向。
-            lblZeroHint.Text = CadSectionTool.Core.ZeroElevationChoice.ProducesPmLabel(mode)
-                ? "0 值点写 pmN；关键点标注开关在「更多设置→显示样式」"
-                : "只决定 0 值点去向；关键点标注开关在「更多设置→显示样式」";
+            // V3.28.2-p2 真机实测：V3.28.1 把说明挪到下拉右侧后只有 221px，
+            // 完整文案约 421px，面板上只显示半句。窄区放主结论，完整口径移到悬停提示。
+            bool producesPm = CadSectionTool.Core.ZeroElevationChoice.ProducesPmLabel(mode);
+            lblZeroHint.Text = producesPm
+                ? "0 值点写 pmN；关键点见更多设置"
+                : "只定 0 值点；关键点见更多设置";
+            if (_zeroHintTip != null)
+                _zeroHintTip.SetToolTip(lblZeroHint, producesPm
+                    ? "0 值点写 pmN；关键点标注开关在「更多设置→显示样式」"
+                    : "只决定 0 值点去向；关键点标注开关在「更多设置→显示样式」");
         }
 
         /// <summary>用户选择 0 高程去向：立刻写回设置并落盘，下一次采集即生效。</summary>
@@ -430,16 +488,18 @@ namespace CadSectionTool.UI
         {
             try
             {
-                using (CollectionOptionsForm dlg = new CollectionOptionsForm())
+                CollectionOptionsForm dlg = new CollectionOptionsForm();
+                AcadDialogHelper.ShowModeless(dlg, () =>
                 {
-                    if (AcadDialogHelper.ShowModal(dlg) == DialogResult.OK)
+                    if (dlg.DialogResult == DialogResult.OK)
                     {
                         LoadSettingsToUI();
                         Log("采集选项已保存：" +
                             CadSectionTool.Core.ZeroElevationChoice.LoggingText(
                                 SettingsService.Instance.Current.ZeroElevationMode));
                     }
-                }
+                    dlg.Dispose();
+                });
             }
             catch (Exception ex)
             {
@@ -519,8 +579,9 @@ namespace CadSectionTool.UI
                 // V3.7.0：采集前把当前 0 高程去向回显到日志，避免「面板选了却不知道有没有生效」。
                 ProfileStyleSettings curSettings = SettingsService.Instance.Current;
                 Log(CadSectionTool.Core.ZeroElevationChoice.LoggingText(curSettings.ZeroElevationMode) +
-                    "；采集方式=" + (curSettings.ByLayer ? "按图层" : "混合") +
+                    "；采集方式=" + (curSettings.ByLayer ? "按图层分别采集" : "一次选全部交点") +
                     "，钻孔=" + (curSettings.BoreholeEnabled ? "采集" : "不采集"));
+                Log(DescribeSourceMode(curSettings));
 
                 string collectMsg;
                 CadSectionTool.Utils.Logger.StartPhase("交点采集");
@@ -545,8 +606,9 @@ namespace CadSectionTool.UI
 
                 CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
                 SetCurrentData(sectionData);
+                Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
                 string elevLog = BuildElevationLog(sectionData, curSettings.ZeroElevationMode);
-                Log(collectMsg + " " + elevLog);
+                Log(DescribeSourceMode(curSettings) + "，" + collectMsg + " " + elevLog);
 
                 // A3 · 采集完成不再弹模态确认打断流程；下一步由步骤链在状态栏与日志中给出。
                 Log(CadSectionTool.Core.StepState.From(
@@ -650,7 +712,9 @@ namespace CadSectionTool.UI
 
                 CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
                 SetCurrentData(sectionData);
-                Log(collectMsg + " " + BuildElevationLog(sectionData,
+                Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
+                Log(DescribeSourceMode(SettingsService.Instance.Current) + "，" + collectMsg + " " +
+                    BuildElevationLog(sectionData,
                     SettingsService.Instance.Current.ZeroElevationMode));
 
                 // A3 · 逐点折线与选线共用同一条步骤引导，不再有第二处模态确认。
@@ -693,12 +757,12 @@ namespace CadSectionTool.UI
 
                 Log("打开数据编辑窗口...");
 
-                // 使用模态对话框显示编辑窗口
-                using (ProfileDataEditorForm form = new ProfileDataEditorForm(data))
+                // 非模态工作窗口：编辑窗打开期间 CAD 绘图区保持可操作。
+                ProfileDataEditorForm form = new ProfileDataEditorForm(data);
+                AcadDialogHelper.ShowModelessSingleton(form, () =>
                 {
-                    if (AcadDialogHelper.ShowModal(form) == DialogResult.OK && form.Confirmed)
+                    if (form.DialogResult == DialogResult.OK && form.Confirmed)
                     {
-                        // 保存修改后的数据
                         CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, form.ResultData);
                         SetCurrentData(form.ResultData);
                         Log($"数据已更新，当前 {form.ResultData.PointCount} 个交点。");
@@ -712,7 +776,8 @@ namespace CadSectionTool.UI
                     {
                         Log("已取消编辑，数据未修改。");
                     }
-                }
+                    form.Dispose();
+                });
             }
             catch (Exception ex)
             {
@@ -781,7 +846,7 @@ namespace CadSectionTool.UI
 
                     // SaveFileDialog 是系统通用对话框（CommonDialog），不是自定义 Form，
                     // 必须保留原生 ShowDialog；AutoCAD 的 ShowModalDialog 只接受 Form。
-                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                    if (AcadDialogHelper.ShowSystemDialog(dlg, this) == DialogResult.OK)
                     {
                         bool success = false;
                         ProfileStyleSettings s = SettingsService.Instance.Current;
@@ -873,14 +938,19 @@ namespace CadSectionTool.UI
             try
             {
                 Document doc = GetDoc();
-                using (SettingsForm dlg = new SettingsForm(doc))
+                SettingsForm dlg = new SettingsForm(doc);
+                // V3.41.1 · 从主面板进入设置窗时直接落在「CASS 采集源与取点」页，
+                // 让采集模式与间距/裁决参数在同一处可见，不再让用户逐页找。
+                dlg.SelectCollectionSourceTab();
+                AcadDialogHelper.ShowModelessSingleton(dlg, () =>
                 {
-                    if (AcadDialogHelper.ShowModal(dlg) == DialogResult.OK)
+                    if (dlg.DialogResult == DialogResult.OK)
                     {
                         LoadSettingsToUI();
                         Log("设置已保存。");
                     }
-                }
+                    dlg.Dispose();
+                });
             }
             catch (Exception ex)
             {
@@ -895,24 +965,36 @@ namespace CadSectionTool.UI
         {
             if (AcadDialogHelper.Confirm("确定重置当前剖面数据吗？") == DialogResult.Yes)
             {
-                // A2 · 重置必须同时清掉按文档缓存与会话状态；旧实现只清面板字段，
-                // GetCurrentDataFromDoc 依旧能从静态缓存把旧数据取回来。
-                CadSectionTool.Commands.SectionToolCommand.ClearCurrentSectionData(GetDoc());
-                _currentData = null;
-                dataGridView.Rows.Clear();
-                lblPointCount.Text = "共 0 个点";
-                if (_previewWindow != null && !_previewWindow.IsDisposed)
-                {
-                    try { _previewWindow.Close(); }
-                    catch (Exception ex) { CadSectionTool.Utils.Logger.Debug("关闭预览窗失败：" + ex.Message); }
-                }
-                _previewWindow = null;
-                UpdateEngineStatus();
-                RefreshStepState();
+                ClearCurrentDataCore();
                 Log("已重置当前图纸的数据、缓存与流程状态。" +
                     CadSectionTool.Core.StepState.From(
                         CadSectionTool.Core.SectionSession.Snapshot(CurrentSessionKey()), _busy).Hint);
             }
+        }
+
+        /// <summary>
+        /// 同时清掉面板表格、按文档实体缓存、会话流程状态与地质录入；
+        /// 「重置数据」与「采集源切换」共用，避免任何入口只清表层留下旧数据。
+        /// </summary>
+        private void ClearCurrentDataCore()
+        {
+            // A2 · 重置必须同时清掉按文档缓存与会话状态；旧实现只清面板字段，
+            // GetCurrentDataFromDoc 依旧能从静态缓存把旧数据取回来。
+            CadSectionTool.Commands.SectionToolCommand.ClearCurrentSectionData(GetDoc());
+            // V3.32.0 · 同步清空地质录入，避免再次选线后旧钻孔残留。
+            GeologyStore.Clear();
+            _currentData = null;
+            dataGridView.Rows.Clear();
+            lblPointCount.Text = "共 0 个点";
+            UpdateEmptyHint();
+            if (_previewWindow != null && !_previewWindow.IsDisposed)
+            {
+                try { _previewWindow.Close(); }
+                catch (Exception ex) { CadSectionTool.Utils.Logger.Debug("关闭预览窗失败：" + ex.Message); }
+            }
+            _previewWindow = null;
+            UpdateEngineStatus();
+            RefreshStepState();
         }
 
         /// <summary>
@@ -922,6 +1004,24 @@ namespace CadSectionTool.UI
         {
             // B2 · 帮助按角色分组，清单来自纯函数目录，不再与命令注册各写一份。
             Log(CadSectionTool.Core.CommandCatalog.HelpText());
+            // P0-2 · 日志只做速查；真正打开随包 HTML 手册并定位到主面板主题。
+            CadSectionTool.Utils.HelpLauncher.Open(CadSectionTool.Core.HelpTopics.FallbackTopic);
+        }
+
+        /// <summary>
+        /// P0-2 · F1 上下文帮助：主工作台内随时可按，按当前焦点控件定位主题；
+        /// 不抢占 CAD 命令行的 F1（仅在本窗体有键盘焦点时生效）。
+        /// </summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F1)
+            {
+                string topic = CadSectionTool.Core.HelpTopics.TopicForControl(ActiveControl == null ? "" : ActiveControl.Name);
+                Log("F1 帮助：" + topic);
+                CadSectionTool.Utils.HelpLauncher.Open(topic);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         #endregion
@@ -1062,7 +1162,7 @@ namespace CadSectionTool.UI
             return CadSectionTool.Core.LightPreflight.Run(dist, elev, has);
         }
 
-        /// <summary>面板成图：让渡编辑器取插入点，再统一调用 QP 定稿链成图入口。</summary>
+        /// <summary>面板成图：默认手动指定插入点，勾选自动落点后才取视图中心。</summary>
         private void GenerateFromPanel(Document doc)
         {
             // B3 · 每次出图前跑一次轻量体检（纯函数、不碰 CAD、不写文件）。
@@ -1081,18 +1181,29 @@ namespace CadSectionTool.UI
                 Log("用户确认仍按当前数据出图。");
             }
 
-            Log("请在 CAD 中指定剖面图插入位置...");
-            PromptPointOptions ppo = new PromptPointOptions("\n请指定剖面图插入位置（左下角点）:");
-            ppo.AllowNone = false;
-            PromptPointResult ppr = AcadDialogHelper.RunEditorPrompt(this,
-                () => doc.Editor.GetPoint(ppo));
-            if (ppr.Status != PromptStatus.OK)
+            // R2 · 默认手动指定插入点；只有设置项勾选自动落点才取视图中心。
+            int insertMode = CadSectionTool.Services.SettingsService.Instance.Current.InsertPointMode;
+            Point3d insertPt;
+            if (CadSectionTool.Core.InsertionPointPolicy.ShouldPrompt(insertMode))
             {
-                Log("用户取消了插入点选择。");
-                return;
+                Log("请在 CAD 中指定剖面图插入位置...");
+                PromptPointOptions ppo = new PromptPointOptions("\n请指定剖面图插入位置（左下角点）:");
+                ppo.AllowNone = false;
+                PromptPointResult ppr = AcadDialogHelper.RunEditorPrompt(this,
+                    () => doc.Editor.GetPoint(ppo));
+                if (ppr.Status != PromptStatus.OK)
+                {
+                    Log("用户取消了插入点选择。");
+                    return;
+                }
+                insertPt = ppr.Value;
             }
-
-            Point3d insertPt = ppr.Value;
+            else
+            {
+                Point2d center = doc.Editor.GetCurrentView().CenterPoint;
+                insertPt = new Point3d(center.X, center.Y, 0.0);
+                Log("当前为自动落点：视图中心（更多设置→采集参数可切回手动）。");
+            }
             Log($"插入点：({insertPt.X:F2}, {insertPt.Y:F2})，正在生成剖面图...");
             string genMsg;
             CadSectionTool.Utils.Logger.StartPhase("成图");
@@ -1179,6 +1290,20 @@ namespace CadSectionTool.UI
             for (int i = 0; i < _currentData.PointCount; i++)
                 if (!_currentData.Points[i].HasElevationValue) zeroCount++;
             lblPointCount.Text = $"共 {_currentData.PointCount} 个点 / 0 值 {zeroCount}";
+            UpdateEmptyHint();
+        }
+
+        /// <summary>U-3 · 交点表空态叠加提示显隐与定位（只读展示，不改表格数据/列）。</summary>
+        private void UpdateEmptyHint()
+        {
+            if (lblEmptyHint == null || dataGridView == null) return;
+            bool empty = dataGridView.Rows.Count == 0;
+            lblEmptyHint.Visible = empty;
+            if (!empty) return;
+            lblEmptyHint.Location = new System.Drawing.Point(
+                dataGridView.Left + 4,
+                dataGridView.Top + Math.Max(4, (dataGridView.Height - 40) / 2));
+            lblEmptyHint.Size = new System.Drawing.Size(dataGridView.Width - 8, 40);
         }
 
         /// <summary>
@@ -1192,6 +1317,36 @@ namespace CadSectionTool.UI
                 string timestamp = DateTime.Now.ToString("HH:mm:ss");
                 txtLog.AppendText($"[{timestamp}] {message}\r\n");
                 txtLog.ScrollToCaret();
+                // U-7 · 同步「最新消息」摘要行：取本条全文，置于日志区顶部常显，
+                // 解决日志只露出一行且行尾被裁、看不到关键引导语的问题。
+                if (lblLogLatest != null)
+                {
+                    lblLogLatest.Text = "最新：" + message;
+                    if (_logTip != null) _logTip.SetToolTip(lblLogLatest, message);
+                }
+            });
+        }
+
+        /// <summary>U-5 · 参数即时保存回执：状态栏短暂显示，不改 SettingsService 保存语义。</summary>
+        private void ShowSaveToast(string text)
+        {
+            AcadDialogHelper.SafeInvoke(this, () =>
+            {
+                if (stsLabel == null) return;
+                if (_saveToastTimer == null)
+                {
+                    _saveToastTimer = new System.Windows.Forms.Timer();
+                    _saveToastTimer.Interval = 2200;
+                    _saveToastTimer.Tick += (s, e) =>
+                    {
+                        _saveToastTimer.Stop();
+                        RefreshStepState();
+                    };
+                }
+                stsLabel.Text = text + "　（" + DateTime.Now.ToString("HH:mm:ss") + "）";
+                stsLabel.ToolTipText = text;
+                _saveToastTimer.Stop();
+                _saveToastTimer.Start();
             });
         }
         /// <summary>
@@ -1253,6 +1408,10 @@ namespace CadSectionTool.UI
         private CheckBox chkAnnotationPalette;
         private Button btnSettings;
         private Button btnCollectOptions;
+        // V3.41.1 · 采集模式快捷入口：与设置窗「CASS 采集源与取点」页的 SourceMode 同源，
+        // 主面板直接可见可改，避免新模式藏在设置窗最底部而用户找不到。
+        private Label lblSourceMode;
+        private ComboBox cmbSourceMode;
 
         // V3.22.0：F1 标尺精度四项直接在主面板设置（高程/距离标尺间隔、刻度数字小数位、自动推荐间隔），
         // 不再进「参数设置」。标签 + 数值框 + 复选框。
@@ -1271,11 +1430,14 @@ namespace CadSectionTool.UI
         private Label lblZeroMode;
         private ComboBox cmbZeroMode;
         private Label lblZeroHint;
+        private ToolTip _zeroHintTip;
         private bool _loadingUi;
 
         private GroupBox grpData;
         private DataGridView dataGridView;
         private Label lblPointCount;
+        // U-3 · 交点表空态叠加提示：0 行时覆盖在表格上，有数据时隐藏。只读叠加，不改列集合。
+        private Label lblEmptyHint;
         private Button btnPreview;
         private Button btnReverse;
         private Button btnExport;
@@ -1285,9 +1447,15 @@ namespace CadSectionTool.UI
         private Button btnReset;
         private Button btnHelp;
         private Button btnGeology;
+        // V3.42.4 · 折叠卡已移除：参数区固定完整展示，不再提供简易/完整切换。
 
         private GroupBox grpLog;
         private TextBox txtLog;
+        // U-7 · 日志区顶部「最新消息」摘要行：显示最后一条日志全文，解决日志只露出一行且行尾被裁的问题。
+        private Label lblLogLatest;
+        private ToolTip _logTip;
+        // U-5 · 参数即时保存回执：保存成功后在状态栏短暂显示「参数已保存」。
+        private System.Windows.Forms.Timer _saveToastTimer;
         private UI.PreviewForm _previewWindow;
         private EventHandler _settingsChangedHandler;
 
@@ -1316,8 +1484,21 @@ namespace CadSectionTool.UI
             // B1 · 设置版本递增后同步到当前会话；已出图的图面随即被标为需重新出图。
             string key = CurrentSessionKey();
             CadSectionTool.Core.SectionSession.SetSettingsVersion(key, SettingsService.Instance.Version);
+            // V3.41.3 · 采集源改变意味着旧点集口径已失效：必须连同缓存和流程状态一起清，
+            // 不能只改表头却继续用旧数据出图/导出。该方法覆盖主面板下拉、设置窗与命令行三个入口。
+            int currentMode = CadSectionTool.Core.CassEnumGuard.SourceModeToIndex(
+                CadSectionTool.Core.CassEnumGuard.SourceModeForUi(SettingsService.Instance.Current.SourceMode));
+            bool sourceChanged = CadSectionTool.Core.SectionSession
+                .ShouldInvalidateOnSourceChange(_lastSourceMode, currentMode);
+            _lastSourceMode = currentMode;
             AcadDialogHelper.SafeInvoke(this, () =>
             {
+                if (sourceChanged)
+                {
+                    ClearCurrentDataCore();
+                    Log("采集源已切换，" + DescribeSourceMode(SettingsService.Instance.Current) +
+                        "。旧采集数据已清空，请重新选择剖面线采集。");
+                }
                 var data = GetCurrentDataFromDoc(GetDoc());
                 if (data != null && _previewWindow != null && !_previewWindow.IsDisposed)
                     _previewWindow.UpdateData(data);
@@ -1351,8 +1532,94 @@ namespace CadSectionTool.UI
                     numRulerTickDigits.Value = ClampRulerTickInt(s.RulerTickDigits, numRulerTickDigits);
                     chkAutoTick.Checked = s.AutoTickInterval;
                 }
+                SyncSourceModeFromSettings();
+                UpdateSourceModeHint();
             }
             finally { _loadingUi = false; }
+        }
+
+        /// <summary>
+        /// V3.41.1 · 采集模式双入口同源：设置窗/命令行改动 SourceMode 后回读主面板下拉。
+        /// 用 _loadingUi 拦截事件，避免把「回读」当成「用户改了」再次写盘。
+        /// </summary>
+        private void SyncSourceModeFromSettings()
+        {
+            if (cmbSourceMode == null) return;
+            ProfileStyleSettings s = SettingsService.Instance.Current;
+            if (s == null) return;
+            int idx = CadSectionTool.Core.CassEnumGuard.SourceModeToIndex(
+                CadSectionTool.Core.CassEnumGuard.SourceModeForUi(s.SourceMode));
+            if (cmbSourceMode.SelectedIndex != idx) cmbSourceMode.SelectedIndex = idx;
+        }
+
+        /// <summary>模式切换后的语义提示：表名、空态、日志一致性，避免"切了模式但界面还是交点口径"。</summary>
+        private void UpdateSourceModeHint()
+        {
+            // V3.41.2 · 三态：0 等高线交点 / 1 CASS 高程点 / 2 混合，非法索引由枚举护栏回落默认 0。
+            int mode = cmbSourceMode == null ? 0 :
+                CadSectionTool.Core.CassEnumGuard.SourceModeToIndex(
+                    CadSectionTool.Core.CassEnumGuard.SourceModeFromIndex(cmbSourceMode.SelectedIndex));
+            if (grpData != null)
+                grpData.Text = mode == 1 ? "高程点数据预览（CASS）" :
+                               mode == 2 ? "高程点数据预览（混合）" : "交点数据预览";
+            // V3.41.4 · 0 高程处理只作用于等高线链：CASS 模式高程来自注记/实体 Z，
+            // 保留设置但禁用并明示不适用；混合模式仍作用于等高线链，保持可用。
+            if (grpZero != null)
+            {
+                bool contourZeroUsed = mode != 1;
+                grpZero.Enabled = contourZeroUsed;
+                grpZero.Text = contourZeroUsed
+                    ? "0 高程点处理（无高程值的交点）"
+                    : "0 高程点处理（CASS 模式不适用）";
+            }
+            if (lblEmptyHint != null)
+            {
+                if (mode == 1)
+                    lblEmptyHint.Text = "暂无数据，请先选剖面线（CASS 高程点）";
+                else if (mode == 2)
+                    lblEmptyHint.Text = "暂无数据，请先选剖面线（混合采集）";
+                else
+                    lblEmptyHint.Text = "暂无交点数据，请先在图上选择剖面线（或点「逐点拾取折线」）";
+                UpdateEmptyHint();
+            }
+        }
+
+        private void CmbSourceMode_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_loadingUi || cmbSourceMode == null || cmbSourceMode.SelectedIndex < 0) return;
+            int mode = (int)CadSectionTool.Core.CassEnumGuard.SourceModeFromIndex(cmbSourceMode.SelectedIndex);
+            ProfileStyleSettings s = SettingsService.Instance.Current;
+            if (s == null || s.SourceMode == mode) { UpdateSourceModeHint(); return; }
+            s.SourceMode = mode;
+            SettingsService.Instance.Save();
+            if (mode == 2)
+                Log("采集模式：混合（等高线交点 + CASS 高程点按里程桶合并，实测点优先）。请重新选择剖面线采集。");
+            else if (mode == 1)
+                Log("采集模式：CASS 高程点（严格 GC200/GCD/SOUTH；间距与裁决在「采集选项...」同页调整）。请重新选择剖面线采集。");
+            else
+                Log("采集模式：等高线交点（原默认流程）。请重新选择剖面线采集。");
+            UpdateSourceModeHint();
+        }
+
+        /// <summary>采集开始时把当前采集源与关键口径写进日志，供用户核对本次采集依据。</summary>
+        private string DescribeSourceMode(ProfileStyleSettings s)
+        {
+            if (s == null) return "采集源：等高线交点（默认）";
+            CadSectionTool.Core.SectionSourceMode src =
+                CadSectionTool.Core.CassEnumGuard.SourceModeForUi(s.SourceMode);
+            if (src == CadSectionTool.Core.SectionSourceMode.ContourIntersection)
+                return "采集源：等高线交点（默认）";
+            string rule = s.CassPickRule == 2 ? "范围内全部点" :
+                          s.CassPickRule == 0 ? "线上点" : "按间距站位最近点";
+            // V3.41.3 · 结合模式按实际设置回显：选了「只认注记」就不能再说「+Z为辅」。
+            int combine = (int)CadSectionTool.Core.CassEnumGuard.CombineMode(s.CassCombineMode);
+            string combineText = combine == 1 ? "只认注记" :
+                                 combine == 2 ? "只认实体Z" :
+                                 combine == 3 ? "注记优先+Z为辅（逐点裁决档未开放）" :
+                                 "注记优先+Z为辅";
+            if (src == CadSectionTool.Core.SectionSourceMode.Hybrid)
+                return "采集源：混合（等高线交点 + CASS 高程点按里程桶合并，" + rule + "，" + combineText + "）";
+            return "采集源：CASS 高程点（" + rule + "，" + combineText + "）";
         }
 
         /// <summary>主面板快捷勾选统一写全局、落盘、广播；加载/回读时由 _loadingUi 拦截。</summary>
@@ -1387,6 +1654,8 @@ namespace CadSectionTool.UI
             this.chkAnnotationPalette = new System.Windows.Forms.CheckBox();
             this.btnSettings = new System.Windows.Forms.Button();
             this.btnCollectOptions = new System.Windows.Forms.Button();
+            this.lblSourceMode = new System.Windows.Forms.Label();
+            this.cmbSourceMode = new System.Windows.Forms.ComboBox();
             this.lblRulerTickY = new System.Windows.Forms.Label();
             this.numRulerTickY = new System.Windows.Forms.NumericUpDown();
             this.lblRulerTickX = new System.Windows.Forms.Label();
@@ -1399,6 +1668,7 @@ namespace CadSectionTool.UI
             this.lblZeroMode = new System.Windows.Forms.Label();
             this.cmbZeroMode = new System.Windows.Forms.ComboBox();
             this.lblZeroHint = new System.Windows.Forms.Label();
+            this._zeroHintTip = new System.Windows.Forms.ToolTip();
 
             this.grpData = new System.Windows.Forms.GroupBox();
             this.dataGridView = new System.Windows.Forms.DataGridView();
@@ -1424,13 +1694,17 @@ namespace CadSectionTool.UI
             this.grpAction.SuspendLayout();
             this.grpTools.SuspendLayout();
             this.grpLog.SuspendLayout();
-            this.Font = new System.Drawing.Font("微软雅黑", 9F);
+            this.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             this.SuspendLayout();
 
             // grpAction - 核心操作步骤（三步工作流）
-            this.grpAction.Text = "剖面生成步骤";
+            // UI 体检 H1（2026-12-21）：停靠态 Form.Text 被 AutoCAD PaletteSet 标题栏吞掉，
+            // 用户加载后看不到版本号。构建号并入最顶部分组标题，停靠/独立两种承载均常驻可见。
+            this.grpAction.Text = "剖面生成步骤 · v3.39.0.21";
             this.grpAction.Location = new System.Drawing.Point(5, 5);
             this.grpAction.Size = new System.Drawing.Size(450, 85);
+            // U-6 · 主工作区标题加粗，辅助区（工具/日志）保持常规，建立分区层级。
+            this.grpAction.Font = new System.Drawing.Font(this.Font, System.Drawing.FontStyle.Bold);
 
             // V3.11：步骤链改由底部状态栏统一呈现（5 步 + 顺序解锁），
             // 不再用 grpAction 内静态 ①②③ 标签，避免与"采集/后处理"的真实流程对不上。
@@ -1448,6 +1722,14 @@ namespace CadSectionTool.UI
             btnGenerate.Text = "生成剖面";
             btnGenerate.Location = new System.Drawing.Point(320, 42);
             btnGenerate.Size = new System.Drawing.Size(120, 32);
+            // U-1 · 主流程终点动作做视觉强调；三按钮尺寸仍由 ApplyActionContentLayout 等宽给出，
+            // 只改视觉权重（主按钮实底 + 加粗），不改事件接线。
+            btnGenerate.FlatStyle = FlatStyle.Flat;
+            btnGenerate.FlatAppearance.BorderSize = 1;
+            btnGenerate.FlatAppearance.BorderColor = CadSectionTool.Core.UiDesignTokens.Accent;
+            btnGenerate.BackColor = CadSectionTool.Core.UiDesignTokens.Accent;
+            btnGenerate.ForeColor = CadSectionTool.Core.UiDesignTokens.Canvas;
+            btnGenerate.Font = new System.Drawing.Font(this.Font, System.Drawing.FontStyle.Bold);
             btnGenerate.Click += new EventHandler(btnGenerate_Click);
 
             // V3.12.0：原 QPM 命令的「命令行逐点拾取折线」搬进主面板，
@@ -1510,7 +1792,7 @@ namespace CadSectionTool.UI
                 Location = new System.Drawing.Point(10, 48),
                 Size = new System.Drawing.Size(340, 20),
                 AutoEllipsis = true,
-                ForeColor = System.Drawing.Color.Gray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
 
             lblRulerMin = new Label
@@ -1562,14 +1844,15 @@ namespace CadSectionTool.UI
                 Location = new System.Drawing.Point(258, 60),
                 Size = new System.Drawing.Size(212, 20),
                 AutoEllipsis = true,
-                ForeColor = System.Drawing.Color.DarkSlateGray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
 
-            chkAnnotationPalette.Text = "启用图名与比例尺注记布局（默认关）";
+            // UI 审查 M1：400px 下长文案被 AutoEllipsis 截断，缩短显示文本并把完整含义交给 tooltip。
+            chkAnnotationPalette.Text = "图名与比例尺注记（默认关）";
             chkAnnotationPalette.Location = new System.Drawing.Point(10, 82);
             chkAnnotationPalette.Size = new System.Drawing.Size(430, 22);
             chkAnnotationPalette.AutoEllipsis = true;
-            chkAnnotationPalette.ForeColor = System.Drawing.Color.DarkSlateGray;
+            chkAnnotationPalette.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
             chkAnnotationPalette.CheckedChanged += (s, e) =>
                 PaletteToggleCommit(x => x.AnnotationEnabled,
                     (x, v) => x.AnnotationEnabled = v, chkAnnotationPalette.Checked,
@@ -1584,6 +1867,22 @@ namespace CadSectionTool.UI
             btnCollectOptions.Location = new System.Drawing.Point(360, 154);
             btnCollectOptions.Size = new System.Drawing.Size(85, 24);
             btnCollectOptions.Click += new EventHandler(btnCollectOptions_Click);
+
+            // V3.41.1 · 采集模式：默认等高线交点，与设置窗同一份 SourceMode。
+            // 放在按钮行左侧空白处，不占用原有任何一行，也不改 PanelLayoutEngine 的锁定布局。
+            lblSourceMode.Text = "采集模式";
+            lblSourceMode.Location = new System.Drawing.Point(10, 155);
+            lblSourceMode.Size = new System.Drawing.Size(58, 20);
+            cmbSourceMode.Items.AddRange(new object[]
+            {
+                "等高线交点（默认）",
+                "CASS 高程点",
+                "混合（等高线+CASS）"
+            });
+            cmbSourceMode.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbSourceMode.Location = new System.Drawing.Point(70, 152);
+            cmbSourceMode.Size = new System.Drawing.Size(170, 22);
+            cmbSourceMode.SelectedIndexChanged += new EventHandler(CmbSourceMode_SelectedIndexChanged);
 
             this.grpScale.Controls.Add(lblMapScale);
             this.grpScale.Controls.Add(txtMapScale);
@@ -1602,6 +1901,8 @@ namespace CadSectionTool.UI
             this.grpScale.Controls.Add(chkAnnotationPalette);
             this.grpScale.Controls.Add(btnSettings);
             this.grpScale.Controls.Add(btnCollectOptions);
+            this.grpScale.Controls.Add(lblSourceMode);
+            this.grpScale.Controls.Add(cmbSourceMode);
 
             // V3.22.0 · F1 标尺精度：直接在主面板设置，与「参数设置」解耦（主面板成为唯一写入口）。
             lblRulerTickY.Text = "高程标尺间隔(m):";
@@ -1650,9 +1951,12 @@ namespace CadSectionTool.UI
             // 初始尺寸保留定稿口径（D7 护栏）；运行时一律由 ZeroLayout 显式覆盖为新布局。
             lblZeroHint.Location = new System.Drawing.Point(10, 52);
             lblZeroHint.Size = new System.Drawing.Size(430, 34);
+            // U-8 · 说明宽度由 ZeroLayout 按父容器实际宽度给出（文案逐字不变）。
+            // 保留 AutoEllipsis=true 以匹配探针「设计内截断」白名单；全文另由 _zeroHintTip
+            // 悬停提供（UpdateZeroHint 内设置），窄宽不溢出、宽侧可读全，不破坏 textOverflow 审计。
             lblZeroHint.AutoEllipsis = true;
-            lblZeroHint.ForeColor = System.Drawing.Color.DarkSlateGray;
-            lblZeroHint.Font = new System.Drawing.Font("微软雅黑", 8F);
+            lblZeroHint.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            lblZeroHint.Font = CadSectionTool.Core.UiDesignTokens.SecondaryFont();
 
             this.grpZero.Controls.Add(lblZeroMode);
             this.grpZero.Controls.Add(cmbZeroMode);
@@ -1662,6 +1966,19 @@ namespace CadSectionTool.UI
             this.grpData.Text = "交点数据预览";
             this.grpData.Location = new System.Drawing.Point(5, 379);
             this.grpData.Size = new System.Drawing.Size(450, 200);
+            this.grpData.Font = new System.Drawing.Font(this.Font, System.Drawing.FontStyle.Bold);
+
+            // U-3 · 空态提示：覆盖在表格区域中心，0 行时可见，有交点数据时隐藏。
+            // 只作叠加展示，不改 DataGridView 列集合/绑定/列宽逻辑。
+            lblEmptyHint = new Label
+            {
+                Text = "暂无交点数据，请先在图上选择剖面线（或点「逐点拾取折线」）",
+                TextAlign = System.Drawing.ContentAlignment.MiddleCenter,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
+                BackColor = CadSectionTool.Core.UiDesignTokens.Canvas,
+                AutoSize = false,
+                Visible = true
+            };
 
             dataGridView.Location = new System.Drawing.Point(10, 20);
             dataGridView.Size = new System.Drawing.Size(430, 135);
@@ -1681,7 +1998,7 @@ namespace CadSectionTool.UI
             // V3.7.0：把「点类」与「高程状态」摆进主面板预览表。
             // 高程状态列用 ZeroElevationChoice.PointStateText 同时表达
             // 「有真实高程值 / 0 值高程」和来源标记，只看 0.00 不再分不清。
-            dataGridView.Columns.Add("colIdx", "序号");
+            dataGridView.Columns.Add("colIdx", "#");   // UI 审查 M1：窄面板列头不再被裁成「序…」
             dataGridView.Columns.Add("colDist", "距离");
             dataGridView.Columns.Add("colElev", "高程");
             dataGridView.Columns.Add("colX", "X");
@@ -1700,7 +2017,7 @@ namespace CadSectionTool.UI
             lblPointCount.Text = "共 0 个点";
             lblPointCount.Location = new System.Drawing.Point(10, 160);
             lblPointCount.Size = new System.Drawing.Size(150, 18);
-            lblPointCount.ForeColor = System.Drawing.Color.Gray;
+            lblPointCount.ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary;
 
             btnPreview.Text = "预览";
             btnPreview.Location = new System.Drawing.Point(165, 158);
@@ -1713,19 +2030,22 @@ namespace CadSectionTool.UI
                     Log("没有数据可预览。");
                     return;
                 }
-                if (_previewWindow == null || _previewWindow.IsDisposed)
+                // 非模态预览窗：打开期间 CAD 绘图区保持可操作；关闭回调清引用并写预览标记。
+                if (_previewWindow != null && !_previewWindow.IsDisposed)
                 {
-                    _previewWindow = new PreviewForm(data.Clone());
-                    AcadDialogHelper.ShowModeless(_previewWindow);
+                    try { _previewWindow.Close(); _previewWindow.Dispose(); }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("关闭旧预览窗失败：" + ignoredEx.Message); }
                 }
-                else
+                PreviewForm preview = new PreviewForm(data.Clone());
+                _previewWindow = preview;
+                AcadDialogHelper.ShowModeless(preview, () =>
                 {
-                    _previewWindow.UpdateData(data);
-                    _previewWindow.BringToFront();
-                }
-                // C2 · 预览标记写入会话，QpProfileEngine.Draw 的预览确认分支复用同一标记。
-                CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
-                RefreshStepState();
+                    if (_previewWindow == preview) _previewWindow = null;
+                    // C2 · 预览标记写入会话，QpProfileEngine.Draw 的预览确认分支复用同一标记。
+                    CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
+                    AcadDialogHelper.SafeInvoke(this, () => RefreshStepState());
+                    preview.Dispose();
+                });
             };
 
             btnReverse.Text = "反向";
@@ -1757,6 +2077,7 @@ namespace CadSectionTool.UI
             btnStats.Click += new EventHandler(btnStats_Click);
 
             this.grpData.Controls.Add(dataGridView);
+            this.grpData.Controls.Add(lblEmptyHint);
             this.grpData.Controls.Add(lblPointCount);
             this.grpData.Controls.Add(btnPreview);
             this.grpData.Controls.Add(btnReverse);
@@ -1803,9 +2124,11 @@ namespace CadSectionTool.UI
                                 terrain.Add(new TerrainNode(p.Distance, p.Elevation));
                     GeologyStore.SetTerrain(terrain);
                 }
-                using (var dlg = new GeologyManagerForm())
+                var dlg = new GeologyManagerForm();
+                // 非模态工作窗口：地质工具箱打开期间 CAD 绘图区保持可操作。
+                AcadDialogHelper.ShowModelessSingleton(dlg, () =>
                 {
-                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                    if (dlg.DialogResult == DialogResult.OK)
                     {
                         int layers = 0;
                         foreach (var b in GeologyStore.Boreholes)
@@ -1816,7 +2139,8 @@ namespace CadSectionTool.UI
                         if (_previewWindow != null && !_previewWindow.IsDisposed && d != null)
                             _previewWindow.UpdateData(d);
                     }
-                }
+                    dlg.Dispose();
+                });
             };
 
             this.grpTools.Controls.Add(btnReset);
@@ -1828,12 +2152,13 @@ namespace CadSectionTool.UI
             lblEngine.Size = new System.Drawing.Size(430, 20);
             lblEngine.AutoEllipsis = true;
             lblEngine.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            lblEngine.ForeColor = System.Drawing.Color.DarkSlateGray;
-            lblEngine.Font = new System.Drawing.Font("微软雅黑", 8F);
+            lblEngine.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            lblEngine.Font = CadSectionTool.Core.UiDesignTokens.SecondaryFont();
             this.grpTools.Controls.Add(lblEngine);
 
             // grpLog - 操作日志
-            this.grpLog.Text = "操作日志";
+            // U-7 · 标题末尾加最新消息方向标识，与顶部摘要行呼应。
+            this.grpLog.Text = "操作日志　↓最新";
             // V3.20.6：与 UiLayoutPolicy.LogTop / DefaultLogHeight 同源，避免首帧旧坐标闪一下。
             this.grpLog.Location = new System.Drawing.Point(
                 CadSectionTool.Core.UiLayoutPolicy.GroupInset,
@@ -1842,18 +2167,34 @@ namespace CadSectionTool.UI
                 CadSectionTool.Core.UiLayoutPolicy.DefaultClientWidth - 2 * CadSectionTool.Core.UiLayoutPolicy.GroupInset,
                 CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight);
 
+            // U-7 · 「最新消息」摘要行常显在日志区顶部，方向标识写进标题。
+            _logTip = new ToolTip();
+            lblLogLatest = new Label
+            {
+                Dock = System.Windows.Forms.DockStyle.Top,
+                Height = 22,
+                Padding = new System.Windows.Forms.Padding(8, 2, 8, 0),
+                AutoSize = false,
+                AutoEllipsis = true,
+                Text = "最新：（暂无日志）",
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
+            };
+
             txtLog.Dock = System.Windows.Forms.DockStyle.Fill;
             txtLog.Margin = new System.Windows.Forms.Padding(10, 4, 10, 10);
             txtLog.Multiline = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
             txtLog.ReadOnly = true;
-            txtLog.BackColor = System.Drawing.Color.White;
-            txtLog.Font = new System.Drawing.Font("Consolas", 9F);
+            txtLog.BackColor = CadSectionTool.Core.UiDesignTokens.Canvas;
+            txtLog.Font = CadSectionTool.Core.UiDesignTokens.MonoFont();
 
+            // Dock Z 序：txtLog(Fill) 先加、摘要行(Top) 后加，摘要行贴顶、日志吃满下方。
             this.grpLog.Controls.Add(txtLog);
+            this.grpLog.Controls.Add(lblLogLatest);
 
             // V3.11：底部状态栏呈现 5 步链与顺序解锁状态，让流程"环环相扣"可见。
             this.stsStatus = new System.Windows.Forms.StatusStrip();
+            this.stsStatus.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             this.stsStatus.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.stsStatus.SizingGrip = false;
             this.stsStatus.ShowItemToolTips = true;
@@ -1867,15 +2208,22 @@ namespace CadSectionTool.UI
             this.stsSteps.AutoSize = false;
             this.stsSteps.Width = 186;
             this.stsSteps.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.stsSteps.Text = "①选线 ②采集 ③预览 ④出图 ⑤后处理";
+            // A11 步骤对齐（V3.42.1）：4 步与真实按钮一一对应，去掉"②采"虚步
+            // （采集在选线时自动完成，没有独立按钮）。4 步在固定 186px 内完整呈现。
+            this.stsSteps.Text = "①选线 ②编辑 ③预览 ④出图";
             this.stsHost = new System.Windows.Forms.ToolStripStatusLabel();
             this.stsHost.Name = "stsHost";
             this.stsHost.AutoSize = false;
             this.stsHost.Width = 132;
             this.stsHost.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.stsHost.ForeColor = System.Drawing.Color.DarkSlateGray;
+            this.stsHost.ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary;
             this.stsHost.Text = CadSectionTool.UI.MainPaletteHost.ModeText;
+            // UI 审查 M1：状态栏两段固定宽度文本在窄面板被裁，ShowItemToolTips 已开，补齐完整值通道。
+            this.stsSteps.ToolTipText = "①选线→②编辑数据→③预览→④生成剖面（导出/统计在出图后）";
+            this.stsHost.ToolTipText = this.stsHost.Text;
             this.stsStatus.Items.Add(this.stsSteps);
+            // UI 体检 P1：分隔符阻断「步骤链末尾 + 提示语」的视觉粘连（如「⑤后请先选剖面线」误读）。
+            this.stsStatus.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             this.stsStatus.Items.Add(this.stsLabel);
             this.stsStatus.Items.Add(this.stsHost);
 
@@ -1912,6 +2260,11 @@ namespace CadSectionTool.UI
             // 而分组是未缩放的固定高度，差值全灌进日志框。日志封顶后把窗体自身收紧到内容高度。
             this.Shown += (s, e) => CompactStandaloneHeight();
             ApplyCompactLayout();
+            // M-1 · 400px 下限宽度时长说明被 AutoEllipsis 截断；所有控件已实例化后挂完整文本 tooltip。
+            // 不新增字号（UiDesignTokens 仅 8/9 两档），只提供悬停看全文的通道。
+            _zeroHintTip.SetToolTip(lblScaleHint, CadSectionTool.Core.QuickTuningPolicy.ScaleHint);
+            _zeroHintTip.SetToolTip(lblEffectiveRange, "有效高程范围：选线后自动带出当前坡面的高程上下界");
+            _zeroHintTip.SetToolTip(chkAnnotationPalette, "启用图名与比例尺注记布局（默认关）：成图时额外生成图名与比例尺注记。");
 
             this.grpAction.ResumeLayout(false);
             this.grpScale.ResumeLayout(false);
@@ -2074,6 +2427,36 @@ namespace CadSectionTool.UI
             LayoutControl(lblRulerTickDigits, r[21].X, r[21].Y, r[21].W, r[21].H);
             LayoutControl(numRulerTickDigits, r[22].X, r[22].Y, r[22].W, r[22].H);
             LayoutControl(chkAutoTick, r[23].X, r[23].Y, r[23].W, r[23].H);
+            // V3.41.1 · 采集模式占用按钮行左侧原有空白，三个既有按钮位置完全不动。
+            // 窄面板时按可用宽度退让：先缩下拉、再隐藏标签，始终不与「更多设置」压盖。
+            int pad = 8;
+            int leftAvail = r[15].X - pad - 8;
+            int modeY = r[15].Y;
+            if (lblSourceMode != null && cmbSourceMode != null)
+            {
+                if (leftAvail >= 232)
+                {
+                    lblSourceMode.Visible = true;
+                    lblSourceMode.Text = "采集模式";
+                    cmbSourceMode.Visible = true;
+                    LayoutControl(lblSourceMode, pad + 2, modeY + 3, 58, 20);
+                    LayoutControl(cmbSourceMode, pad + 64, modeY, 170, 22);
+                }
+                else if (leftAvail >= 120)
+                {
+                    // 停靠面板约 394px：标签缩写为「模式」，下拉框保留全宽可读文字。
+                    lblSourceMode.Visible = true;
+                    lblSourceMode.Text = "模式";
+                    cmbSourceMode.Visible = true;
+                    LayoutControl(lblSourceMode, pad, modeY + 3, 32, 20);
+                    LayoutControl(cmbSourceMode, pad + 36, modeY, leftAvail - 36, 22);
+                }
+                else
+                {
+                    lblSourceMode.Visible = false;
+                    cmbSourceMode.Visible = false;
+                }
+            }
         }
 
         /// <summary>V3.20.2：0 高程分组内部按纯函数 ZeroLayout 排布。</summary>
@@ -2089,8 +2472,16 @@ namespace CadSectionTool.UI
         private void ApplyToolsContentLayout(int contentW)
         {
             CadSectionTool.Core.Rect[] r = CadSectionTool.Core.PanelLayoutEngine.ToolsLayout(contentW);
-            LayoutControl(btnReset, r[0].X, r[0].Y, r[0].W, r[0].H);
-            LayoutControl(btnHelp, r[1].X, r[1].Y, r[1].W, r[1].H);
+            // R2/P2-3 · 三个工具按钮统一由 ToolsButtonRow 给出，与探针 ProbeForm.cs:548 同口径。
+            // 旧实现只用 r[0]/r[1] 摆 btnReset/btnHelp（Y=ToolsLayout 的 22），却漏掉 btnGeology，
+            // 导致地质按钮停在初始化时的 ToolsRowYProduct(12)，与另两按钮垂直错位 10px 且压回
+            // V3.20.5 已修复的 GroupBox 标题带。探针截图三按钮齐整 Y=22，故门禁一直漏检该产品态 bug。
+            // 这里只改调用处，不动被 UI_LAYOUT_AUDIT / F1 / I19 锁定的 PanelLayoutEngine 常量。
+            CadSectionTool.Core.Rect[] row = CadSectionTool.Core.PanelLayoutEngine.ToolsButtonRow(
+                3, CadSectionTool.Core.PanelLayoutEngine.ToolsRowYProbe);
+            LayoutControl(btnReset, row[0].X, row[0].Y, row[0].W, row[0].H);
+            LayoutControl(btnHelp, row[1].X, row[1].Y, row[1].W, row[1].H);
+            LayoutControl(btnGeology, row[2].X, row[2].Y, row[2].W, row[2].H);
             LayoutControl(lblEngine, r[2].X, r[2].Y, r[2].W, r[2].H);
         }
 
@@ -2106,6 +2497,7 @@ namespace CadSectionTool.UI
             if (btnExport != null) LayoutControl(btnExport, r[4].X, r[4].Y, r[4].W, r[4].H);
             if (btnStats != null) LayoutControl(btnStats, r[5].X, r[5].Y, r[5].W, r[5].H);
             ApplyGridColumnWidths();
+            UpdateEmptyHint();
         }
 
         /// <summary>V3.20.0：按客户端坐标直接摆放控件，避免锚点塌陷。</summary>
@@ -2130,7 +2522,11 @@ namespace CadSectionTool.UI
         /// <summary>由可停靠宿主在创建成功后回写真实承载方式，状态栏不再显示错值。</summary>
         public void SetHostMode(string modeText)
         {
-            if (stsHost != null) stsHost.Text = modeText;
+            if (stsHost != null)
+            {
+                stsHost.Text = modeText;
+                stsHost.ToolTipText = modeText;
+            }
         }
 
 
@@ -2140,7 +2536,10 @@ namespace CadSectionTool.UI
             Document doc = GetDoc();
             if (doc != null)
             {
-                doc.SendStringToExecute(command, true, false, false);
+                // A1 · 统一全局命令前缀；调用方保留原有的尾部空格约定。
+                string send = CommandDispatch.NormalizeForSend(command);
+                if (send.Length == 0) return;
+                doc.SendStringToExecute(send, true, false, false);
             }
         }
         private void StartDrawAndCapture()
@@ -2253,37 +2652,43 @@ namespace CadSectionTool.UI
                         AcadDialogHelper.SafeInvoke(this, () =>
                         {
                             SetCurrentData(sectionData);
+                            Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
                             Log("自动捕获完成（QP 定稿链）：" + collectMsg);
 
-                            using (PreviewForm pf = new PreviewForm(sectionData.Clone()))
+                            // 非模态预览窗：CAD 绘图区保持可操作；关闭后再询问是否生成。
+                            PreviewForm pf = new PreviewForm(sectionData.Clone());
+                            AcadDialogHelper.ShowModeless(pf, () =>
                             {
-                                AcadDialogHelper.ShowModal(pf);
-                            }
-                            CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
-
-                            DialogResult dlgRes = AcadDialogHelper.ConfirmYesNoCancel(
-                                "是否生成剖面图？\n[是] 直接生成  [否] 反向剖面并重新预览  [取消] 放弃");
-
-                            if (dlgRes == DialogResult.Yes)
-                            {
-                                GenerateFromPanel(doc);
-                            }
-                            else if (dlgRes == DialogResult.No)
-                            {
-                                sectionData.Reverse();
-                                CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
-                                SetCurrentData(sectionData);
-                                Log("已反转剖面，重新预览。");
-                                using (PreviewForm pf2 = new PreviewForm(sectionData.Clone()))
-                                {
-                                    AcadDialogHelper.ShowModal(pf2);
-                                }
                                 CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
-                            }
-                            else
-                            {
-                                Log("用户取消生成操作。");
-                            }
+                                pf.Dispose();
+                                AcadDialogHelper.SafeInvoke(this, () =>
+                                {
+                                    DialogResult dlgRes = AcadDialogHelper.ConfirmYesNoCancel(
+                                        "是否生成剖面图？\n[是] 直接生成  [否] 反向剖面并重新预览  [取消] 放弃");
+
+                                    if (dlgRes == DialogResult.Yes)
+                                    {
+                                        GenerateFromPanel(doc);
+                                    }
+                                    else if (dlgRes == DialogResult.No)
+                                    {
+                                        sectionData.Reverse();
+                                        CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
+                                        SetCurrentData(sectionData);
+                                        Log("已反转剖面，重新预览。");
+                                        PreviewForm pf2 = new PreviewForm(sectionData.Clone());
+                                        AcadDialogHelper.ShowModeless(pf2, () =>
+                                        {
+                                            CadSectionTool.Core.SectionSession.MarkPreviewed(CurrentSessionKey());
+                                            pf2.Dispose();
+                                        });
+                                    }
+                                    else
+                                    {
+                                        Log("用户取消生成操作。");
+                                    }
+                                });
+                            });
                         });
                     }
                     catch (Exception ex)
@@ -2299,7 +2704,8 @@ namespace CadSectionTool.UI
 
                 doc.CommandEnded += handler;
                 _captureSubscribed = true;
-                doc.SendStringToExecute("PLINE ", true, false, false);
+                // A1 · 内置命令同样走全局前缀，CommandEnded 的名称比对沿用原始 "PLINE"。
+                doc.SendStringToExecute(CommandDispatch.NormalizeForSend("PLINE") + " ", true, false, false);
             }
             catch (Exception ex)
             {

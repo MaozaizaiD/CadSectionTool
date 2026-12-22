@@ -311,12 +311,13 @@ namespace CadSectionTool.Core
             };
         }
 
-        /// <summary>V3.21.0：等高线高程来源——优先折线 Z，其次图层名（如 GC500 / 等高线_1200）。</summary>
+        /// <summary>V3.21.0：等高线高程来源——优先实体 Z，其次图层名（如 GC500 / 等高线_1200）。</summary>
         private static double? TryContourElevation(Curve curve, string layer)
         {
-            Polyline pl = curve as Polyline;
-            if (pl != null && !ElevationSourceResolver.IsZero(pl.Elevation, ElevationSourceResolver.ZeroTolerance))
-                return pl.Elevation;
+            // V3.32.2 · 统一走采样器：顶点带 Z 的二维多段线、旧式 Polyline2d
+            // 此前只认 Polyline.Elevation，导致这部分等高线没有高程样本参与内插。
+            double? fromEntity = CurveElevationSampler.UniformOrNull(curve);
+            if (fromEntity.HasValue) return fromEntity.Value;
             if (!string.IsNullOrWhiteSpace(layer))
             {
                 double? fromLayer = ElevationSourceResolver.ParseElevationText(layer);

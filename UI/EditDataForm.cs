@@ -39,6 +39,7 @@ namespace CadSectionTool.UI
 
             InitializeComponent();
             LoadPointList();
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
         private System.ComponentModel.IContainer components = null;
@@ -80,17 +81,29 @@ namespace CadSectionTool.UI
             this.Height = 560;
             this.FormBorderStyle = FormBorderStyle.FixedToolWindow;
             this.StartPosition = FormStartPosition.Manual;
-            this.Font = new SysFont("微软雅黑", 9F);
+            this.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
 
             int y = 10;
 
+            // UI 体检 P2：列表列头 + 等宽字体，解决里程/高程贴连且字段不可辨的问题。
+            Label lstHeader = new Label();
+            lstHeader.Text = " # │   里程(m) │ 类型 │ 高程(m)";
+            lstHeader.Font = CadSectionTool.Core.UiDesignTokens.MonoFont();
+            lstHeader.Location = new Point(10, y);
+            lstHeader.Size = new Size(225, 18);
+            this.Controls.Add(lstHeader);
+            y += 20;
+
             lstPoints = new ListBox();
             lstPoints.Location = new Point(10, y);
-            lstPoints.Size = new Size(225, 200);
+            lstPoints.Size = new Size(225, 180);
+            // UI 体检 P2：等宽字体让固定宽度格式化的数字列真正对齐。
+            lstPoints.Font = CadSectionTool.Core.UiDesignTokens.MonoFont();
             lstPoints.SelectedIndexChanged += new EventHandler(lstPoints_SelectedIndexChanged);
             this.Controls.Add(lstPoints);
 
-            y += 210;
+            // 列表区总占位保持 210px（列头 20 + 列表 180 + 边距 10），后续控件坐标不变。
+            y = 210;
 
             grpPointType = new GroupBox();
             grpPointType.Text = "点类型";
@@ -211,7 +224,7 @@ namespace CadSectionTool.UI
                     var p = _sectionData.Points[i];
                     int idx = CadSectionTool.Utils.UiInteractionRules.ClassToComboIndex((int)p.PointClass);
                     string typeName = CadSectionTool.Utils.UiInteractionRules.PointClassShortLabels[idx];
-                    lstPoints.Items.Add($"{i + 1,3}  {p.Distance,8:F2}  [{typeName}] {p.Elevation:F2}");
+                    lstPoints.Items.Add($"{i + 1,3} │{p.Distance,7:F2} │[{typeName}] │{p.Elevation,7:F2}");
                 }
                 if (lstPoints.Items.Count > 0) lstPoints.SelectedIndex = 0;
             }
@@ -281,7 +294,7 @@ namespace CadSectionTool.UI
 
             int idx = CadSectionTool.Utils.UiInteractionRules.ClassToComboIndex((int)p.PointClass);
             string typeName = CadSectionTool.Utils.UiInteractionRules.PointClassShortLabels[idx];
-            lstPoints.Items[_currentIndex] = $"{_currentIndex + 1,3}  {p.Distance,8:F2}  [{typeName}] {p.Elevation:F2}";
+            lstPoints.Items[_currentIndex] = $"{_currentIndex + 1,3} │{p.Distance,7:F2} │[{typeName}] │{p.Elevation,7:F2}";
         }
 
         private void HighlightCurrentPoint()
@@ -499,8 +512,7 @@ namespace CadSectionTool.UI
             {
                 AcadDialogHelper.RestoreAfterEditor(this);
                 Utils.Logger.Error("平移视图失败", ex);
-                MessageBox.Show("平移视图失败：" + ex.Message, "提示",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AcadDialogHelper.Error("平移视图失败：" + ex.Message);
             }
         }
 

@@ -83,6 +83,13 @@ namespace CadSectionTool.Services
             {
                 if (string.IsNullOrWhiteSpace(lines[i])) continue;
                 string[] cells = SplitCsvLine(lines[i]);
+                // P0/A1 · ToCsv 会把「分段平均品位表」追加到同一文件尾部。该表列语义
+                // 与样品明细不同（里程止/平均品位/主岩性/样品数），若逐行按明细列位
+                // 回导会生成伪样品。遇到分区标题即停止，只回导明细表。
+                if (cells.Length > 0 &&
+                    (cells[0].Trim() == "里程起" ||
+                     lines[i].IndexOf("分段平均品位表", StringComparison.Ordinal) >= 0))
+                    break;
                 if (cells.Length <= mi)
                 {
                     report.Skipped++;
@@ -190,11 +197,8 @@ namespace CadSectionTool.Services
 
         private static string Decode(byte[] raw)
         {
-            string utf8 = new UTF8Encoding(false).GetString(raw);
-            if (utf8.Length > 0 && utf8[0] == '\uFEFF') utf8 = utf8.Substring(1);
-            if (utf8.IndexOf('\uFFFD') < 0) return utf8;
-            try { return Encoding.Default.GetString(raw); }
-            catch (Exception) { return utf8; }
+            // R2/P1-14 · 编码识别收敛到单一真源（UTF-16 / UTF-8 BOM / GBK）。
+            return CadSectionTool.Utils.CsvTextDecoder.Decode(raw);
         }
 
         private static string Csv(string s)

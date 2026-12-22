@@ -22,7 +22,9 @@ namespace CadSectionTool.Core
         public const int AllGeology = 1;
         public const int AllTerrain = 2;
         public const int AllAdit = 3;
-        public const int DefaultMode = Ignore;
+        // V3.28.2-p1 / V3.28.3：用户真机指定出厂默认改为「全部作为地质点（DZ）」。
+        // 原 VBA DZPM.bas:35 的 SZIA=0（忽略）保留为合法选项，但不再是出厂默认。
+        public const int DefaultMode = AllGeology;
 
         /// <summary>下拉框与日志用的完整文案，索引与模式数值一一对应。</summary>
         public static readonly string[] Labels =
@@ -41,7 +43,7 @@ namespace CadSectionTool.Core
             return mode >= Ignore && mode <= AllAdit;
         }
 
-        /// <summary>非法设置值一律回落到出厂默认「忽略」，绝不产生越界索引。</summary>
+        /// <summary>非法设置值一律回落到出厂默认「全部作为地质点（DZ）」，绝不产生越界索引。</summary>
         public static int Normalize(int mode)
         {
             return IsValid(mode) ? mode : DefaultMode;
@@ -160,7 +162,7 @@ namespace CadSectionTool.Core
         /// <summary>按图层模式下的图层名提示；空名合法（由 LayerSelectionPolicy 判 EmptyByLayer），不作为错误。</summary>
         public static string LayerHint(bool byLayer, string terrain, string geology, string adit)
         {
-            if (!byLayer) return "混合模式：一次选择全部交点，0 高程去向由上方选项决定。";
+            if (!byLayer) return "一次选全部交点模式：0 高程去向由上方选项决定。";
             bool anyEmpty = string.IsNullOrWhiteSpace(terrain) ||
                             string.IsNullOrWhiteSpace(geology) ||
                             string.IsNullOrWhiteSpace(adit);

@@ -12,11 +12,14 @@
     <AssemblyName>CadSectionTool.UnitTests</AssemblyName>
     <RootNamespace>CadSectionTool.UnitTests</RootNamespace>
     <NoWarn>SYSLIB0050</NoWarn>
+    <!-- 纯逻辑单测不需要 System.Drawing.Common：UiDesignTokens 的 Font 工厂在 UNIT_TESTS 下裁掉。 -->
+    <DefineConstants>UNIT_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="AcadStubs.cs" />
     <Compile Include="..\Utils\Tolerance.cs" Link="Src\Tolerance.cs" />
+    <Compile Include="..\Utils\CsvTextDecoder.cs" Link="Src\CsvTextDecoder.cs" />
     <Compile Include="..\Utils\LayerPatternMatcher.cs" Link="Src\LayerPatternMatcher.cs" />
     <Compile Include="..\Utils\UiInteractionRules.cs" Link="Src\UiInteractionRules.cs" />
     <Compile Include="..\Utils\GeometryHelper.cs" Link="Src\GeometryHelper.cs" />
@@ -35,8 +38,27 @@
     <Compile Include="..\Core\ZeroElevationProfile.cs" Link="Src\ZeroElevationProfile.cs" />
     <Compile Include="..\Core\ZeroElevationPreview.cs" Link="Src\ZeroElevationPreview.cs" />
     <Compile Include="..\Core\PaletteHostPolicy.cs" Link="Src\PaletteHostPolicy.cs" />
+    <Compile Include="..\Core\WindowModalPolicy.cs" Link="Src\WindowModalPolicy.cs" />
+    <Compile Include="..\Core\CurveElevationPolicy.cs" Link="Src\CurveElevationPolicy.cs" />
+    <Compile Include="..\Core\ZeroElevationPolicy.cs" Link="Src\ZeroElevationPolicy.cs" />
+    <Compile Include="..\Core\BatchThreadPolicy.cs" Link="Src\BatchThreadPolicy.cs" />
+    <Compile Include="..\Core\InsertionPointPolicy.cs" Link="Src\InsertionPointPolicy.cs" />
+    <Compile Include="..\Core\GeologyClearPolicy.cs" Link="Src\GeologyClearPolicy.cs" />
+    <Compile Include="..\Core\UiDesignTokens.cs" Link="Src\UiDesignTokens.cs" />
+    <Compile Include="..\Core\ProfileRangePolicy.cs" Link="Src\ProfileRangePolicy.cs" />
     <Compile Include="..\Core\PanelLayoutEngine.cs" Link="Src\PanelLayoutEngine.cs" />
     <Compile Include="..\Core\QuickTuningPolicy.cs" Link="Src\QuickTuningPolicy.cs" />
+    <Compile Include="..\Core\PreviewScalePolicy.cs" Link="Src\PreviewScalePolicy.cs" />
+    <Compile Include="..\Core\CassProfileEnums.cs" Link="Src\CassProfileEnums.cs" />
+    <Compile Include="..\Core\CassStationPolicy.cs" Link="Src\CassStationPolicy.cs" />
+    <Compile Include="..\Core\CassElevationResolver.cs" Link="Src\CassElevationResolver.cs" />
+    <Compile Include="..\Core\CassGeometry.cs" Link="Src\CassGeometry.cs" />
+    <Compile Include="..\Core\CassMergePolicy.cs" Link="Src\CassMergePolicy.cs" />
+    <Compile Include="..\Core\CassProfileSampler.cs" Link="Src\CassProfileSampler.cs" />
+    <Compile Include="..\Core\CassHybridMerge.cs" Link="Src\CassHybridMerge.cs" />
+    <Compile Include="..\Core\CassPointMeta.cs" Link="Src\CassPointMeta.cs" />
+    <Compile Include="..\Core\CassCsvText.cs" Link="Src\CassCsvText.cs" />
+    <Compile Include="..\Services\CassAuditCsv.cs" Link="Src\CassAuditCsv.cs" />
     <Compile Include="..\Core\ProfileLineGeometry.cs" Link="Src\ProfileLineGeometry.cs" />
     <Compile Include="..\Core\LabelLeader.cs" Link="Src\LabelLeader.cs" />
     <Compile Include="..\Core\PhaseTiming.cs" Link="Src\PhaseTiming.cs" />
@@ -46,6 +68,9 @@
     <Compile Include="..\Core\StepState.cs" Link="Src\StepState.cs" />
     <Compile Include="..\Core\LightPreflight.cs" Link="Src\LightPreflight.cs" />
     <Compile Include="..\Core\CommandCatalog.cs" Link="Src\CommandCatalog.cs" />
+    <Compile Include="..\Core\HelpTopics.cs" Link="Src\HelpTopics.cs" />
+    <Compile Include="..\Core\RibbonSpec.cs" Link="Src\RibbonSpec.cs" />
+    <Compile Include="..\Core\CommandDispatch.cs" Link="Src\CommandDispatch.cs" />
     <Compile Include="..\Core\GridPlan.cs" Link="Src\GridPlan.cs" />
     <Compile Include="..\Core\ScaleSpec.cs" Link="Src\ScaleSpec.cs" />
     <Compile Include="..\Core\ScaleBarGeometry.cs" Link="Src\ScaleBarGeometry.cs" />
@@ -62,6 +87,9 @@
     <Compile Include="..\Core\BoreholeModel.cs" Link="Src\BoreholeModel.cs" />
     <Compile Include="..\Core\StratigraphyModel.cs" Link="Src\StratigraphyModel.cs" />
     <Compile Include="..\Core\GeologyStore.cs" Link="Src\GeologyStore.cs" />
+    <Compile Include="..\Core\GeologyDocumentScope.cs" Link="Src\GeologyDocumentScope.cs" />
+    <Compile Include="..\Core\LogRotationPolicy.cs" Link="Src\LogRotationPolicy.cs" />
+    <Compile Include="..\Core\BatchResultSummary.cs" Link="Src\BatchResultSummary.cs" />
     <Compile Include="..\Core\GeologyPlot.cs" Link="Src\GeologyPlot.cs" />
     <Compile Include="..\Core\TerrainProfile.cs" Link="Src\TerrainProfile.cs" />
     <Compile Include="GeologyRenderCase.cs" />

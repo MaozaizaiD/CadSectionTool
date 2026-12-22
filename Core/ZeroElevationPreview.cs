@@ -29,6 +29,8 @@ namespace CadSectionTool.Core
         public double Distance;
         public double Elevation;
         public bool HasElevationValue;
+        /// <summary>V3.41.5：实测高程（CASS 注记 / 实体 Z）；0.00 m 仍是合法实测值。</summary>
+        public bool MeasuredElevation;
         /// <summary>PointClassType 的数值：0 地形 / 1 地质 / 2 平峒 / 4 钻孔。</summary>
         public int PointClass;
         public string Label;
@@ -108,17 +110,22 @@ namespace CadSectionTool.Core
         public const int ModeAllTerrain = 2;
         public const int ModeAllAdit = 3;
 
-        /// <summary>与 ZeroElevationChoice.Normalize 相同的越界回落，避免纯函数层依赖其 AutoCAD 侧引用。</summary>
+        /// <summary>
+        /// R2/P1-11 · 与 ZeroElevationChoice.Normalize 真正相同的越界回落：
+        /// 出厂默认「全部作为地质点」(=1 ModeAllGeology)，不是 ModeIgnore(0)。
+        /// 旧实现注释称相同却回落 0，导致同一非法设置值出图端按地质点、预览端按忽略处理。
+        /// </summary>
         public static int NormalizeMode(int mode)
         {
-            return (mode >= ModeIgnore && mode <= ModeAllAdit) ? mode : ModeIgnore;
+            return (mode >= ModeIgnore && mode <= ModeAllAdit) ? mode : ModeAllGeology;
         }
 
         /// <summary>是否「没有高程值」的 0 值点：与出图链完全同一个纯函数。</summary>
         public static bool IsZero(PreviewPoint p)
         {
             if (p == null) return true;
-            return ZeroElevationProfile.IsZeroValue(p.Elevation, p.HasElevationValue);
+            return ZeroElevationProfile.IsZeroValue(
+                p.Elevation, p.HasElevationValue, p.MeasuredElevation);
         }
 
         /// <summary>
@@ -131,15 +138,17 @@ namespace CadSectionTool.Core
             double[] distances = new double[pts.Length];
             double[] elevations = new double[pts.Length];
             bool[] hasValues = new bool[pts.Length];
+            bool[] measured = new bool[pts.Length];
             for (int i = 0; i < pts.Length; i++)
             {
                 PreviewPoint p = pts[i] ?? new PreviewPoint();
                 distances[i] = p.Distance;
                 elevations[i] = p.Elevation;
                 hasValues[i] = p.HasElevationValue;
+                measured[i] = p.MeasuredElevation;
             }
             return ZeroElevationProfile.Build(distances, elevations, hasValues,
-                NormalizeMode(mode), 0.0).KeptIndices;
+                NormalizeMode(mode), 0.0, measured).KeptIndices;
         }
 
         /// <summary>单个点的标记种类。0 值点按四种模式分派，非 0 值点按原始点类。</summary>

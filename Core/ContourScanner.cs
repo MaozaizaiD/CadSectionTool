@@ -261,7 +261,9 @@ namespace CadSectionTool.Core
                 Point3d pt1 = new Point3d(extents.MinPoint.X, extents.MinPoint.Y, 0);
                 Point3d pt2 = new Point3d(extents.MaxPoint.X, extents.MaxPoint.Y, 0);
 
-                PromptSelectionResult psr = _doc.Editor.SelectWindow(pt1, pt2, selFilter);
+                // V3.31.0 · 必须用 CrossingWindow：SelectWindow 只收「整条线都在矩形内」
+                // 的实体，跨出扫描范围但与剖面线相交的长线会被漏掉（短剖面尤其明显）。
+                PromptSelectionResult psr = _doc.Editor.SelectCrossingWindow(pt1, pt2, selFilter);
                 if (psr.Status == PromptStatus.OK && psr.Value != null)
                 {
                     foreach (SelectedObject so in psr.Value)
@@ -273,7 +275,7 @@ namespace CadSectionTool.Core
             }
             catch (Exception ex)
             {
-                Utils.Logger.Warning($"使用SelectWindow查询失败，回退到遍历方式：{ex.Message}");
+                Utils.Logger.Warning($"使用SelectCrossingWindow查询失败，回退到遍历方式：{ex.Message}");
 
                 BlockTable bt = tr.GetObject(_db.BlockTableId, OpenMode.ForRead) as BlockTable;
                 if (bt != null)
@@ -338,79 +340,29 @@ namespace CadSectionTool.Core
         }
 
         /// <summary>
-        /// 高程解析顺序：实体 Z（仅非零才有效）→ 附近高程文字 → 图层名。
-        /// 原实现把 2D 等高线恒为 0 的 Z/Elevation 当成"0 米高程"直接返回，
-        /// 使图层名（如 DGX_125）与文字标注永远不会被解析，整幅剖面被拉平到 0。
+        /// P0/A4 · 高程解析统一收敛到 ElevationResolver.ResolveElevation：
+        /// 文字标注 > 非零实体 Z/Elevation > 图层名。
+        /// 旧实现让实体 Z 覆盖文字，而 ElevationResolver 让文字覆盖 Z，
+        /// 同一张图走不同入口得到不同高程；两处注释也互相矛盾。
+        /// GetElevationFromZ 内部已排除 Z≈0，仍保留 2D 等高线靠文字/图层生效的能力。
         /// </summary>
         private double? ResolveElevation(Curve curve, string layerName)
         {
-            double? fromEntityZ = GetElevationFromEntity(curve);
-            if (fromEntityZ.HasValue &&
-                fromEntityZ.Value >= MinValidElevation &&
-                fromEntityZ.Value <= MaxValidElevation)
-            {
-                return fromEntityZ.Value;
-            }
+            double? resolved = GetElevationResolver().ResolveElevation(curve);
+            if (resolved.HasValue) return resolved.Value;
 
-            double? fromTextOrLayer = GetElevationResolver().ResolveElevation(curve);
-            if (fromTextOrLayer.HasValue)
-                return fromTextOrLayer.Value;
-
+            // 块内复制件的 Layer 可能不同于原始图层名，保留调用方传入的图层名兜底。
             return ParseElevationFromLayerName(layerName);
         }
 
         private double? GetElevationFromEntity(Curve curve)
         {
             if (curve == null) return null;
-
             try
             {
-                double z;
-                if (curve is Line line)
-                {
-                    z = (line.StartPoint.Z + line.EndPoint.Z) / 2.0;
-                }
-                else if (curve is Polyline pline)
-                {
-                    z = double.IsNaN(pline.Elevation) ? 0 : pline.Elevation;
-                    if (Math.Abs(z) <= Utils.Tolerance.Global)
-                    {
-                        double sumZ = 0;
-                        int countZ = 0;
-                        for (int i = 0; i < pline.NumberOfVertices; i++)
-                        {
-                            double vz = pline.GetPoint3dAt(i).Z;
-                            if (Math.Abs(vz) > Utils.Tolerance.Global)
-                            {
-                                sumZ += vz;
-                                countZ++;
-                            }
-                        }
-                        if (countZ > 0)
-                            z = sumZ / countZ;
-                    }
-                }
-                else if (curve is Arc arc)
-                {
-                    z = arc.Center.Z;
-                }
-                else if (curve is Circle circle)
-                {
-                    z = circle.Center.Z;
-                }
-                else if (curve is Spline spline)
-                {
-                    z = spline.StartPoint.Z;
-                }
-                else
-                {
-                    try { z = curve.StartPoint.Z; }
-                    catch { return null; }
-                }
-
-                if (double.IsNaN(z) || double.IsInfinity(z))
-                    return null;
-                return Math.Abs(z) > Utils.Tolerance.Global ? (double?)z : null;
+                // V3.32.2 · 与交点采集共用同一采样器，避免"扫描能识别、交点识别不出"的分裂。
+                double? z = CurveElevationSampler.UniformOrNull(curve);
+                return z.HasValue && Math.Abs(z.Value) > Utils.Tolerance.Global ? z : null;
             }
             catch
             {

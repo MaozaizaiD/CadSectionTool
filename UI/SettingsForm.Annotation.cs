@@ -142,18 +142,18 @@ namespace CadSectionTool.UI
                 Text = "比例合理性：未发现问题（只提示，不拦截出图）",
                 Location = new System.Drawing.Point(10, 316),
                 Size = new System.Drawing.Size(720, 68),
-                ForeColor = System.Drawing.Color.DarkOrange
+                ForeColor = CadSectionTool.Core.UiDesignTokens.Warning
             };
             lblAnnotationNote = new Label
             {
                 Text = "留空即用默认：图名 ××××项目A-A′工程地质剖面图；高程系统 1985国家高程基准。\n" +
-                       "V3.20.5：高程系统已改为可勾选项目，出厂默认不勾选；勾选后（需先启用注记布局总开关）才在图上标示。\n" +
+                       "高程系统为可勾选项目，出厂默认不勾选；勾选后（需先启用注记布局总开关）才在图上标示。\n" +
                        "历史占位值（CS / 地形剖面图 / 空）自动按出厂模板处理，也可一键恢复默认文案。\n" +
                        "依据：SL 73.3-2013 3.0.6/3.0.8、GB/T 50001-2017 6.0.2/6.0.3、GB/T 50103-2010 2.2.2、GB/T 43214-2023 E.3.3.6；\n" +
                        "「显示刻度读数」只控制底部距离数字；图名含 × 与 ′，需确认当前文字样式支持。图签 / 图例仍为 P2，未宣称完全符合规范。",
                 Location = new System.Drawing.Point(10, 388),
                 Size = new System.Drawing.Size(720, 100),
-                ForeColor = System.Drawing.Color.Gray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
             btnRestoreDefaults = new Button
             {
@@ -167,7 +167,7 @@ namespace CadSectionTool.UI
                 AutoEllipsis = true,
                 Location = new System.Drawing.Point(230, 498),
                 Size = new System.Drawing.Size(490, 20),
-                ForeColor = System.Drawing.Color.DarkSlateGray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
 
             tabAnnotation.Controls.Add(gEnable);

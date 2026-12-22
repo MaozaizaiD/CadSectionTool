@@ -50,6 +50,10 @@ namespace CadSectionTool.UI
         private readonly TextBox _txtPreview;
         private readonly Label _lblSectionInfo;
         private readonly Label _lblBoreholeInfo;
+        /// <summary>V3.28.7 · 钻孔标注颜色按钮（默认洋红），点开 ColorDialog 选色后映射 ACI。</summary>
+        private readonly Button _btnBoreholeColor;
+        /// <summary>R3 · 切换剖面线清空后的一步撤销入口（只保留最后一次）。</summary>
+        private readonly Button _btnUndoClear;
         private readonly Label _lblSampleInfo;
 
         /// <summary>防止「重算视倾角写回计算列」再次触发 CellValueChanged 形成递归。</summary>
@@ -63,7 +67,9 @@ namespace CadSectionTool.UI
 
         public GeologyManagerForm()
         {
-            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（V3.28.2）";
+            // UI 审查 L1：版本写法与主面板统一为小写 v3.39.0。
+            Text = "地质工具箱 · 产状 / 钻孔 / 分层 / 样品（v3.39.0.21）";
+            Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -89,23 +95,24 @@ namespace CadSectionTool.UI
             tabAtt.Controls.Add(_gridAttitude);
             foreach (DataGridViewColumn c in _gridAttitude.Columns)
                 if (c.Name == "视倾角")
-                { c.ReadOnly = true; c.DefaultCellStyle.BackColor = Color.FromArgb(240, 244, 248); }
+                { c.ReadOnly = true; c.DefaultCellStyle.BackColor = CadSectionTool.Core.UiDesignTokens.Surface; }
 
             _lblSectionInfo = new Label
             {
                 Location = new Point(12, 406), Size = new Size(930, 22),
-                ForeColor = Color.DarkSlateGray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
             tabAtt.Controls.Add(_lblSectionInfo);
             tabAtt.Controls.Add(new Label
             {
                 Location = new Point(12, 430), Size = new Size(930, 42),
-                ForeColor = Color.DimGray,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "高程留空 = 按该里程自动吸附地形线（推荐）。手填高程若落在图面标尺窗口之外，" +
                        "符号会被裁切，本工具箱会在「显示」页给出明确提示。\r\n" +
                        "视倾角 α' 由 tan α' = tan α · cos θ 换算，θ = 剖线方位 − 岩层倾向；图面画迹线 + 倾向齿 + 角度标注。"
             });
-            tabAtt.Controls.Add(MakeButton(12, 480, 100, "新增行", (s, e) => _tableAttitude.Rows.Add("", "", "", "", "", "", "")));
+            // UI 审查 M6：一个视图一个主操作——「新增行」用既有 Accent 主色边框，其余按钮保持次级样式。
+            tabAtt.Controls.Add(MakePrimaryButton(12, 480, 100, "新增行", (s, e) => _tableAttitude.Rows.Add("", "", "", "", "", "", "")));
             tabAtt.Controls.Add(MakeButton(120, 480, 100, "删除选中", (s, e) => DeleteRow(_gridAttitude, _tableAttitude)));
             tabAtt.Controls.Add(MakeButton(228, 480, 120, "导入产状CSV", (s, e) => ImportCsv(GeologyCsvKind.Attitude)));
             tabAtt.Controls.Add(MakeButton(356, 480, 110, "重算视倾角", (s, e) => RecalcApparentDip()));
@@ -125,6 +132,8 @@ namespace CadSectionTool.UI
             _tableCollar.Columns.Add("Y(北)选填", typeof(string));
             // V3.28.2 · A 方案：填「垂足」时带坐标孔强制按最近点垂足投影重算里程。
             _tableCollar.Columns.Add("投影方式(选填)", typeof(string));
+            // R2/P0-3 · 分层续接开关：留空/「是」= 自动续接（默认维持现状）；填「否」保留原始分层值。
+            _tableCollar.Columns.Add("分层续接(选填)", typeof(string));
             _gridCollar = MakeGrid(10, 10, 930, 184);
             _gridCollar.DataSource = _tableCollar;
             tabBh.Controls.Add(_gridCollar);
@@ -132,9 +141,9 @@ namespace CadSectionTool.UI
             tabBh.Controls.Add(new Label
             {
                 Location = new Point(12, 198), Size = new Size(930, 38),
-                ForeColor = Color.DimGray,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "孔号+里程+孔深即可出图，X/Y可留空，高程留空吸附地形；方位正北顺时针、倾角向下(90=铅直)。\r\n" +
-                       "A方案(坐标不在剖线上)：填X/Y且「投影方式」=垂足，按最近点垂足投影自动算里程；测斜用「导入测斜CSV」。"
+                       "坐标不在剖线上时：填 X/Y 且「投影方式」选垂足，按最近点垂足投影自动算里程；测斜用「导入测斜CSV」。"
             });
 
             _tableInterval = new DataTable();
@@ -163,7 +172,7 @@ namespace CadSectionTool.UI
                 if (ivName == "层厚(m)")
                 {
                     ivCol.ReadOnly = true;
-                    ivCol.DefaultCellStyle.BackColor = Color.FromArgb(240, 244, 248);
+                    ivCol.DefaultCellStyle.BackColor = CadSectionTool.Core.UiDesignTokens.Surface;
                 }
                 _gridInterval.Columns.Add(ivCol);
             }
@@ -194,12 +203,25 @@ namespace CadSectionTool.UI
             tabBh.Controls.Add(MakeButton(228, 490, 120, "导入分层CSV", (s, e) => ImportIntervalTable()));
             tabBh.Controls.Add(MakeButton(356, 490, 120, "导出分层CSV", (s, e) => ExportIntervalTable()));
             tabBh.Controls.Add(MakeButton(484, 490, 120, "清空测斜/分层", (s, e) => ClearBoreholeDetails()));
+            // V3.28.7 · 钻孔标注颜色：默认洋红，唯一写入口 GeologyStore.BoreholeLabelColorIndex。
+            tabBh.Controls.Add(MakeLabel(12, 518, 100, "钻孔标注颜色"));
+            _btnBoreholeColor = new Button
+            {
+                Location = new Point(112, 514), Size = new Size(150, 26),
+                Text = "洋红", TextAlign = ContentAlignment.MiddleCenter
+            };
+            _btnBoreholeColor.Click += (s, e) => PickBoreholeColor();
+            tabBh.Controls.Add(_btnBoreholeColor);
+            tabBh.Controls.Add(MakeLabel(272, 518, 330,
+                "作用于孔号/岩性名/深度值/孔轨/分层线。"));
             _lblBoreholeInfo = new Label
             {
-                Location = new Point(12, 528), Size = new Size(930, 22),
-                ForeColor = Color.DarkSlateGray
+                Location = new Point(12, 544), Size = new Size(930, 22),
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
             tabBh.Controls.Add(_lblBoreholeInfo);
+            _btnUndoClear = MakeButton(620, 514, 160, "撤销清空（一次）", (s, e) => UndoLastClear());
+            tabBh.Controls.Add(_btnUndoClear);
             _tabs.TabPages.Add(tabBh);
 
             // ---------------- 页 3：样品 / 品位 ----------------
@@ -217,24 +239,24 @@ namespace CadSectionTool.UI
             tabSample.Controls.Add(new Label
             {
                 Location = new Point(12, 396), Size = new Size(930, 40),
-                ForeColor = Color.DimGray,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "样品属于地质内容，与产状/钻孔共用同一张图的图层顺序、标签避让与图例。\r\n" +
                        "高程留空自动吸附地形线；品位按低=绿 / 中=黄 / 高=红着色，相邻样品之间画分段平均品位色带。"
             });
             _lblSampleInfo = new Label
             {
                 Location = new Point(12, 440), Size = new Size(930, 22),
-                ForeColor = Color.DarkSlateGray
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
             tabSample.Controls.Add(_lblSampleInfo);
-            tabSample.Controls.Add(MakeButton(12, 470, 100, "新增行", (s, e) => _tableSample.Rows.Add("", "", "", "", "", "")));
+            tabSample.Controls.Add(MakePrimaryButton(12, 470, 100, "新增行", (s, e) => _tableSample.Rows.Add("", "", "", "", "", "")));
             tabSample.Controls.Add(MakeButton(120, 470, 100, "删除选中", (s, e) => DeleteRow(_gridSample, _tableSample)));
             tabSample.Controls.Add(MakeButton(228, 470, 120, "导入样品CSV", (s, e) => ImportSampleCsv()));
             tabSample.Controls.Add(MakeButton(356, 470, 150, "导出样品/分段品位", (s, e) => ExportSampleCsv()));
             tabSample.Controls.Add(new Label
             {
                 Location = new Point(516, 474), Size = new Size(420, 22),
-                ForeColor = Color.DimGray,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "图面显示开关统一在「显示 / 外推 / 图例」页设置"
             });
             _tabs.TabPages.Add(tabSample);
@@ -265,7 +287,7 @@ namespace CadSectionTool.UI
             tabShow.Controls.Add(_txtAzimuth);
             tabShow.Controls.Add(new Label
             {
-                Location = new Point(296, 76), Size = new Size(600, 22), ForeColor = Color.DimGray,
+                Location = new Point(296, 76), Size = new Size(600, 22), ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "留空 = 由剖面线首末点自动反算（0°北 / 90°东）"
             });
 
@@ -277,7 +299,7 @@ namespace CadSectionTool.UI
             tabShow.Controls.Add(_txtStrataTrueDip);
             tabShow.Controls.Add(new Label
             {
-                Location = new Point(14, 138), Size = new Size(900, 22), ForeColor = Color.DimGray,
+                Location = new Point(14, 138), Size = new Size(900, 22), ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 Text = "钻孔分层界线的外推产状；两项留空(0/0)时自动取第一条产状记录，仍无则按水平层处理。"
             });
 
@@ -298,16 +320,16 @@ namespace CadSectionTool.UI
             tabShow.Controls.Add(_cmbLegendPos);
             tabShow.Controls.Add(new Label
             {
-                Location = new Point(14, 198), Size = new Size(900, 22), ForeColor = Color.DimGray,
-                Text = "符号像素控制产状符号在图面上的大小（16~80，默认 34）；预览与 CAD 出图按同一档位换算。"
+                Location = new Point(14, 198), Size = new Size(900, 22), ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
+                Text = "符号像素控制产状符号在图面上的大小（16–80，默认 34）；预览与 CAD 出图按同一档位换算。"
             });
 
             _txtPreview = new TextBox
             {
                 Location = new Point(14, 226), Size = new Size(910, 282),
                 Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(250, 250, 252),
-                Font = new Font("Consolas", 9F)
+                BackColor = CadSectionTool.Core.UiDesignTokens.Surface,
+                Font = CadSectionTool.Core.UiDesignTokens.MonoFont()
             };
             tabShow.Controls.Add(_txtPreview);
             tabShow.Controls.Add(MakeButton(14, 516, 140, "刷新图例与告警", (s, e) => RefreshLegend()));
@@ -315,20 +337,21 @@ namespace CadSectionTool.UI
             _tabs.TabPages.Add(tabShow);
 
             var btnOk = MakeButton(770, 622, 90, "确定", (s, e) => BtnOk_Click());
-            var btnCancel = MakeButton(870, 622, 90, "取消", (s, e) => { DialogResult = DialogResult.Cancel; });
+            var btnCancel = MakeButton(870, 622, 90, "取消", (s, e) => { DialogResult = DialogResult.Cancel; Close(); });
             Controls.Add(btnOk);
             Controls.Add(btnCancel);
             AcceptButton = btnOk;
             CancelButton = btnCancel;
 
             LoadFromStore();
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
         // ---------------- 控件工厂 ----------------
 
         private static DataGridView MakeGrid(int x, int y, int w, int h)
         {
-            return new DataGridView
+            var grid = new DataGridView
             {
                 Location = new Point(x, y), Size = new Size(w, h),
                 AllowUserToAddRows = true, AllowUserToDeleteRows = true,
@@ -338,6 +361,21 @@ namespace CadSectionTool.UI
                 // 「像没画完」的灰块；与主工作台表格统一为窗口底色。
                 BackgroundColor = System.Drawing.SystemColors.Window
             };
+            // M-3 · 空态占位：数据行为 0 时在表格区居中绘制指引，替代整片留白。
+            // 只在 Paint 阶段绘制，不改列集合/绑定/布局，探针审计不受影响。
+            grid.Paint += (s, e) =>
+            {
+                var g = (DataGridView)s;
+                if (g.RowCount > 1) return; // AllowUserToAddRows 的新增行占位算 1
+                const string hint = "暂无数据，点击【新增行】或【导入 CSV】开始录入";
+                TextFormatFlags flags = TextFormatFlags.HorizontalCenter |
+                                        TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak;
+                TextRenderer.DrawText(e.Graphics, hint, g.Font,
+                    new Rectangle(0, g.ColumnHeadersHeight, g.Width,
+                                  Math.Max(0, g.Height - g.ColumnHeadersHeight)),
+                    CadSectionTool.Core.UiDesignTokens.TextSecondary, flags);
+            };
+            return grid;
         }
 
         private static Button MakeButton(int x, int y, int w, string text, EventHandler handler)
@@ -345,6 +383,70 @@ namespace CadSectionTool.UI
             var b = new Button { Text = text, Location = new Point(x, y), Size = new Size(w, 26) };
             b.Click += handler;
             return b;
+        }
+
+        /// <summary>UI 审查 M6：沿用 UiDesignTokens.Accent，只给主操作加边框，不引入新配色体系。</summary>
+        private static Button MakePrimaryButton(int x, int y, int w, string text, EventHandler handler)
+        {
+            Button b = MakeButton(x, y, w, text, handler);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = CadSectionTool.Core.UiDesignTokens.Accent;
+            b.FlatAppearance.BorderSize = 2;
+            return b;
+        }
+
+        /// <summary>V3.28.7 · 按钮回显当前钻孔标注颜色（色块 + 中文色名）。</summary>
+        private void RefreshBoreholeColorButton()
+        {
+            if (_btnBoreholeColor == null) return;
+            int idx = GeologyStore.BoreholeLabelColorIndex > 0
+                ? GeologyStore.BoreholeLabelColorIndex : 6;
+            int rgb = StratigraphyPlot.ToRgb(idx);
+            _btnBoreholeColor.BackColor = Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+            _btnBoreholeColor.ForeColor = (idx == 2 || idx == 8) ? Color.Black : Color.White;
+            _btnBoreholeColor.Text = StratigraphyPlot.AciName(idx);
+        }
+
+        /// <summary>V3.28.7 · 弹颜色对话框，RGB 映射最近 ACI，写入唯一入口并重绘按钮。</summary>
+        private void PickBoreholeColor()
+        {
+            using (var dlg = new ColorDialog())
+            {
+                int cur = GeologyStore.BoreholeLabelColorIndex > 0
+                    ? GeologyStore.BoreholeLabelColorIndex : 6;
+                int rgb = StratigraphyPlot.ToRgb(cur);
+                dlg.Color = Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+                dlg.FullOpen = true;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
+                GeologyStore.BoreholeLabelColorIndex = StratigraphyPlot.NearestAciIndex(
+                    dlg.Color.R, dlg.Color.G, dlg.Color.B);
+                RefreshBoreholeColorButton();
+            }
+        }
+
+        /// <summary>R3 · 恢复最近一次因切换剖面线而清空的录入；令牌只消费一次。</summary>
+        private void UndoLastClear()
+        {
+            if (!GeologyStore.HasClearUndo)
+            {
+                AcadDialogHelper.Info("当前没有可撤销的地质录入清空。");
+                return;
+            }
+            int restored = GeologyStore.ClearUndoCount;
+            if (!GeologyStore.UndoClear()) return;
+            LoadFromStore();
+            RefreshBoreholeColorButton();
+            RefreshUndoButton();
+            AcadDialogHelper.Info("已恢复 " + restored + " 条地质录入（产状 / 钻孔 / 样品）。");
+        }
+
+        private void RefreshUndoButton()
+        {
+            if (_btnUndoClear == null) return;
+            _btnUndoClear.Enabled = GeologyStore.HasClearUndo;
+            _btnUndoClear.Text = GeologyStore.HasClearUndo
+                ? "撤销清空（一次，" + GeologyStore.ClearUndoCount + "）"
+                : "撤销清空（一次）";
         }
 
         private static Label MakeLabel(int x, int y, int w, string text)
@@ -387,7 +489,8 @@ namespace CadSectionTool.UI
                     F(b.TotalDepth),
                     b.HasWorldXY ? F(b.CollarX) : "",
                     b.HasWorldXY ? F(b.CollarY) : "",
-                    b.FootprintProjection ? "垂足" : "");
+                    b.FootprintProjection ? "垂足" : "",
+                    b.ForceIntervalContinuity ? "" : "否");
 
             _tableInterval.Rows.Clear();
             foreach (var b in GeologyStore.Boreholes)
@@ -409,6 +512,7 @@ namespace CadSectionTool.UI
             _chkStrata.Checked = GeologyStore.ShowStrata;
             _chkSamples.Checked = SampleStore.ShowMarkers;
             _chkDetailedBorehole.Checked = GeologyStore.DetailedBorehole;
+            RefreshBoreholeColorButton();   // V3.28.7 · 颜色按钮回显当前 ACI
             _txtAzimuth.Text = GeologyStore.SectionAzimuth.HasValue
                 ? F(GeologyStore.SectionAzimuth.Value) : "";
             _txtStrataDipAz.Text = F(GeologyStore.StrataDipAzimuth);
@@ -426,6 +530,7 @@ namespace CadSectionTool.UI
             RefreshCounts();
             RecalcApparentDip();
             RefreshLegend();
+            RefreshUndoButton();
             }
             finally
             {
@@ -623,6 +728,7 @@ namespace CadSectionTool.UI
                 string sZ = S(row["孔口高程(留空吸附)"]), sAz = S(row["方位角"]);
                 string sInc = S(row["倾角"]), sDepth = S(row["孔深"]);
                 string sProj = S(row["投影方式(选填)"]);
+                string sContinuity = _tableCollar.Columns.Contains("分层续接(选填)") ? S(row["分层续接(选填)"]) : "";
                 if (hole.Length == 0 && sMile.Length == 0 && sX.Length == 0 && sY.Length == 0) continue;
                 if (hole.Length == 0) { errors.Add("钻孔：孔号为空，已忽略该行"); continue; }
 
@@ -645,7 +751,8 @@ namespace CadSectionTool.UI
                     AutoCollarElevation = autoZ,
                     TotalDepth = DefaultDouble(sDepth, 0),
                     CollarAzimuth = NullableDouble(sAz),
-                    CollarInclination = NullableDouble(sInc)
+                    CollarInclination = NullableDouble(sInc),
+                    ForceIntervalContinuity = !IsNoContinuity(sContinuity)
                 };
                 List<SurveyStation> sv;
                 if (oldSurvey.TryGetValue(hole, out sv)) bh.Survey = sv;
@@ -687,7 +794,7 @@ namespace CadSectionTool.UI
                 if (!rawIntervals.TryGetValue(kv.Key, out raw)) raw = new List<LithologyInterval>();
                 bh.Intervals = raw;
                 List<string> n;
-                bh.Intervals = BoreholeGeometry.NormalizeIntervals(bh, out n);
+                bh.Intervals = BoreholeGeometry.NormalizeIntervals(bh, out n, bh.ForceIntervalContinuity);
                 if (n.Count > 0) normNotes.AddRange(n);
             }
             GeologyStore.Boreholes = boreholes;
@@ -743,9 +850,7 @@ namespace CadSectionTool.UI
                     sb.AppendLine("以下行无法解析，已忽略：").AppendLine(string.Join("\r\n", errors.ToArray()));
                 if (normNotes.Count > 0)
                     sb.AppendLine("分层已自动归并（连续 + 对应总孔深）：").AppendLine(string.Join("\r\n", normNotes.ToArray()));
-                MessageBox.Show(this, sb.ToString(),
-                    errors.Count > 0 ? "解析警告" : "提交结果",
-                    MessageBoxButtons.OK, errors.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                AcadDialogHelper.Info((errors.Count > 0 ? "解析警告：" : "提交结果：") + sb.ToString());
             }
         }
 
@@ -757,20 +862,19 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "CSV文件 (*.csv)|*.csv|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*";
                 dlg.Title = "导入 " + KindName(kind) + " CSV";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
                 GeologyCsvReport report;
                 string message;
                 if (!GeologyCsvService.TryLoad(dlg.FileName, kind, out report, out message))
                 {
-                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AcadDialogHelper.Error("导入失败：" + message);
                     return;
                 }
                 CommitTables();
                 GeologyCsvService.Apply(report);
                 LoadFromStore();
                 if (report.Skipped > 0 || report.Errors.Count > 0)
-                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
             }
         }
 
@@ -792,12 +896,12 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "CSV文件 (*.csv)|*.csv|所有文件 (*.*)|*.*";
                 dlg.Title = "导入分层 CSV";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
                 GeologyCsvReport report;
                 string message;
                 if (!GeologyCsvService.TryLoad(dlg.FileName, GeologyCsvKind.Interval, out report, out message))
                 {
-                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AcadDialogHelper.Error("导入失败：" + message);
                     return;
                 }
                 _loading = true;
@@ -814,8 +918,7 @@ namespace CadSectionTool.UI
                 finally { _loading = false; RecalcIntervalThickness(); }
                 RefreshCounts();
                 if (report.Skipped > 0 || report.Errors.Count > 0)
-                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
             }
         }
 
@@ -844,12 +947,12 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "CSV文件 (*.csv)|*.csv|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*";
                 dlg.Title = "导入样品 CSV";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
                 SampleCsvReport report;
                 string message;
                 if (!SampleCsvService.TryLoad(dlg.FileName, out report, out message))
                 {
-                    MessageBox.Show(this, message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AcadDialogHelper.Error("导入失败：" + message);
                     return;
                 }
                 foreach (var r in report.Rows)
@@ -859,8 +962,7 @@ namespace CadSectionTool.UI
                         SampleProjection.FormatGrade(r.Grade, 3), r.Lithology ?? "", r.Comment ?? "");
                 RefreshCounts();
                 if (report.Skipped > 0 || report.Errors.Count > 0)
-                    MessageBox.Show(this, report.Summary(), "导入完成（有跳过）",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
             }
         }
 
@@ -869,7 +971,7 @@ namespace CadSectionTool.UI
             CommitTables();
             if (SampleStore.Samples.Count == 0)
             {
-                MessageBox.Show(this, "没有可导出的样品。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                AcadDialogHelper.Info("没有可导出的样品。");
                 return;
             }
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
@@ -885,17 +987,15 @@ namespace CadSectionTool.UI
                 dlg.Filter = "CSV文件 (*.csv)|*.csv|所有文件 (*.*)|*.*";
                 dlg.FileName = defaultName;
                 dlg.Title = title;
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
                 try
                 {
                     File.WriteAllText(dlg.FileName, content, new UTF8Encoding(true));
-                    MessageBox.Show(this, "已导出：" + dlg.FileName, "导出成功",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    AcadDialogHelper.Info("已导出：" + dlg.FileName);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "导出失败：" + ex.Message, "错误",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    AcadDialogHelper.Error("导出失败：" + ex.Message);
                 }
             }
         }
@@ -950,7 +1050,7 @@ namespace CadSectionTool.UI
                     {
                         double th = iv.ToDepth - iv.FromDepth;
                         string g = iv.Grade.HasValue ? (" 品位" + iv.Grade.Value.ToString("F2", CultureInfo.InvariantCulture)) : "";
-                        sb.AppendLine("    " + iv.FromDepth.ToString("F1", CultureInfo.InvariantCulture) + "~" +
+                        sb.AppendLine("    " + iv.FromDepth.ToString("F1", CultureInfo.InvariantCulture) + "–" +
                             iv.ToDepth.ToString("F1", CultureInfo.InvariantCulture) + "m 厚" +
                             th.ToString("F1", CultureInfo.InvariantCulture) + "m " + (iv.Code ?? "") +
                             (iv.Name != null && iv.Name.Length > 0 ? ("(" + iv.Name + ")") : "") + g);
@@ -1012,6 +1112,8 @@ namespace CadSectionTool.UI
                 snap.SectionAzimuth.ToString("F2", CultureInfo.InvariantCulture) + "°｜已应用";
             RefreshLegend();
             DialogResult = DialogResult.OK;
+            // 非模态窗口：设 DialogResult 不会自动关闭，必须显式 Close 才会触发 FormClosed 回调。
+            Close();
         }
 
         // ---------------- 解析小工具 ----------------
@@ -1024,6 +1126,13 @@ namespace CadSectionTool.UI
             string s = (raw ?? "").Trim().ToLowerInvariant();
             return s == "垂足" || s == "垂足投影" || s == "投影" ||
                    s == "a" || s == "footprint" || s == "projection";
+        }
+
+        /// <summary>R2/P0-3 · 分层续接列：留空/「是」维持默认续接；「否」/「不续接」/no/false 关闭。</summary>
+        private static bool IsNoContinuity(string raw)
+        {
+            string s = (raw ?? "").Trim().ToLowerInvariant();
+            return s == "否" || s == "不续接" || s == "no" || s == "false" || s == "0";
         }
 
         private static bool TryD(object o, out double v)

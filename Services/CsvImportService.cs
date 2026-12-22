@@ -17,6 +17,8 @@ namespace CadSectionTool.Services
         public string ElevationSource = "";
         /// <summary>V3.6.1：该点是否为 Z≈0 的 0 值高程点（没有真实高程值）。</summary>
         public bool IsZeroElevation;
+        /// <summary>V3.39.0.11：所在/采集图层名（物理来源，供溯源与往返）。旧 CSV 无此列时为空。</summary>
+        public string LayerName = "";
     }
 
     public sealed class ImportReport
@@ -61,6 +63,9 @@ namespace CadSectionTool.Services
             { "高程来源", "来源标注", "labelsource", "source" };
         private static readonly string[] ZeroFlagNames =
             { "0值高程", "是否0值", "0值标记", "iszero" };
+        // V3.39.0.11：可选「所在图层」列（物理来源）。旧 6 列 CSV 缺此列时静默按空处理。
+        private static readonly string[] LayerNames =
+            { "所在图层", "采集图层", "图层", "layer", "contourlayer" };
 
         public static ImportReport Parse(string text)
         {
@@ -80,6 +85,7 @@ namespace CadSectionTool.Services
             int pi = FindColumn(header, PointClassNames);
             int si = FindColumn(header, SourceNames);
             int zi = FindColumn(header, ZeroFlagNames);
+            int li = FindColumn(header, LayerNames);
             if (mi < 0) report.Errors.Add("缺少必需列「里程」（接受别名：" + string.Join("/", MileageNames) + "）");
             if (ei < 0) report.Errors.Add("缺少必需列「高程」（接受别名：" + string.Join("/", ElevationNames) + "）");
             report.ColumnMap = "里程=" + (mi < 0 ? "?" : mi.ToString()) +
@@ -87,7 +93,8 @@ namespace CadSectionTool.Services
                                ", 钻孔=" + (bi < 0 ? "无" : bi.ToString()) +
                                ", 点类=" + (pi < 0 ? "无" : pi.ToString()) +
                                ", 高程来源=" + (si < 0 ? "无" : si.ToString()) +
-                               ", 0值标记=" + (zi < 0 ? "无" : zi.ToString());
+                               ", 0值标记=" + (zi < 0 ? "无" : zi.ToString()) +
+                               ", 所在图层=" + (li < 0 ? "无" : li.ToString());
             if (mi < 0 || ei < 0) return report;
 
             for (int i = 1; i < lines.Length; i++)
@@ -112,6 +119,7 @@ namespace CadSectionTool.Services
                 if (pi >= 0 && pi < cells.Length) row.PointClass = cells[pi].Trim();
                 if (si >= 0 && si < cells.Length) row.ElevationSource = cells[si].Trim();
                 if (zi >= 0 && zi < cells.Length) row.IsZeroElevation = ParseZeroFlag(cells[zi]);
+                if (li >= 0 && li < cells.Length) row.LayerName = cells[li].Trim();
                 report.Rows.Add(row);
             }
             return report;
@@ -140,11 +148,8 @@ namespace CadSectionTool.Services
         /// <summary>UTF-8 BOM / UTF-8 / 本地 ANSI 三种常见编码：出现替换字符时改用系统默认代码页。</summary>
         private static string Decode(byte[] raw)
         {
-            string utf8 = new UTF8Encoding(false).GetString(raw);
-            if (utf8.Length > 0 && utf8[0] == '\uFEFF') utf8 = utf8.Substring(1);
-            if (utf8.IndexOf('\uFFFD') < 0) return utf8;
-            try { return Encoding.Default.GetString(raw); }
-            catch (System.Exception) { return utf8; }
+            // R2/P1-14 · 编码识别收敛到单一真源（UTF-16 / UTF-8 BOM / GBK）。
+            return CadSectionTool.Utils.CsvTextDecoder.Decode(raw);
         }
 
         public static string ToCsv(IList<ImportRow> rows)
@@ -161,6 +166,8 @@ namespace CadSectionTool.Services
 
         /// <summary>
         /// V3.6.1：带「点类 / 高程来源 / 0值高程」三列的导出。
+        /// V3.39.0.11：末尾追加可选第 7 列「所在图层」（物理溯源），
+        /// 追加在末尾保证旧 6 列 CSV 仍可原样读回（Parse 按别名映射，不依赖列序）。
         /// QPEXPORT 用这个版本，用户可在点表里直接区分「高程恰好为 0 的地形点」
         /// 与「Z≈0、没有高程值而被 0 高程模式处理的点」。
         /// ToCsv 仍保留 3 列格式，供旧调用方与旧 CSV 文件使用。
@@ -168,7 +175,7 @@ namespace CadSectionTool.Services
         public static string ToCsvWithSources(IList<ImportRow> rows)
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append("里程,高程,钻孔编号,点类,高程来源,0值高程\r\n");
+            sb.Append("里程,高程,钻孔编号,点类,高程来源,0值高程,所在图层\r\n");
             if (rows != null)
                 for (int i = 0; i < rows.Count; i++)
                 {
@@ -178,7 +185,8 @@ namespace CadSectionTool.Services
                       .Append(Csv(r.BoreholeId ?? "")).Append(',')
                       .Append(Csv(r.PointClass ?? "")).Append(',')
                       .Append(Csv(r.ElevationSource ?? "")).Append(',')
-                      .Append(r.IsZeroElevation ? "是" : "否").Append("\r\n");
+                      .Append(r.IsZeroElevation ? "是" : "否").Append(',')
+                      .Append(Csv(r.LayerName ?? "")).Append("\r\n");
                 }
             return sb.ToString();
         }

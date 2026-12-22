@@ -67,6 +67,12 @@ namespace CadSectionTool.Core
         /// </summary>
         public bool HasElevationValue { get; set; } = true;
 
+        /// <summary>
+        /// V3.41.5：高程是否为实测值（CASS 注记 / 实体 Z）。实测 0.00 m 有真实高程，
+        /// 不参与「无高程值点」四档改写；等高线链默认 false，旧数据逐位不变。
+        /// </summary>
+        public bool MeasuredElevation { get; set; } = false;
+
         /// <summary>V3.5.0：标注来源标记（DXD / DZ / PM / IN），供逐实体验证与导出使用。</summary>
         public string LabelSource { get; set; } = string.Empty;
 
@@ -160,6 +166,7 @@ namespace CadSectionTool.Core
                 ContourHandle = this.ContourHandle,
                 ColorIndex = this.ColorIndex,
                 HasElevationValue = this.HasElevationValue,
+                MeasuredElevation = this.MeasuredElevation,
                 LabelSource = this.LabelSource
             };
         }
@@ -722,5 +729,111 @@ namespace CadSectionTool.Core
         /// 因此 PM 标注不会再落到有高程值的等高线上。
         /// </summary>
         AllAdit = 3
+    }
+
+    /// <summary>
+    /// V3.29.0 · 交点双击定位的平面图视窗（纯数据，无 AutoCAD 依赖，便于单测）。
+    /// </summary>
+    public sealed class PlanZoomView
+    {
+        public double CenterX { get; set; }
+        public double CenterY { get; set; }
+        public double Height { get; set; }
+        public double Width { get; set; }
+    }
+
+    /// <summary>
+    /// V3.29.0 · 交点编辑窗双击行时，按交点世界坐标给出合适的平面图缩放窗口。
+    /// 视窗高度取剖面总长（含首末点平面直线距离）的 8%，夹在 20~400 图面单位之间：
+    /// 短剖面不会糊成一团，长剖面也不会空旷；宽高比固定 1.6，与「修改数据」窗一致。
+    /// </summary>
+    public static class PlanPointZoom
+    {
+        public const double MinHeight = 20.0;
+        public const double MaxHeight = 400.0;
+        public const double HeightRatio = 0.08;
+        public const double Aspect = 1.6;
+
+        public static PlanZoomView Compute(SectionData data, SectionPoint point)
+        {
+            if (data == null || point == null) return null;
+
+            double span = Math.Abs(data.TotalLength);
+            var pts = data.Points;
+            if (pts != null && pts.Count >= 2)
+            {
+                Point3d a = pts[0].Position;
+                Point3d b = pts[pts.Count - 1].Position;
+                double dx = b.X - a.X;
+                double dy = b.Y - a.Y;
+                span = Math.Max(span, Math.Sqrt(dx * dx + dy * dy));
+            }
+            if (double.IsNaN(span) || double.IsInfinity(span) || span <= 0)
+                span = MinHeight / HeightRatio;
+
+            double h = Math.Min(MaxHeight, Math.Max(MinHeight, span * HeightRatio));
+            // 没有世界坐标的老数据：剖面图按里程当 X 画，双击就定位到里程处。
+            bool noWorldXY = Math.Abs(point.Position.X) < 1e-9 &&
+                             Math.Abs(point.Position.Y) < 1e-9;
+            return new PlanZoomView
+            {
+                CenterX = noWorldXY ? point.Distance : point.Position.X,
+                CenterY = noWorldXY ? 0.0 : point.Position.Y,
+                Height = h,
+                Width = h * Aspect
+            };
+        }
+    }
+
+    /// <summary>
+    /// V3.30.0 · 交点编辑窗双击定位时的临时闪烁圆参数（纯数据，便于单测）。
+    /// 半径按当前平面图视窗高度取比例，短剖面也不会小到看不见。
+    /// 内红外黄双圈沿用「修改数据」窗的既有视觉口径。
+    /// </summary>
+    public static class PlanPointFlash
+    {
+        public const int InnerColorIndex = 1;   // 红
+        public const int OuterColorIndex = 2;   // 黄
+        public const double InnerRatio = 0.015;
+        public const double OuterRatio = 0.030;
+        public const double MinInnerRadius = 0.8;
+        public const int BlinkTicks = 6;        // 3 次亮灭循环
+        public const int IntervalMs = 180;      // 每次 180ms，总时长约 1.08s
+
+        public static double InnerRadius(double viewHeight)
+        {
+            double h = double.IsNaN(viewHeight) || double.IsInfinity(viewHeight) || viewHeight <= 0
+                ? 20.0 : viewHeight;
+            return Math.Max(MinInnerRadius, h * InnerRatio);
+        }
+
+        public static double OuterRadius(double viewHeight)
+        {
+            return InnerRadius(viewHeight) * (OuterRatio / InnerRatio);
+        }
+    }
+
+    /// <summary>
+    /// V3.30.0 · 交点编辑窗「不显示0高程值」过滤口径。
+    /// 按高程数值判定（不是 HasElevationValue 语义），因为 DXD 来源的 0 值点
+    /// 在表里也显示 0.00，用户要求的是把这类行一起隐藏；默认不隐藏。
+    /// </summary>
+    public static class ZeroElevationRowFilter
+    {
+        public const double Epsilon = 1e-9;
+
+        public static bool IsZeroElevation(double elevation)
+        {
+            return Math.Abs(elevation) < Epsilon;
+        }
+
+        public static int HiddenCount(IEnumerable<SectionPoint> points)
+        {
+            int n = 0;
+            if (points == null) return 0;
+            foreach (SectionPoint p in points)
+                if (p != null && IsZeroElevation(p.Elevation)) n++;
+            return n;
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace CadSectionTool.Core
 {
@@ -112,6 +113,46 @@ namespace CadSectionTool.Core
             int g = 60 + (v * 71) % 150;
             int b = 60 + (v * 113) % 150;
             return (r << 16) | (g << 8) | b;
+        }
+
+        /// <summary>
+        /// V3.28.7 · RGB(0~255) → 色板里最近的 ACI 索引。供「钻孔标注颜色」按钮选色后
+        /// 落到 AutoCAD ACI 口径，保证 CAD / 预览 / 同源渲染三端用同一个索引。
+        /// 纯函数、确定性；同色必得同索引。
+        /// </summary>
+        public static int NearestAciIndex(int r, int g, int b)
+        {
+            int rr = r < 0 ? 0 : (r > 255 ? 255 : r);
+            int gg = g < 0 ? 0 : (g > 255 ? 255 : g);
+            int bb = b < 0 ? 0 : (b > 255 ? 255 : b);
+            long best = long.MaxValue;
+            int bestIdx = 6;   // 洋红：色板内一定存在，作为安全回落
+            foreach (int idx in Palette)
+            {
+                int rgb = ToRgb(idx);
+                long dr = ((rgb >> 16) & 0xFF) - rr;
+                long dg = ((rgb >> 8) & 0xFF) - gg;
+                long db = (rgb & 0xFF) - bb;
+                long dist = dr * dr + dg * dg + db * db;
+                if (dist < best) { best = dist; bestIdx = idx; }
+            }
+            return bestIdx;
+        }
+
+        /// <summary>V3.28.7 · ACI 索引 → 中文色名，供颜色按钮回显。</summary>
+        public static string AciName(int idx)
+        {
+            switch (idx)
+            {
+                case 1: return "红";
+                case 2: return "黄";
+                case 3: return "绿";
+                case 4: return "青";
+                case 5: return "蓝";
+                case 6: return "洋红";
+                case 8: return "深灰";
+                default: return idx.ToString(CultureInfo.InvariantCulture) + "号色";
+            }
         }
 
         /// <summary>从岩性代号 + 名称去重生成图例（按代号序数排序，确定性）。</summary>

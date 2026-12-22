@@ -25,9 +25,11 @@ namespace CadSectionTool.UI
         public PreflightReportForm(PreflightReport report)
         {
             _report = report ?? new PreflightReport();
+            this.Font = CadSectionTool.Core.UiDesignTokens.BodyFont();
             AcadDialogHelper.EnableFontScaling(this);
             BuildUi();
             LoadReport();
+            AcadDialogHelper.ApplyUiTokens(this);
         }
 
         private void BuildUi()
@@ -102,7 +104,11 @@ namespace CadSectionTool.UI
         {
             _summary.Text = _report.Summary +
                 (_report.HasError ? "　（存在错误，建议回平面图修正后重切）" : "　（无阻断项，可直接出图）");
-            _summary.ForeColor = _report.HasError ? Color.Firebrick : Color.FromArgb(30, 90, 40);
+            // M-2 方案 A：不动六色板，用字重区分严重度。Error 摘要加粗，Warning/正常保持常规。
+            _summary.ForeColor = _report.HasError ? CadSectionTool.Core.UiDesignTokens.Warning : CadSectionTool.Core.UiDesignTokens.TextPrimary;
+            _summary.Font = _report.HasError
+                ? new Font(this.Font, FontStyle.Bold)
+                : new Font(this.Font, FontStyle.Regular);
 
             _grid.Rows.Clear();
             for (int i = 0; i < _report.Findings.Count; i++)
@@ -112,11 +118,28 @@ namespace CadSectionTool.UI
                     ? "-"
                     : "K" + f.Mileage.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                 int row = _grid.Rows.Add(f.LevelText, mileage, f.Code, f.Message, f.Suggestion);
-                if (f.Level == FindingLevel.Error) _grid.Rows[row].DefaultCellStyle.ForeColor = Color.Firebrick;
-                else if (f.Level == FindingLevel.Warning) _grid.Rows[row].DefaultCellStyle.ForeColor = Color.DarkOrange;
+                // M-2 方案 A：Error 用加粗 + 警示文字色，Warning 常规字重 + 次正文色。
+                // 二者在不动六色板、不改 ContrastRatio 断言的前提下可一眼区分。
+                if (f.Level == FindingLevel.Error)
+                {
+                    _grid.Rows[row].DefaultCellStyle.ForeColor = CadSectionTool.Core.UiDesignTokens.Warning;
+                    _grid.Rows[row].DefaultCellStyle.Font = new Font(_grid.Font, FontStyle.Bold);
+                    _grid.Rows[row].Cells["Level"].Style.BackColor = CadSectionTool.Core.UiDesignTokens.Warning;
+                    _grid.Rows[row].Cells["Level"].Style.ForeColor = CadSectionTool.Core.UiDesignTokens.Canvas;
+                }
+                else if (f.Level == FindingLevel.Warning)
+                {
+                    _grid.Rows[row].DefaultCellStyle.ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary;
+                }
             }
             if (_report.Findings.Count == 0)
                 _grid.Rows.Add("提示", "-", "OK", "未发现异常", "可直接出图");
+
+            // H-2 · 有阻断错误时默认动作为「取消出图」并禁用「仍然出图」，
+            // 防止一次 Enter 带错出图；仅 Warning 时维持原默认继续，行为与现状一致。
+            _btnContinue.Enabled = !_report.HasError;
+            if (_report.HasError)
+                AcadDialogHelper.ConfigureKeys(this, _btnCancel, _btnCancel);
         }
 
         private void Grid_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
@@ -137,7 +160,7 @@ namespace CadSectionTool.UI
             {
                 dlg.Filter = "CSV 文件 (*.csv)|*.csv";
                 dlg.FileName = "采集体检单_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (AcadDialogHelper.ShowSystemDialog(dlg, this) != DialogResult.OK) return;
                 try
                 {
                     File.WriteAllText(dlg.FileName, _report.ToCsv(), new UTF8Encoding(true));

@@ -89,17 +89,21 @@ namespace CadSectionTool.Core
 
             try
             {
-                using (PreflightReportForm form = new PreflightReportForm(report))
+                // 2026-12-12 底层修复：体检报告窗改为非模态显示，打开期间 CAD 绘图区可操作。
+                // 报告窗体上的【仍然出图】【取消出图】按钮由窗体自身 DialogResult 承载；
+                // 这里用 AcadDialogHelper.Confirm（以活动工作窗口为 owner，不锁绘图区）
+                // 取得同步决定，保持 Draw 的 bool 契约与"取消则零新增实体"保证。
+                PreflightReportForm form = new PreflightReportForm(report);
+                AcadDialogHelper.ShowModeless(form);
+                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n仍然出图？");
+                AcadDialogHelper.SafeClose(form);
+                if (r == DialogResult.Yes)
                 {
-                    DialogResult r = AcadDialogHelper.ShowModal(form);
-                    if (r == DialogResult.OK)
-                    {
-                        message = "用户确认仍然出图：" + report.Summary;
-                        return true;
-                    }
-                    message = "用户取消出图：" + report.Summary;
-                    return false;
+                    message = "用户确认仍然出图：" + report.Summary;
+                    return true;
                 }
+                message = "用户取消出图：" + report.Summary;
+                return false;
             }
             catch (System.Exception ex)
             {
@@ -120,11 +124,25 @@ namespace CadSectionTool.Core
             WriteToConsole(report);
             try
             {
-                using (PreflightReportForm form = new PreflightReportForm(report))
+                // 非模态查看窗口：体检报告打开期间 CAD 绘图区保持可操作。
+                // 非模态下无法同步回传 out csvPath；导出提示由窗体自身负责（BtnExport_Click），
+                // 这里回调里补一条命令行日志，保持用户可见反馈。
+                PreflightReportForm form = new PreflightReportForm(report);
+                AcadDialogHelper.ShowModeless(form, () =>
                 {
-                    AcadDialogHelper.ShowModal(form);
-                    csvPath = form.LastExportedPath ?? "";
-                }
+                    string exported = form.LastExportedPath ?? "";
+                    form.Dispose();
+                    if (!string.IsNullOrEmpty(exported))
+                    {
+                        try
+                        {
+                            var ed = AcadApp.DocumentManager.MdiActiveDocument.Editor;
+                            ed.WriteMessage("\n[剖面工具] 体检单已导出：" + exported);
+                        }
+                        catch (System.Exception ignoredEx) { Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                    }
+                });
+                csvPath = "";
             }
             catch (System.Exception ex)
             {
