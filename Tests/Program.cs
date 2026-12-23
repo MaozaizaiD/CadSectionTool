@@ -8986,6 +8986,14 @@ namespace CadSectionTool.UnitTests
                 hostSrc.Contains("_host.MinimumSize = Size.Empty;") &&
                 hostSrc.Contains("_host.Resize += (s, e) => _view.FitToHostClientSize(_host.ClientSize);") &&
                 hostSrc.Contains("_view.FitToHostClientSize(_host.ClientSize);") &&
+                // V3.49.0 · DPI 变化治本+兜底（重建宿主复现"重启 CAD 后正常"，字号策略不变）
+                hostSrc.Contains("SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;") &&
+                hostSrc.Contains("private static void RebuildForDpiChange()") &&
+                hostSrc.Contains("CurrentSystemDpi()") &&
+                hostSrc.Contains("_createdDpi = CurrentSystemDpi();") &&
+                hostSrc.Contains("DpiFontPolicy.DpiChanged(") &&
+                hostSrc.Contains("RebuildThrottleMs") &&
+                hostSrc.Contains("GetDpiForSystem") &&
                 // V3.47.0 · Point→96DPI 基准像素换算与幂等（纯函数行为验证）
                 Math.Abs(CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(9F) - 12F) < 0.01F &&
                 Math.Abs(CadSectionTool.Core.DpiFontPolicy.PointToBaselinePixel(8F) - 10.666667F) < 0.01F &&
@@ -8993,6 +9001,13 @@ namespace CadSectionTool.UnitTests
                 CadSectionTool.Core.DpiFontPolicy.NeedsFontLock(144F) &&
                 Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(12F, false) - 12F) < 0.01F &&
                 Math.Abs(CadSectionTool.Core.DpiFontPolicy.LockedPixelSize(9F, true) - 12F) < 0.01F &&
+                // V3.49.0 · DPI 变化判定纯函数与节流常量
+                CadSectionTool.Core.DpiFontPolicy.DpiChanged(144, 96) &&
+                CadSectionTool.Core.DpiFontPolicy.DpiChanged(96, 144) &&
+                !CadSectionTool.Core.DpiFontPolicy.DpiChanged(96, 96) &&
+                !CadSectionTool.Core.DpiFontPolicy.DpiChanged(0, 96) &&
+                !CadSectionTool.Core.DpiFontPolicy.DpiChanged(96, 0) &&
+                CadSectionTool.Core.DpiFontPolicy.RebuildThrottleMs == 800 &&
                 // V3.48.0 E3/E4 · CSV 解码器统一接线 + 日志显式 UTF-8
                 Rd("UI/BatchForm.cs").Contains("CadSectionTool.Utils.CsvTextDecoder.Decode(") &&
                 Rd("Utils/Logger.cs").Contains("new System.Text.UTF8Encoding(false)") &&

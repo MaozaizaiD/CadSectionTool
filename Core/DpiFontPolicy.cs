@@ -37,5 +37,18 @@ namespace CadSectionTool.Core
         {
             return isPoint ? PointToBaselinePixel(size) : size;
         }
+
+        /// <summary>
+        /// V3.49.0 · 判断停靠宿主创建后系统 DPI 是否发生实质变化。
+        /// 纯函数，供 MainPaletteHost 在 Show() 兜底比对与单测使用。
+        /// 任一读数 <=0 视为未知，不触发重建，避免误判。
+        /// </summary>
+        public static bool DpiChanged(int baselineDpi, int currentDpi)
+        {
+            return baselineDpi > 0 && currentDpi > 0 && baselineDpi != currentDpi;
+        }
+
+        /// <summary>V3.49.0 · DPI 变化重建节流窗口（毫秒），防显示设置连发导致重复重建宿主。</summary>
+        public const int RebuildThrottleMs = 800;
     }
 }

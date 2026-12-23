@@ -11,15 +11,15 @@
 
 1. **改代码前先取得用户明确授权**。用户长期约定是"确认前不要改代码"。只读分析、跑门禁、写报告可以直接做；修改产品代码 / DLL / 门禁阈值必须先问。
 2. **三个根目录要分清**：代码在 `D:\TRAE\CADPM_C#\CadSectionTool`；门禁/交付/大量历史报告在父目录 `D:\TRAE\CADPM_C#`；会话报告与证据在 `D:\WorkBuddy\2026-11-04-15-02-45`。`selfcheck.py` 在**父目录**，不在代码项目内。
-3. **版本号口径（2026-12-22 用户拍板更新）**：对外发布号 `3.39.0`（程序集 / PackageContents / 对外文档不变）；界面显示号 `V3.45.0`（用户要求主面板直接显示内部标记，与主面板/地质工具箱/批量窗/加载提示一致）；内部标记 `V3.45.0`（与 release.json 单一真相一致，本轮 V3.48 为内部迭代轮次，不改界面号与内部标记）。
-4. **冻结基线**：当前 `V3.39.0-GA-20261222-V348`，目录 `D:\TRAE\CADPM_C#\Delivery_V3.39.0\验证资料\发布冻结_20261222_V348\`；旧 V347/V346/V345 等基线保留不覆盖。发布结论 **FROZEN / Go**。任何改动都会使冻结失效，必须重新取锁 + 重新冻结。
+3. **版本号口径（2026-12-22 用户拍板更新）**：对外发布号 `3.39.0`（程序集 / PackageContents / 对外文档不变）；界面显示号 `V3.45.0`（用户要求主面板直接显示内部标记，与主面板/地质工具箱/批量窗/加载提示一致）；内部标记 `V3.45.0`（与 release.json 单一真相一致，本轮 V3.49 为内部迭代轮次，不改界面号与内部标记）。
+4. **冻结基线**：当前 `V3.39.0-GA-20261223-V349`，目录 `D:\TRAE\CADPM_C#\Delivery_V3.39.0\验证资料\发布冻结_20261223_V349\`；旧 V348/V347/V346/V345 等基线保留不覆盖。发布结论 **FROZEN / Go**。任何改动都会使冻结失效，必须重新取锁 + 重新冻结。
 5. **门禁默认锁版模式**：`python selfcheck.py` 构建阶段只做静态复核，不真正重编。只有显式 `CADPM_ALLOW_REBUILD=1 python selfcheck.py` 才真编，且真编后必须重新取 MD5 锁。
 6. **net48 必须用最低版本引用集编译**：`refs\acad2016`（只编译期使用，不随包交付）。用高版本（如 2026）引用编出的 net48 DLL 在 2016 上会因 CS1705 / 加载失败而不可用。
 7. **单测数量单一真源是 `selfcheck.py` 的 `EXPECT_UNIT_TESTS = 1814`**。新增单测只改这里，`ci_run_tests.py` 会读取它；不要在多处硬编码。
 8. **命令调用统一走 `CommandDispatch.NormalizeForSend()` 生成 `._CMD`**。Ribbon、主面板、诊断入口、线型加载四条路共用，禁止各自拼接 `SendStringToExecute` 字符串。
 9. **停靠态 Esc 不关闭面板**：`AcadDialogHelper.EnableEscapeToClose` 已加 `form.IsDisposed || !form.TopLevel` 短路。独立窗体行为不变；关闭主工作台请用 PaletteSet 的 X。这是用户实测 BUG 的修复，勿回退。
 10. **UI 一律非模态**：用户明确要求"所有窗口打开期间 CAD 绘图区都可操作"。19 处业务 `ShowModal` 已改 `ShowModeless`，只保留出图同步安全闸门为模态（默认关闭）。后台不得抢占鼠标键盘。
-11. **剩余外部边界不要冒充"已修复"**：真实 CASS DWG 已于 V346 用用户提供的标准图件真机闭环；de-DE 区域 CSV 与 Excel 重存防护已于 V345 闭环；150% 缩放停靠态字体尺度与安装/卸载 bat 编码闪退已于 V347 修复；V348 举一反三全面排查并修复同类隐患（H1–H5 高 DPI/停靠态字体、E1–E4 编码/代码页、L1/L2 区域格式化、G1 单一真相门禁），全部经静态门禁与源码接线断言闭环，**本版未做真机实测（用户后续自测）**。仍挂账：150% 桌面缩放真机截图（切系统 DPI 需注销会话，避免关闭用户程序未擅自执行，待用户切到 150% 后现场复核）、200% 与读屏现场、2016/2020 真机、2024 net48 bundle 单独部署、未签名 DLL、天正 T30 Autoloader 不触发、经典工作空间 Ribbon 需 `RIBBON`、同步更新与路径参数化规划项。详见 §11。
+11. **剩余外部边界不要冒充"已修复"**：真实 CASS DWG 已于 V346 用用户提供的标准图件真机闭环；de-DE 区域 CSV 与 Excel 重存防护已于 V345 闭环；150% 缩放停靠态字体尺度与安装/卸载 bat 编码闪退已于 V347 修复；V348 举一反三全面排查并修复同类隐患（H1–H5 高 DPI/停靠态字体、E1–E4 编码/代码页、L1/L2 区域格式化、G1 单一真相门禁）；V349 针对用户实测"150–200% 正常、切回 100% 偏小、重启 CAD 后正常"加 DPI 变化治本（SystemEvents.DisplaySettingsChanged 实时重建停靠宿主）+ 兜底（Show() 入口 DPI 比对），字号与布局策略完全不变，**本版未做真机实测（用户后续自测）**。仍挂账：150%/200% 与读屏真机现场（含 V349 切回 100% 是否不再偏小、全程是否不挤成一坨待用户实测确认）、2016/2020 真机、2024 net48 bundle 单独部署、未签名 DLL、天正 T30 Autoloader 不触发、经典工作空间 Ribbon 需 `RIBBON`、同步更新与路径参数化规划项。详见 §11。
 12. **数据不出本机**：用户明确要求运行数据与资料不上传云端。排查只输出聚合数值，不输出文件名/路径/客户名/项目地名/坐标；需要打开具体文件前先询问。
 
 ---
@@ -36,9 +36,9 @@ workspace_root: "D:/WorkBuddy/2026-11-04-15-02-45"
 release_version: "3.39.0"
 ui_build_number: "V3.45.0"
 internal_marker: "V3.45.0"
-freeze_baseline: "V3.39.0-GA-20261222-V348"
+freeze_baseline: "V3.39.0-GA-20261223-V349"
 release_manifest: "D:/TRAE/CADPM_C#/release.json"   # 版本/门禁/单测/DLL 摘要/渲染预算/冻结清单唯一真源
-gate_run_id: "0334a6e0a37032fd02d10aae26024ab814fc1783a9332f0a90cb263a05aaf095"
+gate_run_id: "69d63b80810fef79a9a3edf2d99990b414daad6cff40a6e04be47482bc4016f2"
 verdict: "FROZEN / Go"
 target_frameworks:
   net48: "bin/Release/CadSectionTool.dll"          # AutoCAD 2016-2024, refs/acad2016 编译
@@ -54,10 +54,11 @@ published_commands: 23       # 另 2 条 DebugOnly: QPTEST / QPFULLTEST
 primary_command: QPPAL
 ribbon: "剖面工具选项卡, 8 buttons"
 autoloader: "%APPDATA%/Autodesk/ApplicationPlugins"
-dll_md5_net8: db31e0650d5df57cae3a3b56f4d4a6ae
-dll_md5_net48_debug: dcaf2c7fd76f83149f5a633aabac47ab
-dll_md5_net48_release: b7cc5f0fb80ceffcc5c2b8644ab5704e
-dpi_font_lock: "V347 起 Core/DpiFontPolicy.cs + AcadDialogHelper.LockFontsToBaselinePixels()，停靠态 Point 字体锁 96 DPI 基准像素（9pt→12px）；V348 举一反三加固：诊断面板 ProfileToolControl 同构锁定、DataGridView 样式字体/独立菜单/ControlAdded 动态控件/旧 Font 安全释放、PreviewForm 离屏绘图显式 GraphicsUnit.Pixel；_v347_dpi_verify.py GDI 度量 4/4 通过"
+dll_md5_net8: 6e78c738ae4771d0d547895ab1f34906
+dll_md5_net48_debug: 98cb939e659c7f60e32c927e27611b0e
+dll_md5_net48_release: b8a20d0e39b98801b833874a1389cde6
+dpi_font_lock: "V347 起 Core/DpiFontPolicy.cs + AcadDialogHelper.LockFontsToBaselinePixels()，停靠态 Point 字体锁 96 DPI 基准像素（9pt→12px）；V348 举一反三加固：诊断面板 ProfileToolControl 同构锁定、DataGridView 样式字体/独立菜单/ControlAdded 动态控件/旧 Font 安全释放、PreviewForm 离屏绘图显式 GraphicsUnit.Pixel；_v347_dpi_verify.py GDI 度量 4/4 通过；V349 加 DpiChanged 纯函数 + RebuildThrottleMs=800"
+dpi_rebuild_policy: "V349 治本+兜底：MainPaletteHost 记录宿主创建时 DPI 基线，订阅 SystemEvents.DisplaySettingsChanged 实时响应（跨线程 BeginInvoke 守护 + 800ms 节流）+ Show() 入口 DPI 比对（GetDpiForSystem 主 / GetDeviceCaps LOGPIXELSY 回退），变化时幂等重建 PaletteSet 宿主，复现重启 CAD 后正常；字号与布局策略完全不变（仍锁 96 基准像素 + AutoScaleMode=None + 固定像素布局），杜绝裁切/挤成一坨复发"
 bat_encoding_fix: "V347 四份活跃安装/卸载 bat 改 GBK/ANSI + chcp 936 + CRLF；V348 举一反三：5 份辅助 bat 同改 GBK+chcp936+CRLF、修复_APPLOAD启动组重复加载.ps1 改 UTF-8 BOM+CRLF、BatchForm 导入 CSV 走 CsvTextDecoder、Logger 三处写日志显式 UTF-8 无 BOM"
 render_budget: "36 案例逐项审批基线：V3.45 图面单位口径修复后出框 4（window_outside 故意告警，不可归零）/ 压图例 0；4 假阳性已消除"
 render_qc_fix: "V3.45 render_geology_case.py quality() 用图面单位判定出框/压图例，消除 x 压缩 2.84px/单位 vs 字高 7.5px/单位 2.465 倍失配；产品 DLL 未改；故障注入证明非护绿"
@@ -371,7 +372,7 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 
 ### 9.4 冻结归档
 
-当前冻结为 `Delivery_V3.39.0\验证资料\发布冻结_20261222_V348\`（旧 V347/V346/V345 等保留不覆盖），含基线文档、证据副本、三目标 DLL 副本与 SHA256/MD5 清单；V348 冻结清单 10/10 哈希复核通过。复核口径：live `selfcheck_out\` 的日志因重跑门禁会变化（属预期），**权威冻结副本**在冻结目录内（`gate_run_final.log`、`unittests_final.log`、`unit_test_result.json`、`build_result.json`、`suite_qc_after.json`、`dual_session_probe.json`），按冻结副本与 release.json 摘要复核。
+当前冻结为 `Delivery_V3.39.0\验证资料\发布冻结_20261223_V349\`（旧 V348/V347/V346/V345 等保留不覆盖），含基线文档、证据副本、三目标 DLL 副本与 SHA256/MD5 清单；V349 冻结清单 10/10 哈希复核通过。复核口径：live `selfcheck_out\` 的日志因重跑门禁会变化（属预期），**权威冻结副本**在冻结目录内（`gate_run_final.log`、`unittests_final.log`、`unit_test_result.json`、`build_result.json`、`suite_qc_after.json`、`dual_session_probe.json`），按冻结副本与 release.json 摘要复核。
 
 ---
 
@@ -409,7 +410,7 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 | 7 | 天正 T30 Autoloader | 不触发，需手动 NETLOAD |
 | 8 | 经典工作空间 Ribbon 不显示 | 需先执行 `RIBBON` 命令 |
 | 9 | 同步更新、路径参数化 | 规划项，未实施 |
-| 10 | DPI 150% / 200% 与读屏现场 | V347 已修停靠态字体尺度（Point→96 基准像素），GDI 度量 4/4 确定验证 + 100% 真机无回归；V348 举一反三把同构锁定扩展到诊断面板 + DataGridView 样式字体/动态控件/旧 Font 释放 + PreviewForm 离屏绘图，全部静态门禁闭环；150% 真机截图待用户切系统缩放（需注销会话）后现场复核，200% 与读屏仍挂账 |
+| 10 | DPI 150% / 200% 与读屏现场 | V347 已修停靠态字体尺度（Point→96 基准像素），GDI 度量 4/4 确定验证 + 100% 真机无回归；V348 举一反三把同构锁定扩展到诊断面板 + DataGridView 样式字体/动态控件/旧 Font 释放 + PreviewForm 离屏绘图；V349 加 DPI 变化治本+兜底（DisplaySettingsChanged 实时重建停靠宿主 + Show() 比对），字号/布局策略不变，全部静态门禁闭环；用户实测 150–200% 正常，切回 100% 偏小/重启正常，V349 待用户实测确认修复效果，200% 与读屏仍挂账 |
 
 另：停靠态 Esc 不关闭面板（设计如此，关闭用 PaletteSet 的 X）；CAD 退出时 Fail Fast 弹窗是已知宿主行为。
 
@@ -469,7 +470,7 @@ powershell -File D:\TRAE\CADPM_C#\deploy_v3390.ps1
 | 配置服务 | `...\Services\SettingsService.cs` |
 | CASS 文本/哈希 | `...\Core\CassCsvText.cs` |
 | 权威交付 | `D:\TRAE\CADPM_C#\Delivery_V3.39.0` |
-| 冻结基线 | `...\验证资料\发布冻结_20261222_V348\交付基线_V3.39.0_冻结版.md` |
+| 冻结基线 | `...\验证资料\发布冻结_20261223_V349\交付基线_V3.39.0_冻结版.md` |
 | 部署脚本 | `D:\TRAE\CADPM_C#\deploy_v3390.ps1` |
 | 安装说明 | `D:\TRAE\CADPM_C#\部署包\安装说明.md` |
 | 问题归档与复测 | `D:\WorkBuddy\2026-11-04-15-02-45\CAD插件_问题归档与逐项复测报告_20261222.md` |
