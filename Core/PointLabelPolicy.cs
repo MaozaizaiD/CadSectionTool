@@ -23,7 +23,9 @@ namespace CadSectionTool.Core
     /// </summary>
     public static class PointLabelPolicy
     {
-        public const double ZeroTolerance = 0.01;
+        // V3.53.0 · 与 ZeroElevationPolicy.MissingValueTolerance 物理同源，
+        // 消除「有没有高程值」语义两份实现/两份阈值常量的分叉风险（R3）。
+        public const double ZeroTolerance = ZeroElevationPolicy.MissingValueTolerance;
 
         // 与 Core/SectionData.cs 的 ZeroElevationMode 数值一致；这里用常量避免纯函数层依赖 AutoCAD 类型。
         public const int ZeroModeIgnore = 0;
@@ -42,9 +44,7 @@ namespace CadSectionTool.Core
         /// </summary>
         public static bool HasElevationValue(double elevation, double ucsZ)
         {
-            if (double.IsNaN(elevation) || double.IsInfinity(elevation)) return false;
-            if (double.IsNaN(ucsZ) || double.IsInfinity(ucsZ)) return false;
-            return Math.Abs(elevation - ucsZ) > ZeroTolerance;
+            return ZeroElevationPolicy.HasElevationValue(elevation, ucsZ);
         }
 
         /// <summary>零高程点在一次选全部交点模式下的去向。</summary>

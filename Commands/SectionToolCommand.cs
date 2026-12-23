@@ -266,8 +266,13 @@ namespace CadSectionTool.Commands
                 }
                 else
                 {
-                    Point2d center = ed.GetCurrentView().CenterPoint;
-                    insertPt = new Point3d(center.X, center.Y, 0.0);
+                    // V3.51.0 · CenterPoint 是 DCS，需加回 Target 才是真实视图中心 WCS
+                    // （否则 Target 非零图上自动落点偏移一个 Target）。
+                    ViewTableRecord autoView = ed.GetCurrentView();
+                    double wcsX, wcsY;
+                    PlanViewDcs.ToWcs(autoView.CenterPoint.X, autoView.CenterPoint.Y,
+                        autoView.Target.X, autoView.Target.Y, out wcsX, out wcsY);
+                    insertPt = new Point3d(wcsX, wcsY, 0.0);
                     ed.WriteMessage("\n[剖面工具] 当前为自动落点：视图中心（可在更多设置切回手动）。");
                 }
 
@@ -302,8 +307,12 @@ namespace CadSectionTool.Commands
                     ed.WriteMessage("\n[剖面工具] 当前没有有效的剖面数据，请先用 QP 命令生成。");
                     return;
                 }
-                Point2d viewCenter = ed.GetCurrentView().CenterPoint;
-                Point3d insertPt = new Point3d(viewCenter.X, viewCenter.Y, 0.0);
+                // V3.51.0 · CenterPoint 是 DCS，加回 Target 还原真实视图中心 WCS。
+                ViewTableRecord autoView = ed.GetCurrentView();
+                double wcsX, wcsY;
+                PlanViewDcs.ToWcs(autoView.CenterPoint.X, autoView.CenterPoint.Y,
+                    autoView.Target.X, autoView.Target.Y, out wcsX, out wcsY);
+                Point3d insertPt = new Point3d(wcsX, wcsY, 0.0);
                 ed.WriteMessage("\n[剖面工具] ===== 自动成图（QPGENA，插入点 = 视图中心）=====");
                 DrawProfileAt(doc, ed, currentData, insertPt);
             }

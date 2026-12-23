@@ -1229,8 +1229,12 @@ namespace CadSectionTool.UI
             }
             else
             {
-                Point2d center = doc.Editor.GetCurrentView().CenterPoint;
-                insertPt = new Point3d(center.X, center.Y, 0.0);
+                // V3.51.0 · CenterPoint 是 DCS，加回 Target 还原真实视图中心 WCS。
+                ViewTableRecord autoView = doc.Editor.GetCurrentView();
+                double wcsX, wcsY;
+                PlanViewDcs.ToWcs(autoView.CenterPoint.X, autoView.CenterPoint.Y,
+                    autoView.Target.X, autoView.Target.Y, out wcsX, out wcsY);
+                insertPt = new Point3d(wcsX, wcsY, 0.0);
                 Log("当前为自动落点：视图中心（更多设置→采集参数可切回手动）。");
             }
             Log($"插入点：({insertPt.X:F2}, {insertPt.Y:F2})，正在生成剖面图...");

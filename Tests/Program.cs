@@ -2346,9 +2346,19 @@ namespace CadSectionTool.UnitTests
             Check("V3.6.1 采集链不再直连全局设置读钻孔",
                 interp.Contains("options.BoreholeEnabled") &&
                 !interp.Contains("var settings = Services.SettingsService.Instance.Current;"));
-            Check("V3.6.1 nx=0 恢复原 VBA 无条件高程差（0 值也是地形点）",
+            Check("V3.6.1 nx=0 有高程值地形点仍走 DXD_LAYER 无条件高程差",
                 interp.Contains("case 0:") && interp.Contains("DXD_LAYER") &&
                 interp.Contains("ipElmnt[2] = elevation - ucsZ;"));
+            // V3.50.0 · 口径统一：按地形图层选线(nx=0)的 0 值点套用 zeroMode，
+            // 与一次混合选择(nx=100)共用 FillZeroElevationSemantics，消除「偶尔部分地质点不标 dz」。
+            Check("V3.50.0 nx=0 与 nx=100 的 0 值点共用同一语义函数（口径统一）",
+                interp.Contains("private static void FillZeroElevationSemantics(") &&
+                interp.Split(new[] { "FillZeroElevationSemantics(ipElmnt, elevation, ucsZ, zeroMode);" },
+                    System.StringSplitOptions.None).Length == 3 &&
+                interp.Contains("case 0:") && interp.Contains("if (!isZeroElevation)") &&
+                interp.Contains("PointLabelPolicy.ResolveZero((int)zeroMode)") &&
+                interp.Contains("ZERO_GEOLOGY") && interp.Contains("ZERO_IGNORED") &&
+                interp.Contains("ZERO_ADIT") && interp.Contains("ZERO_TERRAIN"));
             Check("V3.6.1 来源标记区分图层 PM 与 0 值 PM",
                 interp.Contains("PM_LAYER") && interp.Contains("ZERO_ADIT") &&
                 interp.Contains("DZ_LAYER") && interp.Contains("fromAditLayer"));
@@ -4179,10 +4189,18 @@ namespace CadSectionTool.UnitTests
             Check("C8 安装脚本落到官方 ApplicationPlugins 自动扫描目录",
                 inst.Contains("%APPDATA%\\Autodesk\\ApplicationPlugins") &&
                 inst.Contains("无需 NETLOAD") && inst.Contains("findstr /i /v \"2025 2026\""));
-            Check("C9 卸载脚本同时清理用户目录 / 全用户目录 / 旧版路径",
+            Check("C9 卸载脚本同时清理用户目录 / 全用户目录 / 旧版路径 / 启动组残留",
                 uninst.Contains("Autodesk\\ApplicationPlugins\\CadSectionTool.bundle") &&
-                uninst.Contains("C:\\Program Files\\Autodesk\\ApplicationPlugins") &&
+                uninst.Contains("%ProgramFiles%\\Autodesk\\ApplicationPlugins") &&
                 uninst.Contains("Applications\\CadSectionTool.bundle") &&
+                // V3.53.0 · APPLOAD 启动组是「值」不是「子键」：按值精确清理并重排连续编号
+                uninst.Contains("reg query \"HKCU\\Software\\Autodesk\\AutoCAD\" /s /f \"Appload\" /k") &&
+                uninst.Contains("Applications\\CadSectionTool") &&
+                uninst.Contains(":CleanStartupKey") &&
+                uninst.Contains("if \"!HIT!\"==\"1\"") &&
+                uninst.Contains("reg delete \"%SKEY%\" /v \"%%n\" /f") &&
+                uninst.Contains("reg add \"%SKEY%\" /v \"!IDX!Startup\"") &&
+                uninst.Contains("NumStartup") &&
                 // V3.48.0 E1 · 5 份辅助 bat 统一 GBK + chcp 936 + CRLF（与交付 bat 同源防闪退）
                 (new[] { "运行C05文档切换.bat", "运行C08面板重试.bat", "运行F03业务真机.bat",
                          "运行R2烟测.bat", "一键编译并测试.bat" }).All(f =>
@@ -4195,6 +4213,97 @@ namespace CadSectionTool.UnitTests
                            b.Count(x => x == '\r') == b.Count(x => x == '\n') &&
                            b.Count(x => x == '\n') > 0;
                 }));
+
+            // V3.50.0 · Win10/Win11 全系统安装/卸载健壮性门禁（方案一）
+            string[] installBats = { "部署包\\安装.bat", "部署包\\ACAD2025-2026\\安装.bat",
+                                     "Delivery_V3.39.0\\ACAD2016-2024\\安装.bat",
+                                     "Delivery_V3.39.0\\ACAD2025-2026\\安装.bat" };
+            string[] uninstallBats = { "部署包\\卸载.bat", "部署包\\ACAD2025-2026\\卸载.bat",
+                                       "Delivery_V3.39.0\\ACAD2016-2024\\卸载.bat",
+                                       "Delivery_V3.39.0\\ACAD2025-2026\\卸载.bat" };
+            Func<string, string> gbk = p => System.Text.Encoding.GetEncoding(936).GetString(File.ReadAllBytes(p));
+            string[] instHardening =
+            {
+                "chcp 936", "tasklist /fi \"imagename eq acad.exe\"",
+                "if not exist \"%BUNDLE_DIR%\\PackageContents.xml\"",
+                "if not exist \"%BUNDLE_DIR%\\Contents\\Resources\\CadSectionTool.dll\"",
+                "if exist \"%TARGET%\" rmdir /s /q \"%TARGET%\"",
+                "if exist \"%TARGET%\" (",
+                "xcopy \"%BUNDLE_DIR%\" \"%TARGET%\\\" /E /I /Y /Q /H /R",
+                "<AutodeskProductVersion>", "exit /b 2", "exit /b 3"
+            };
+            string[] uninstHardening =
+            {
+                "chcp 936", "tasklist /fi \"imagename eq acad.exe\"",
+                "set \"ALL_TARGET=%ProgramFiles%\\Autodesk\\ApplicationPlugins\\CadSectionTool.bundle\"",
+                // V3.53.0 · 启动组按「值」精确清理并连续重排（旧 /k 搜键名永远 0 命中）
+                "reg query \"HKCU\\Software\\Autodesk\\AutoCAD\" /s /f \"Appload\" /k",
+                ":CleanStartupKey", "reg delete \"%SKEY%\" /v \"%%n\" /f",
+                "reg add \"%SKEY%\" /v \"!IDX!Startup\"", "NumStartup",
+                "exit /b 1", "exit /b 0"
+            };
+            Check("C10 四份安装 bat 均含 CAD 占用/源完整性/版本冲突防护且 GBK+CRLF",
+                installBats.All(f =>
+                {
+                    string fp = Path.Combine(root, "..", f);
+                    if (!File.Exists(fp)) return false;
+                    byte[] b = File.ReadAllBytes(fp);
+                    string s = System.Text.Encoding.GetEncoding(936).GetString(b);
+                    return AllTokens(s, instHardening) &&
+                           b.Count(x => x == '\r') == b.Count(x => x == '\n') &&
+                           b.Count(x => x == '\n') > 0 && s.Contains("chcp 936") && !s.Contains("chcp 65001");
+                }));
+            Check("C11 四份卸载 bat 均含 CAD 占用/%ProgramFiles%/启动组清理且 GBK+CRLF",
+                uninstallBats.All(f =>
+                {
+                    string fp = Path.Combine(root, "..", f);
+                    if (!File.Exists(fp)) return false;
+                    byte[] b = File.ReadAllBytes(fp);
+                    string s = System.Text.Encoding.GetEncoding(936).GetString(b);
+                    return AllTokens(s, uninstHardening) &&
+                           b.Count(x => x == '\r') == b.Count(x => x == '\n') &&
+                           b.Count(x => x == '\n') > 0 && s.Contains("chcp 936") && !s.Contains("chcp 65001");
+                }));
+            Check("C12 两份源码清单 SupportedLocales 已放宽为 *（非中文版 AutoCAD 可加载）",
+                gbk(Path.Combine(root, "..", "部署包", "CadSectionTool.bundle", "PackageContents.xml"))
+                    .Contains("<SupportedLocales>*</SupportedLocales>") &&
+                gbk(Path.Combine(root, "..", "部署包", "ACAD2025-2026", "CadSectionTool.bundle", "PackageContents.xml"))
+                    .Contains("<SupportedLocales>*</SupportedLocales>"));
+            // V3.49.1 C13：Autoloader 版本门控只认 <RuntimeRequirements>，缺它则 QP 不注册只能 NETLOAD。
+            string pkg48 = Path.Combine(root, "..", "部署包", "CadSectionTool.bundle", "PackageContents.xml");
+            string pkg8 = Path.Combine(root, "..", "部署包", "ACAD2025-2026", "CadSectionTool.bundle", "PackageContents.xml");
+            Check("C13 两份源码清单补齐包级+组件级 RuntimeRequirements 门控",
+                new[] { (pkg48, "R20.1", "R24.3"), (pkg8, "R25.0", "R25.1") }.All(t =>
+                {
+                    string s = gbk(t.Item1);
+                    int hits = 0;
+                    foreach (System.Text.RegularExpressions.Match m in
+                             System.Text.RegularExpressions.Regex.Matches(s, @"<RuntimeRequirements\b([^>]*)/>"))
+                    {
+                        string a = m.Groups[1].Value;
+                        if (a.Contains("SeriesMin=\"" + t.Item2 + "\"") &&
+                            a.Contains("SeriesMax=\"" + t.Item3 + "\"") &&
+                            a.Contains("Platform=\"AutoCAD|AutoCAD*\"") && a.Contains("OS=\"Win64\""))
+                            hits++;
+                    }
+                    return hits >= 2;
+                }));
+
+            // V3.53.0 · 举一反三深度剖析的三处真实例（I1 启动组清理 / I2 高程判定双实现 / I3 编辑窗定位分叉）
+            string pl = Rd("Core/PointLabelPolicy.cs");
+            string zep = Rd("Core/ZeroElevationPolicy.cs");
+            string edf = Rd("UI/EditDataForm.cs");
+            Check("C14 高程有无判定收敛为单一真源（PointLabelPolicy 委托 ZeroElevationPolicy）",
+                pl.Contains("public const double ZeroTolerance = ZeroElevationPolicy.MissingValueTolerance;") &&
+                pl.Contains("return ZeroElevationPolicy.HasElevationValue(elevation, ucsZ);") &&
+                zep.Contains("public static bool HasElevationValue(double elevation, double ucsZ)"));
+            Check("C15 修改数据窗定位复用 PlanPointZoom 与 PlanPointFlash（消除写死 20/1.5/3/6）",
+                edf.Contains("PlanPointZoom.Compute(_sectionData, p, currentHeight, currentAspect)") &&
+                edf.Contains("PlanPointFlash.InnerRadius(zoomView.Height)") &&
+                edf.Contains("PlanPointFlash.OuterRadius(zoomView.Height)") &&
+                edf.Contains("private void ZoomToPoint(PlanZoomView target)") &&
+                !edf.Contains("ZoomToPoint(pos, 20)") &&
+                !edf.Contains("view.Width = height * 1.5;"));
 
             // ---- D. 反向护栏：移除任一 token 必须失败 ----
             foreach (string t in hostNew)
@@ -7771,7 +7880,7 @@ namespace CadSectionTool.UnitTests
                 cad.Contains("plot.LegendPosition == GeologyLegendPosition.None") &&
                 mgr.Contains("\"不显示图例\""));
 
-            // AA3 · 双击定位视窗：8% 总长，夹在 20~400，宽高比 1.6。
+            // V3.52.0 · 双击定位视窗改为局部邻域自适应 + 尊重当前缩放（取代旧「总长 8% 固定比例尺」）。
             var data = new SectionData(new List<Point3d>
             {
                 new Point3d(0, 0, 0), new Point3d(2000, 0, 0)
@@ -7781,44 +7890,87 @@ namespace CadSectionTool.UnitTests
                 Distance = 600, Elevation = 110, Position = new Point3d(600, 12, 110)
             };
             data.AddPoint(target);
+            // 单点邻域退化：由 focusMin(max(总长×0.004, MinAbsHeight)=10) 加 20% 边距兜底得 14，宽=14×1.6。
             var v = PlanPointZoom.Compute(data, target);
-            Check("V3.29.0 AA3 双击视窗中心=交点坐标、高=总长8%、宽=高×1.6",
+            Check("V3.52.0 AA3 单点邻域退化时由 focusMin 兜底，中心=交点坐标、默认宽高比 1.6",
                 v != null && Math.Abs(v.CenterX - 600) < 1e-9 &&
                 Math.Abs(v.CenterY - 12) < 1e-9 &&
-                Math.Abs(v.Height - 160) < 1e-9 &&
-                Math.Abs(v.Width - 256) < 1e-9);
+                Math.Abs(v.Height - 14) < 1e-9 &&
+                Math.Abs(v.Width - 22.4) < 1e-9);
 
-            var shortData = new SectionData(new List<Point3d>
+            // 同一条剖面上密集段与稀疏段：邻域跨度不同 → 视野不同（核心：不再是固定比例尺）。
+            var nd = new SectionData(new List<Point3d>
             {
-                new Point3d(0, 0, 0), new Point3d(50, 0, 0)
+                new Point3d(0, 0, 0), new Point3d(1000, 0, 0)
             });
-            var shortPt = new SectionPoint { Distance = 25, Position = new Point3d(25, 3, 0) };
-            shortData.AddPoint(shortPt);
-            var shortView = PlanPointZoom.Compute(shortData, shortPt);
-            var longData = new SectionData(new List<Point3d>
-            {
-                new Point3d(0, 0, 0), new Point3d(20000, 0, 0)
-            });
-            var longPt = new SectionPoint { Distance = 9000, Position = new Point3d(9000, 0, 0) };
-            longData.AddPoint(longPt);
-            var longView = PlanPointZoom.Compute(longData, longPt);
-            Check("V3.29.0 AA4 短剖面不低于20、长剖面不高于400",
-                shortView.Height == PlanPointZoom.MinHeight &&
-                longView.Height == PlanPointZoom.MaxHeight);
+            foreach (double x in new[] { 100.0, 105.0, 110.0, 115.0, 120.0 })
+                nd.AddPoint(new SectionPoint { Distance = x, Position = new Point3d(x, 0, 0) });
+            foreach (double x in new[] { 500.0, 560.0, 620.0, 680.0, 740.0 })
+                nd.AddPoint(new SectionPoint { Distance = x, Position = new Point3d(x, 0, 0) });
+            var densePt = nd.Points.Find(p => Math.Abs(p.Distance - 110) < 1e-9);
+            var sparsePt = nd.Points.Find(p => Math.Abs(p.Distance - 620) < 1e-9);
+            var denseView = PlanPointZoom.Compute(nd, densePt, 0, 1.6);
+            var sparseView = PlanPointZoom.Compute(nd, sparsePt, 0, 1.6);
+            Check("V3.52.0 AA4 密集段视野小于稀疏段（局部邻域自适应，非固定比例尺）",
+                denseView != null && sparseView != null &&
+                denseView.Height < sparseView.Height &&
+                Math.Abs(denseView.Height - 17.5) < 1e-9 &&
+                Math.Abs(sparseView.Height - 210) < 1e-9);
+
+            // 尊重当前缩放：理想高 17.5，可接受区间 [8.75, 35]，当前 30 落在区间内 → 沿用不 resize。
+            var keepView = PlanPointZoom.Compute(nd, densePt, 30, 1.6);
+            Check("V3.52.0 AA5 当前缩放已合适时只平移不 resize",
+                Math.Abs(keepView.Height - 30) < 1e-9);
+            // 当前缩放过远 300 > 35 → 收敛到理想视野 17.5。
+            var farView = PlanPointZoom.Compute(nd, densePt, 300, 1.6);
+            Check("V3.52.0 AA6 当前缩放过远时收敛到理想视野",
+                Math.Abs(farView.Height - 17.5) < 1e-9);
+            // 宽高比跟随当前视窗（2.0），不强制 1.6。
+            var aspectView = PlanPointZoom.Compute(nd, densePt, 0, 2.0);
+            Check("V3.52.0 AA7 宽高比跟随当前视窗（不强制 1.6）",
+                Math.Abs(aspectView.Width / aspectView.Height - 2.0) < 1e-9);
 
             var mileageOnly = new SectionPoint { Distance = 777, Elevation = 100 };
             var mv = PlanPointZoom.Compute(data, mileageOnly);
-            Check("V3.29.0 AA4 老数据无世界坐标时按里程定位到 X 轴",
+            Check("V3.52.0 AA8 老数据无世界坐标时按里程定位到 X 轴",
                 mv != null && Math.Abs(mv.CenterX - 777) < 1e-9 && Math.Abs(mv.CenterY) < 1e-9);
 
             // AA5 · 交互入口接线：双击已订阅、缩放确实落到当前视图、表头给出提示。
             string editor = Rd("UI/ProfileDataEditorForm.cs");
-            Check("V3.29.0 AA5 交点编辑窗双击缩放已接线且可重复绑定",
+            Check("V3.52.0 AA5 交点编辑窗双击缩放已接线且传入当前视图缩放",
                 editor.Contains("dgvPoints.CellDoubleClick -= DgvPoints_CellDoubleClick;") &&
                 editor.Contains("dgvPoints.CellDoubleClick += DgvPoints_CellDoubleClick;") &&
-                editor.Contains("PlanPointZoom.Compute(_currentData, pt)") &&
+                editor.Contains("PlanPointZoom.Compute(_currentData, pt, currentHeight, currentAspect)") &&
                 editor.Contains("ed.SetCurrentView(cur)") &&
                 editor.Contains("双击行：平面图定位"));
+
+            // V3.51.0 · 非零 TARGET 的 DWG 上双击定位/自动落点跑偏的根因与回归。
+            // CenterPoint 是 DCS = WCS - Target；VIEWCTR = CenterPoint + Target。
+            double tX = 12345.678, tY = 67890.123;
+            double wcsX = 12200.5, wcsY = 67750.25;
+            double dcsX, dcsY, backX, backY;
+            PlanViewDcs.FromWcs(wcsX, wcsY, tX, tY, out dcsX, out dcsY);
+            PlanViewDcs.ToWcs(dcsX, dcsY, tX, tY, out backX, out backY);
+            Check("V3.51.0 PlanViewDcs 非零 Target 下 WCS↔DCS 往返精确（DCS=WCS-Target）",
+                Math.Abs(dcsX - (wcsX - tX)) < 1e-9 &&
+                Math.Abs(dcsY - (wcsY - tY)) < 1e-9 &&
+                Math.Abs(backX - wcsX) < 1e-9 && Math.Abs(backY - wcsY) < 1e-9);
+            // Target=0 的新图退化为恒等，保证既有行为不变。
+            PlanViewDcs.FromWcs(wcsX, wcsY, 0, 0, out dcsX, out dcsY);
+            Check("V3.51.0 Target=0 时 DCS 与 WCS 重合（向后兼容）",
+                Math.Abs(dcsX - wcsX) < 1e-12 && Math.Abs(dcsY - wcsY) < 1e-12);
+            // 源码接线：所有写 CenterPoint 处减 Target、所有读 CenterPoint 当 WCS 处加 Target。
+            string editForm = Rd("UI/EditDataForm.cs");
+            string qpCmd = Rd("Commands/SectionToolCommand.cs");
+            string palette = Rd("UI/MainPaletteForm.cs");
+            Check("V3.51.0 双击定位/编辑窗定位写 CenterPoint 时减 Target",
+                editor.Contains("PlanViewDcs.FromWcs(view.CenterX, view.CenterY, cur.Target.X, cur.Target.Y") &&
+                editForm.Contains("PlanViewDcs.FromWcs(target.CenterX, target.CenterY, view.Target.X, view.Target.Y") &&
+                editForm.Contains("ViewTableRecord view = _ed.GetCurrentView();"));
+            Check("V3.51.0 三处自动落点读 CenterPoint 时加回 Target 还原 WCS",
+                qpCmd.Contains("PlanViewDcs.ToWcs(") &&
+                palette.Contains("PlanViewDcs.ToWcs(") &&
+                qpCmd.Split(new[] { "PlanViewDcs.ToWcs(" }, StringSplitOptions.None).Length - 1 == 2);
         }
 
         /// <summary>

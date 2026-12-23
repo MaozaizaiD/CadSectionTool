@@ -1,3 +1,36 @@
+## 3.39.0.21 - 2026-12-23（V3.54.0 推送前隐私脱敏 + V3.50–V3.53 文档同步 · 内部标记 V3.45.0）
+0. GitHub 推送前评估发现 V3.51.0 在 `Core/SectionData.cs` 注释与 `Tests/Program.cs` 测试用例中写入了真实测试图件的 `TARGET`/`WCS` 坐标数值，违反「数据不出本机 / 只输出聚合数值」约定。本版将该两处改为聚合量级描述与合成数值，并同步补齐 V3.50.0–V3.53.0 四条 CHANGELOG 与 `AI_HANDOFF.md` 至 V353 基线。产品行为较 V3.53.0 **零变化**；确定性编译指纹随注释变化，按规则三目标真实重编 0 错 0 警、重锁 DLL 并新建 `V3.39.0-GA-20261223-V354`，不覆盖 V353 基线。
+1. **隐私脱敏**：`Core/SectionData.cs` `PlanViewDcs` 注释改为「实测某 CASS 地形图 Target 达数十万 / 数百万量级」；`Tests/Program.cs` V3.51.0 往返断言改用合成数值 `tX=12345.678, tY=67890.123`、`wcsX=12200.5, wcsY=67750.25`，数学契约与判别力不变。
+2. **验证与交付**：selfcheck 11/11 PASS（单测 1887/0）；`release_manifest --seal/--verify` OK，gate_run_id `8d15acc76b6dae66e265cc13df7153bd2b05d43c097f1836510ee4c12514629b`；`freeze_v354.py` 冻结 10 文件；`stage_delivery.py` 0 失败、四处摘要绑定一致；三目标新 MD5：net48 Debug `4ce48a7426378c197aa961674f772c1b`、net48 Release `f1db08d312b3ba615947a107293194ed`、net8 Release `2436f6209a30bea45a35c8aa92c61428`；现场 net8 DLL 已同步 V354。
+3. **边界**：本版不改产品行为，V3.52 参数手感、V3.53 I1/I3 真机复测与 Win10/英文版/多版本共存覆盖仍按 V3.53 挂账执行。
+
+## 3.39.0.21 - 2026-12-23（V3.53.0 举一反三深度剖析 · 三处真实例修复 · 内部标记 V3.45.0）
+0. 用户确认 #4/#5/#6/#2 实测通过后，要求对 R1–R7 七类缺陷模式逐类深挖代码实证、找出真实实例并修复。逐类核查结论：R1 坐标基准、R4 宿主生命周期、R7 部署时序无新实例；R2/R3/R5/R6 锁定三处有实证的真实例 I1/I2/I3 并全部修复。对外发布号 3.39.0、程序集 3.39.0.0、界面显示号与内部标记 V3.45.0 均不变；三目标真实重编 0 错 0 警并重锁 DLL；新建 `V3.39.0-GA-20261223-V353`，不覆盖 V352 基线。**I1/I3 待用户真机复测**。
+1. **I1（R5+R6，P0）· 卸载.bat APPLOAD 启动组清理从未生效**：现场注册表只读取证表明启动组真实结构是 `...\Dialogs\Appload\Startup` 下的**值**（`1Startup`/`2Startup` = 路径、`NumStartup` 计数），键名不含插件名；旧 bat 用 `reg query /f CadSectionTool /k` 搜**键名**必然 0 命中，C9/C10/C11 门禁还把无效实现当正面断言锁住（与 C7 历史坑同源）。改为遍历 `Startup` 的值、先只读判定是否命中 `Applications\CadSectionTool`，确有命中才精确 `reg delete /v`，再把剩余启动项重排为连续 `1Startup..NStartup` 并更新 `NumStartup`，不触碰其他软件的启动项；两份源码 bat + 两份交付 bat 同步（GBK + CR），C9/C10/C11 门禁同步更新，新增 C14 配套断言。
+2. **I2（R3，P2）· 「有没有高程值」单一真源**：`Core/PointLabelPolicy.cs` 的 `ZeroTolerance` 与 `HasElevationValue` 原与 `Core/ZeroElevationPolicy.cs` 物理分离、双阈值常量；现 `ZeroTolerance` 直接指向 `MissingValueTolerance`，`HasElevationValue` 委托 `ZeroElevationPolicy.HasElevationValue`，收敛为单一真源；新增 C14 门禁锁定委托关系。
+3. **I3（R2+R3，P2）· 「修改数据」窗定位口径与 V3.52 方案A 统一**：`UI/EditDataForm.cs` 原写死 `ZoomToPoint(pos, 20)`、`width = height * 1.5`、高亮圆半径 `3/6`，与小/大尺度图及 V3.52 局部邻域自适应口径分叉。现复用 `PlanPointZoom.Compute(_sectionData, p, currentHeight, currentAspect)` 与 `PlanPointFlash.InnerRadius/OuterRadius(view.Height)`，`ZoomToPoint` 改接收 `PlanZoomView`，保留 V3.51.0 的 Target/DCS 换算；新增 C15 门禁并反向断言旧写死常量已移除。
+4. **验证与交付**：三目标重编 0 错 0 警；selfcheck 11/11 PASS（单测 1887/0）；`release_manifest --seal/--verify` OK，gate_run_id `0e4a989ddba4014085fefcca0cc5ebd6af9758e00fdea45364237cd734ab2a00`；`freeze_v353.py` 冻结 10 文件；`stage_delivery.py` 0 失败、四处摘要绑定一致；三目标新 MD5：net48 Debug `297c74905d3766d54fe7bd7b07eaf643`、net48 Release `87d93e58c9babd5518d945393e313843`、net8 Release `78d54c0c997511d0a96a5053f7204dc8`；现场 net8 DLL 已同步为 V353。
+5. **边界（如实挂账）**：I1 需在曾用 APPLOAD 启动组人工加载的老机器验证「卸载后本插件残留清除、其他启动项无损」；I3 视野自适应手感待用户实测；Win10/英文版/多版本共存安装卸载、V3.52 双击缩放参数手感继续保留。
+
+## 3.39.0.21 - 2026-12-23（V3.52.0 双击行平面图定位缩放改为局部邻域自适应 · 内部标记 V3.45.0）
+0. 用户反馈「剖面数据编辑」双击行定位感觉是固定比例尺，要求先设计方案再改代码。方案文档《双击定位缩放方案设计_20261223.md》给出 A/B/C 三案，用户拍板**方案A（局部邻域自适应 + 尊重当前缩放）**。对外发布号 3.39.0、程序集 3.39.0.0、界面显示号与内部标记 V3.45.0 均不变；三目标真实重编 0 错 0 警并重锁 DLL；新建 `V3.39.0-GA-20261223-V352`，不覆盖 V351 基线。
+1. **尺度口径重构**：`Core/SectionData.cs` 的 `PlanPointZoom.Compute` 增参 `currentHeight`/`currentAspect`（默认 0 兼容）；新增 `NeighborCount=2`、`MarginRatio=0.20`、`ToleranceK=2.0`、`FocusMinRatio=0.004`、`HeightMaxRatio=0.40`、`MinAbsHeight=10`、`DefaultAspect=1.6`。取目标点前后各 2 个相邻剖面点包围盒 + 20% 边距算聚焦范围，按当前宽高比算理想视窗高并相对剖面总长夹逼（移除写死 20~400），当前视窗高落在理想高 ±2 倍内则只平移不 resize，宽高比跟随当前视窗；`FindPointIndex` 按引用优先、里程+序号回退，老数据无世界坐标分支保留。
+2. **接线与断言**：`UI/ProfileDataEditorForm.cs` 的 `DgvPoints_CellDoubleClick` 读取当前视图 Height/Width 计算 currentAspect 传入，V3.51.0 的 Target/DCS 换算与闪烁圆不变；`Tests/Program.cs` 替换旧「总长 8%」契约，新增密集 vs 稀疏、尊重当前缩放、过远收敛、宽高比跟随、单点退化、老数据兜底等断言，单测 1882→1885。
+3. **验证与交付**：selfcheck 11/11 PASS（1885/0）；`release_manifest --seal/--verify` OK，gate_run_id `316611c853ed…`；`freeze_v352.py` 冻结 10 文件；`stage_delivery.py` 0 失败、四处绑定一致；三目标新 MD5：net48 Debug `42318846…`、net48 Release `1fec119d…`、net8 Release `537e8506…`；现场 net8 DLL 已同步 V352。
+4. **边界（如实挂账）**：参数手感（前后 2 点、20% 留白、±2 倍容差）待用户真机反馈，不臆造实测结论。
+
+## 3.39.0.21 - 2026-12-23（V3.51.0 非零 TARGET 的 DWG 双击点号定位跑偏根治 · 内部标记 V3.45.0）
+0. 用户反馈某标准 CASS 地形图上「剖面数据编辑」双击点号跳转交点位置对应不上，换一张 DWG 正常。只读取证显示该图 UCS=WCS，但 `TARGET` 非零；日志末次双击设置的中心与 `TARGET` 相加逐位等于实测 `VIEWCTR`。根因是 `ViewTableRecord.CenterPoint` 为相对 `TARGET` 的 DCS 坐标（`DCS = WCS − TARGET`），代码却把 WCS 直接写入，实际视图中心变成 `WCS + TARGET`；`TARGET=0` 的新图退化为恒等掩盖缺陷。**是代码问题，非 DWG 问题**。
+1. **纯函数与 5 处混用点改造**：`Core/SectionData.cs` 新增 `PlanViewDcs.FromWcs/ToWcs`；`UI/ProfileDataEditorForm.ApplyPlanZoom`（双击定位主现场）写 CenterPoint 前减当前 Target，闪烁圆仍用 WCS；`UI/EditDataForm.ZoomToPoint` 改 `GetCurrentView` 保留 Target 并减 Target；`Commands/SectionToolCommand.cs` 两处与 `UI/MainPaletteForm.cs` 一处自动落点读 CenterPoint 时加回 Target 还原 WCS。`btnMove_Click` 为相对增量、Target 相消，无需改。
+2. **断言与验证**：`Tests/Program.cs` 新增 4 条（非零 Target 往返、Target=0 恒等、写 CenterPoint 减 Target 接线、三处自动落点加 Target 接线），单测 1878→1882；三目标重编 0 错 0 警；selfcheck 11/11 PASS；`release_manifest --seal/--verify` OK，gate_run_id `f5fb2497a6db…`；`freeze_v351.py` 冻结 10 文件；`stage_delivery.py` 0 失败；三目标新 MD5：net48 Debug `91c76f21…`、net48 Release `51efcc79…`、net8 Release `4af61694…`。
+3. **现场与实测**：用户关闭 CAD 后现场 net8 DLL 已同步；用户确认非零 TARGET 图双击定位准确，属已实测通过项。
+
+## 3.39.0.21 - 2026-12-23（V3.50.0 按地形图层选线的 0 值点语义统一 · 内部标记 V3.45.0）
+0. 用户看截图反馈「偶尔部分地质点不标注 dz」。诊断不是图层本身问题，而是采集路径口径分叉：`Core/VbaInterpreter.cs` 的 `case 0`（按地形图层单独选线，nx=0）无条件写 `elevation-ucsZ` + `DXD_LAYER`，无视面板「0 高程点处理」设定；而 nx=100 一次混合选择走 `ResolveZero → DZ/ZERO_GEOLOGY → DZD → dzN`。「有高程值」不勾选属正确判定（0.00 无有效高程，若当真值进折线会画出尖刺）。
+1. **单一语义函数**：新增私有静态 `FillZeroElevationSemantics(ipElmnt, elevation, ucsZ, zeroMode)`，把 ResolveZero 四种去向（`IN/ZERO_IGNORED`、`DZ/ZERO_GEOLOGY`、`PM/ZERO_ADIT`、保留高程值/`ZERO_TERRAIN`）收敛到一处；`case 0` 与 `default`(nx=100) 的 0 值分支均调用它，有真实高程值的地形点仍走 `DXD_LAYER`。
+2. **断言与验证**：`Tests/Program.cs` 更新 V3.6.1 nx=0 断言标题并新增 V3.50.0 断言（函数只定义一次、两处调用、四种 `ZERO_*` 去向齐全），单测 1877→1878；三目标重编 0 错 0 警；selfcheck 11/11 PASS；`release_manifest --seal/--verify` OK，gate_run_id `9550efc70ff7…`；`freeze_v350.py` 冻结 10 文件；`stage_delivery.py` 0 失败；三目标新 MD5：net48 Debug `f982f655…`、net48 Release `bd209fd8…`、net8 Release `e530af54…`。
+3. **实测状态**：用户确认按图层选线 0 值点按 DZ 标 dzN，属已实测通过项。
+
 ## 3.39.0.21 - 2026-12-23（V3.49.0 DPI 变化治本+兜底：运行期切缩放重建停靠宿主 · 内部标记 V3.45.0）
 0. 用户实测反馈：150–200% 缩放显示正常，但同一 CAD 会话内缩放回 100% 主面板偏小，重启 CAD 加载后恢复正常。根因定位为停靠态字体/布局一次性固化且全项目无任何运行期 DPI 变化响应——"重启后正常"排除了静态设计原因，锁定为进程内 DPI 状态未随切换重算。按"治本 + 轻量兜底"实施，复现用户已验证的"重启 CAD 后正常"路径。对外发布号 3.39.0、程序集 3.39.0.0、界面显示号与内部标记 V3.45.0 均不变；三目标真实重编 0 错 0 警并重锁 DLL；新建 `V3.39.0-GA-20261223-V349`，不覆盖 V348 基线。**本版未做真机实测（用户后续自测）**，静态门禁 11/11 与源码接线断言全绿。
 1. **治本（系统事件实时响应）**：`UI/MainPaletteHost.cs` 订阅 `SystemEvents.DisplaySettingsChanged`，Windows 缩放一变即比对当前 DPI 与宿主创建时 DPI 基线；变化时触发 `RebuildForDpiChange()`，幂等销毁并重建 PaletteSet 宿主，让 AutoCAD 按当前 DPI 全新创建停靠容器，复现"重启 CAD 后正常"。事件回调带跨线程 `BeginInvoke` 守护与 `DpiFontPolicy.RebuildThrottleMs=800` 节流防连发；`Shutdown()` 退订并重置状态，保留 `_userClosed`/`_wasVisible` 语义，尊重用户主动关闭与零文档隐藏。

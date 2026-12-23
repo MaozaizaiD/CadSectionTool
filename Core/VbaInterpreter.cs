@@ -1025,14 +1025,26 @@ namespace CadSectionTool.Core
                     break;
                 case 0:
                     // 原 VBA Case DXD：IPELMNT(2) = (ZE - UCSZ) * ZH，无条件给数值。
-                    // V3.5.0 曾把 nx=0 与 nx=100 合并，于是按图层选中的地形线一旦 Z≈0
-                    // 就被零高程模式吞掉，用户「无法区分 0 值高程」与「没有高程值」。
-                    // 这里恢复：高程恰好为 0 的地形线仍是高程 0 的地形点。
-                    ipElmnt[2] = elevation - ucsZ;
-                    ipElmnt[8] = "DXD_LAYER";
+                    // V3.6.1 曾把 nx=0 与 nx=100 分开，让按图层选中的地形线 0 值点固定
+                    // 当「高程 0 的地形点」（DXD_LAYER）、无视面板上的 0 高程处理模式；
+                    // 但这与「一次混合选择」（nx=100）口径分叉，导致用户选了
+                    // 「0 高程点处理 = 全部作为地质点（DZ）」后，按图层选线采来的 0 值点
+                    // 却绕过了 zeroMode、既不标 dzN 也不入折线，表现为「偶尔部分地质点不标注」。
+                    // V3.50.0 统一口径：有真实高程值的地形点仍走 DXD_LAYER；
+                    // 0 值点（无高程值）与 nx=100 共用 FillZeroElevationSemantics，
+                    // 两条采集路径对 0 值点的去向物理上完全同源，杜绝再次分叉。
+                    if (!isZeroElevation)
+                    {
+                        ipElmnt[2] = elevation - ucsZ;
+                        ipElmnt[8] = "DXD_LAYER";
+                    }
+                    else
+                    {
+                        FillZeroElevationSemantics(ipElmnt, elevation, ucsZ, zeroMode);
+                    }
                     break;
                 default:
-                    // nx=100：一次混合选择 "*"，只有这里才走 0 高程处理模式。
+                    // nx=100：一次混合选择 "*"，0 值点走 0 高程处理模式。
                     if (!isZeroElevation)
                     {
                         ipElmnt[2] = elevation - ucsZ;
@@ -1040,25 +1052,7 @@ namespace CadSectionTool.Core
                     }
                     else
                     {
-                        switch (PointLabelPolicy.ResolveZero((int)zeroMode))
-                        {
-                            case PointSemantic.Invalid:
-                                ipElmnt[2] = "IN";
-                                ipElmnt[8] = "ZERO_IGNORED";
-                                break;
-                            case PointSemantic.Geology:
-                                ipElmnt[2] = "DZ";
-                                ipElmnt[8] = "ZERO_GEOLOGY";
-                                break;
-                            case PointSemantic.Adit:
-                                ipElmnt[2] = "PM";
-                                ipElmnt[8] = "ZERO_ADIT";
-                                break;
-                            default:
-                                ipElmnt[2] = elevation - ucsZ;
-                                ipElmnt[8] = "ZERO_TERRAIN";
-                                break;
-                        }
+                        FillZeroElevationSemantics(ipElmnt, elevation, ucsZ, zeroMode);
                     }
                     break;
             }
@@ -1082,6 +1076,37 @@ namespace CadSectionTool.Core
                 return;
 
             ipCol.Add(ipElmnt);
+        }
+
+        /// <summary>
+        /// V3.50.0 · 0 高程（无高程值）点的唯一语义填充，供 nx=0（按地形图层选线）
+        /// 与 nx=100（一次混合选择）共用。把去向完全收敛到 PointLabelPolicy.ResolveZero，
+        /// 保证「按图层分别选线」与「一次混合选择」对 0 值点的处理口径一致：
+        /// 忽略→IN/ZERO_IGNORED、全部作为地质点→DZ/ZERO_GEOLOGY（下游写 dzN）、
+        /// 全部作为平峒点→PM/ZERO_ADIT、全部作为地形点→保留高程值/ZERO_TERRAIN。
+        /// </summary>
+        private static void FillZeroElevationSemantics(object[] ipElmnt, double elevation,
+            double ucsZ, ZeroElevationMode zeroMode)
+        {
+            switch (PointLabelPolicy.ResolveZero((int)zeroMode))
+            {
+                case PointSemantic.Invalid:
+                    ipElmnt[2] = "IN";
+                    ipElmnt[8] = "ZERO_IGNORED";
+                    break;
+                case PointSemantic.Geology:
+                    ipElmnt[2] = "DZ";
+                    ipElmnt[8] = "ZERO_GEOLOGY";
+                    break;
+                case PointSemantic.Adit:
+                    ipElmnt[2] = "PM";
+                    ipElmnt[8] = "ZERO_ADIT";
+                    break;
+                default:
+                    ipElmnt[2] = elevation - ucsZ;
+                    ipElmnt[8] = "ZERO_TERRAIN";
+                    break;
+            }
         }
 
         private void SearchBoreholes(Transaction tr, BlockTableRecord ms,

@@ -275,8 +275,8 @@ namespace CadSectionTool.UI
 
         /// <summary>
         /// V3.29.0 · 双击表格任意单元格：在平面图按剖面点世界坐标缩放定位。
-        /// 取值与「修改数据」窗的 ZoomToPoint 同源，但视窗范围由剖面总长决定，
-        /// 避免老版固定 20 单位在小比例尺工程里只看到一丁点。
+        /// V3.52.0 · 缩放依据改为局部邻域自适应 + 尊重当前视图缩放（见 PlanPointZoom.Compute），
+        /// 不再是固定比例尺；宽高比跟随当前视窗，Target/DCS 换算沿用 V3.51.0。
         /// </summary>
         private void DgvPoints_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
@@ -285,7 +285,28 @@ namespace CadSectionTool.UI
             SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
             if (pt == null) return;
 
-            PlanZoomView view = PlanPointZoom.Compute(_currentData, pt);
+            // V3.52.0 · 读取当前平面图视窗高度与宽高比传给缩放策略：
+            // 局部邻域自适应 + 当前缩放已合适时只平移不 resize，宽高比跟随当前视图。
+            double currentHeight = 0.0, currentAspect = 0.0;
+            try
+            {
+                var activeDoc = AcadApp.DocumentManager.MdiActiveDocument;
+                if (activeDoc != null)
+                {
+                    var curView = activeDoc.Editor.GetCurrentView();
+                    currentHeight = curView.Height;
+                    if (curView.Height > 1e-9)
+                        currentAspect = curView.Width / curView.Height;
+                }
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Debug("读取当前视图缩放失败，回退默认策略：" + ex.Message);
+                currentHeight = 0.0;
+                currentAspect = 0.0;
+            }
+
+            PlanZoomView view = PlanPointZoom.Compute(_currentData, pt, currentHeight, currentAspect);
             if (view == null) return;
 
             bool ok = ApplyPlanZoom(view);
@@ -451,7 +472,14 @@ namespace CadSectionTool.UI
                 {
                     var ed = doc.Editor;
                     var cur = ed.GetCurrentView();
-                    cur.CenterPoint = new Autodesk.AutoCAD.Geometry.Point2d(view.CenterX, view.CenterY);
+                    // V3.51.0 · CenterPoint 是相对 Target 的 DCS 坐标，不是 WCS。
+                    // view.CenterX/Y 是交点真实 WCS 坐标（闪烁圆也用它，正确）；
+                    // 当 DWG 的 Target 非零（平移/拷贝来的地形图常见）时，
+                    // 必须减 Target 再写入 CenterPoint，否则视图中心 = WCS + Target 整体跑偏。
+                    double dcsX, dcsY;
+                    PlanViewDcs.FromWcs(view.CenterX, view.CenterY, cur.Target.X, cur.Target.Y,
+                        out dcsX, out dcsY);
+                    cur.CenterPoint = new Autodesk.AutoCAD.Geometry.Point2d(dcsX, dcsY);
                     cur.Height = view.Height;
                     cur.Width = view.Width;
                     ed.SetCurrentView(cur);

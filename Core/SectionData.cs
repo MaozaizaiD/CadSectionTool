@@ -743,18 +743,30 @@ namespace CadSectionTool.Core
     }
 
     /// <summary>
-    /// V3.29.0 · 交点编辑窗双击行时，按交点世界坐标给出合适的平面图缩放窗口。
-    /// 视窗高度取剖面总长（含首末点平面直线距离）的 8%，夹在 20~400 图面单位之间：
-    /// 短剖面不会糊成一团，长剖面也不会空旷；宽高比固定 1.6，与「修改数据」窗一致。
+    /// V3.52.0 · 交点编辑窗双击行时，按交点世界坐标及其局部邻域给出合适的平面图缩放窗口。
+    ///
+    /// 旧版（V3.29.0）视窗高 = 剖面总长 × 8% 夹在 20~400、宽高比固定 1.6，
+    /// 只依赖整条剖面的全局量，与「双击的是哪个点、该点周围疏密、用户当前缩放」都无关，
+    /// 表现为固定比例尺。V3.52.0 改为：
+    ///   1) 取目标点前后各 NeighborCount 个相邻剖面点的平面包围盒 + 边距作为聚焦范围；
+    ///   2) 由聚焦范围与当前视窗宽高比算出理想视窗高度（相对剖面总长夹逼，不再写死 20/400）；
+    ///   3) 若用户当前视窗高度已落在理想高度的 ±ToleranceK 倍可接受区间内，则只平移、不 resize，
+    ///      尊重用户当前缩放掌控；仅当太远（点看不清）或太近（无上下文）才调整；
+    ///   4) 宽高比跟随当前视窗，不强制 1.6，避免双击一次画面比例就跳变。
+    /// 纯函数，不引用 AutoCAD 类型，供单测直接实跑。
     /// </summary>
     public static class PlanPointZoom
     {
-        public const double MinHeight = 20.0;
-        public const double MaxHeight = 400.0;
-        public const double HeightRatio = 0.08;
-        public const double Aspect = 1.6;
+        public const int NeighborCount = 2;         // 前后各取几个相邻剖面点
+        public const double MarginRatio = 0.20;     // 每边留白占包围盒比例
+        public const double ToleranceK = 2.0;       // 当前缩放可接受区间半宽倍数
+        public const double FocusMinRatio = 0.004;  // 邻域退化时最小聚焦跨度 = 剖面总长 × 此值
+        public const double HeightMaxRatio = 0.40;  // 视窗高上限 = 剖面总长 × 此值
+        public const double MinAbsHeight = 10.0;    // 绝对兜底下限（防极小/退化，保证闪烁圆可见）
+        public const double DefaultAspect = 1.6;    // 无当前视窗上下文时的默认宽高比
 
-        public static PlanZoomView Compute(SectionData data, SectionPoint point)
+        public static PlanZoomView Compute(SectionData data, SectionPoint point,
+            double currentHeight = 0.0, double currentAspect = 0.0)
         {
             if (data == null || point == null) return null;
 
@@ -769,19 +781,122 @@ namespace CadSectionTool.Core
                 span = Math.Max(span, Math.Sqrt(dx * dx + dy * dy));
             }
             if (double.IsNaN(span) || double.IsInfinity(span) || span <= 0)
-                span = MinHeight / HeightRatio;
+                span = MinAbsHeight / FocusMinRatio;
 
-            double h = Math.Min(MaxHeight, Math.Max(MinHeight, span * HeightRatio));
             // 没有世界坐标的老数据：剖面图按里程当 X 画，双击就定位到里程处。
             bool noWorldXY = Math.Abs(point.Position.X) < 1e-9 &&
                              Math.Abs(point.Position.Y) < 1e-9;
+            double centerX = noWorldXY ? point.Distance : point.Position.X;
+            double centerY = noWorldXY ? 0.0 : point.Position.Y;
+
+            // 1) 局部邻域包围盒（与中心同口径：老数据用里程当 X）
+            double minX = centerX, maxX = centerX, minY = centerY, maxY = centerY;
+            int idx = FindPointIndex(pts, point);
+            if (idx >= 0 && pts != null)
+            {
+                int lo = Math.Max(0, idx - NeighborCount);
+                int hi = Math.Min(pts.Count - 1, idx + NeighborCount);
+                for (int i = lo; i <= hi; i++)
+                {
+                    SectionPoint q = pts[i];
+                    if (q == null) continue;
+                    double qx = noWorldXY ? q.Distance : q.Position.X;
+                    double qy = noWorldXY ? 0.0 : q.Position.Y;
+                    if (qx < minX) minX = qx;
+                    if (qx > maxX) maxX = qx;
+                    if (qy < minY) minY = qy;
+                    if (qy > maxY) maxY = qy;
+                }
+            }
+
+            // 2) 聚焦范围 + 边距（包围盒退化时由 focusMin 兜底）
+            double focusMin = Math.Max(span * FocusMinRatio, MinAbsHeight);
+            double boxW = Math.Max(maxX - minX, focusMin);
+            double boxH = Math.Max(maxY - minY, focusMin);
+            double margin = 1.0 + 2.0 * MarginRatio;
+            double focusW = boxW * margin;
+            double focusH = boxH * margin;
+
+            // 3) 宽高比跟随当前视窗；理想视窗高度须同时容纳邻域的宽与高
+            double aspect = IsPositiveFinite(currentAspect) ? currentAspect : DefaultAspect;
+            double idealH = Math.Max(focusH, focusW / aspect);
+
+            // 4) 相对剖面总长夹逼（不再写死 20/400，让尺度随图自适应）
+            double minH = focusMin;
+            double maxH = Math.Max(span * HeightMaxRatio, minH);
+            idealH = Math.Min(maxH, Math.Max(minH, idealH));
+
+            // 5) 尊重当前缩放：已落在可接受区间内则只平移、不改缩放
+            double height = idealH;
+            if (IsPositiveFinite(currentHeight) &&
+                currentHeight >= idealH / ToleranceK &&
+                currentHeight <= idealH * ToleranceK)
+            {
+                height = Math.Min(maxH, Math.Max(minH, currentHeight));
+            }
+
             return new PlanZoomView
             {
-                CenterX = noWorldXY ? point.Distance : point.Position.X,
-                CenterY = noWorldXY ? 0.0 : point.Position.Y,
-                Height = h,
-                Width = h * Aspect
+                CenterX = centerX,
+                CenterY = centerY,
+                Height = height,
+                Width = height * aspect
             };
+        }
+
+        private static bool IsPositiveFinite(double v)
+        {
+            return v > 0 && !double.IsNaN(v) && !double.IsInfinity(v);
+        }
+
+        private static int FindPointIndex(List<SectionPoint> pts, SectionPoint point)
+        {
+            if (pts == null || point == null) return -1;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (ReferenceEquals(pts[i], point)) return i;
+            }
+            // 绑定源非原对象引用时，按里程 + 序号回退匹配
+            for (int i = 0; i < pts.Count; i++)
+            {
+                SectionPoint q = pts[i];
+                if (q != null && Math.Abs(q.Distance - point.Distance) < 1e-6 &&
+                    q.Index == point.Index) return i;
+            }
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// V3.51.0 · AutoCAD ViewTableRecord.CenterPoint（DCS 坐标）与 WCS 视图中心的换算。
+    ///
+    /// 背景：CenterPoint 是相对视图目标点 Target（WCS）的偏移，即 DCS = WCS - Target，
+    /// 因此 AutoCAD 真实视图中心（VIEWCTR）= CenterPoint + Target。
+    /// 绝大多数新建 DWG 的 Target=(0,0,0)，此时 DCS 与 WCS 重合，直接把 WCS 写进
+    /// CenterPoint 恰好正确；但凡经平移/缩放/从别图拷贝来的地形图，Target 常为非零
+    /// （实测某 CASS 地形图 Target 达数十万 / 数百万量级），若仍把 WCS 交点坐标直接写进
+    /// CenterPoint，实际视图中心就变成 WCS + Target，整体偏移一个 Target 量级，
+    /// 双击定位、自动落点全部跑偏——而 Target=0 的图恰好正常，掩盖了这个缺陷。
+    ///
+    /// 口径（平面视图、UCS=WCS、VIEWDIR=0,0,1 时精确成立；本项目全部为 WCS 平面采集）：
+    ///   CenterPoint(DCS) = WCS - Target
+    ///   WCS = CenterPoint(DCS) + Target
+    /// 不引用 AutoCAD 类型，供单测直接实跑。
+    /// </summary>
+    public static class PlanViewDcs
+    {
+        public static void FromWcs(double wcsX, double wcsY, double targetX, double targetY,
+            out double dcsX, out double dcsY)
+        {
+            dcsX = wcsX - targetX;
+            dcsY = wcsY - targetY;
+        }
+
+        public static void ToWcs(double dcsX, double dcsY, double targetX, double targetY,
+            out double wcsX, out double wcsY)
+        {
+            wcsX = dcsX + targetX;
+            wcsY = dcsY + targetY;
         }
     }
 

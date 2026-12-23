@@ -310,6 +310,21 @@ namespace CadSectionTool.UI
                 if (p == null) return;
 
                 Point3d pos = p.Position;
+                // V3.53.0 · 与「剖面数据编辑」双击定位共用同一套缩放策略（R2/R3）：
+                // 读取当前视窗高/宽高比，由 PlanPointZoom 按局部邻域自适应，
+                // 高亮圆半径随最终视窗高联动，不再写死 20 图面单位与 3/6 半径。
+                double currentHeight = 0.0, currentAspect = 0.0;
+                try
+                {
+                    ViewTableRecord curView = _ed.GetCurrentView();
+                    currentHeight = curView.Height;
+                    if (curView.Height > 1e-9) currentAspect = curView.Width / curView.Height;
+                }
+                catch (Exception ex)
+                {
+                    Utils.Logger.Debug("读取当前视图缩放失败，回退默认策略：" + ex.Message);
+                }
+                PlanZoomView zoomView = PlanPointZoom.Compute(_sectionData, p, currentHeight, currentAspect);
 
                 using (DocumentLock dl = _doc.LockDocument())
                 using (Transaction tr = _db.TransactionManager.StartTransaction())
@@ -320,8 +335,8 @@ namespace CadSectionTool.UI
                     BlockTableRecord ms = tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite) as BlockTableRecord;
                     if (ms == null) { tr.Commit(); return; }
 
-                    double radius1 = 3;
-                    double radius2 = 6;
+                    double radius1 = zoomView == null ? 3.0 : PlanPointFlash.InnerRadius(zoomView.Height);
+                    double radius2 = zoomView == null ? 6.0 : PlanPointFlash.OuterRadius(zoomView.Height);
 
                     try
                     {
@@ -377,7 +392,10 @@ namespace CadSectionTool.UI
                     tr.Commit();
                 }
 
-                ZoomToPoint(pos, 20);
+                if (zoomView == null)
+                    ZoomToPoint(new PlanZoomView { CenterX = pos.X, CenterY = pos.Y, Height = 20.0, Width = 30.0 });
+                else
+                    ZoomToPoint(zoomView);
             }
             catch (Exception ex)
             {
@@ -441,16 +459,23 @@ namespace CadSectionTool.UI
             }
         }
 
-        private void ZoomToPoint(Point3d center, double height)
+        private void ZoomToPoint(PlanZoomView target)
         {
             try
             {
+                if (target == null) return;
                 using (DocumentLock dl = _doc.LockDocument())
                 {
-                    ViewTableRecord view = new ViewTableRecord();
-                    view.CenterPoint = new Point2d(center.X, center.Y);
-                    view.Height = height;
-                    view.Width = height * 1.5;
+                    // V3.51.0 · 沿用当前视图的 Target（不新建 ViewTableRecord 把 Target 清零），
+                    // 并把 WCS 中心换算成 DCS 再写 CenterPoint，否则 Target 非零图上定位跑偏。
+                    // V3.53.0 · 高度/宽高比由 PlanPointZoom 统一给出，不再写死 height 与 1.5。
+                    ViewTableRecord view = _ed.GetCurrentView();
+                    double dcsX, dcsY;
+                    PlanViewDcs.FromWcs(target.CenterX, target.CenterY, view.Target.X, view.Target.Y,
+                        out dcsX, out dcsY);
+                    view.CenterPoint = new Point2d(dcsX, dcsY);
+                    view.Height = target.Height;
+                    view.Width = target.Width;
                     _ed.SetCurrentView(view);
                 }
             }
