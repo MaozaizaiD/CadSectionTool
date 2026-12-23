@@ -2,6 +2,7 @@ using System;
 using System.Text;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
+using CadSectionTool.Core;
 
 namespace CadSectionTool.Utils
 {
@@ -37,13 +38,13 @@ namespace CadSectionTool.Utils
                 if (ex is UserCancelledException)
                 {
                     // 用户取消，只显示简单提示
-                    ed.WriteMessage($"\n[提示] {ex.Message}");
+                    ed.WriteMessage($"\n{UiNoticeText.CommandPrefix}{ex.Message}");
                 }
                 else if (ex is SectionToolException)
                 {
                     // 业务异常，显示用户友好消息
                     SectionToolException stEx = ex as SectionToolException;
-                    ed.WriteMessage($"\n\n[错误] {stEx.UserMessage}");
+                    ed.WriteMessage($"\n{UiNoticeText.CommandErrorPrefix}{stEx.UserMessage}");
                     ed.WriteMessage($"\n       错误代码：{stEx.ErrorCode}");
 
 #if DEBUG
@@ -53,27 +54,24 @@ namespace CadSectionTool.Utils
                 }
                 else if (ex is System.OutOfMemoryException)
                 {
-                    // 内存不足
-                    ed.WriteMessage("\n\n[严重错误] 内存不足！");
-                    ed.WriteMessage("\n       请关闭其他程序或减小图纸规模后重试。");
+                    // 内存不足（标签和建议合并为一条）
+                    ed.WriteMessage("\n" + UiNoticeText.CommandErrorPrefix + "内存不足，请关闭其他程序或减小图纸规模后重试。");
                 }
                 else if (ex is System.IO.IOException)
                 {
-                    // IO错误
-                    ed.WriteMessage($"\n\n[错误] 文件读写失败：{ex.Message}");
-                    ed.WriteMessage("\n       请检查文件是否被占用或磁盘空间是否充足。");
+                    // IO错误（标签和建议合并为一条）
+                    ed.WriteMessage("\n" + UiNoticeText.CommandErrorPrefix + "文件读写失败：" + ex.Message + "。请检查文件是否被占用或磁盘空间是否充足。");
                 }
                 else if (ex is System.UnauthorizedAccessException)
                 {
-                    // 权限错误
-                    ed.WriteMessage("\n\n[错误] 没有足够的权限执行此操作。");
-                    ed.WriteMessage("\n       请以管理员身份运行，或检查文件权限。");
+                    // 权限错误（标签和建议合并为一条）
+                    ed.WriteMessage("\n" + UiNoticeText.CommandErrorPrefix + "没有足够的权限执行此操作。请以管理员身份运行，或检查文件权限。");
                 }
                 else
                 {
-                    // 未知异常
-                    ed.WriteMessage($"\n\n[错误] {operation}失败：");
-                    ed.WriteMessage($"\n       {GetUserFriendlyMessage(ex)}");
+                    // 未知异常（消除「[错误] …失败：」两段式）
+                    ed.WriteMessage("\n" + UiNoticeText.CommandErrorPrefix +
+                        UiNoticeText.OperationFailed(operation, GetUserFriendlyMessage(ex)));
 
 #if DEBUG
                     ed.WriteMessage($"\n\n异常类型：{ex.GetType().Name}");
@@ -159,7 +157,7 @@ namespace CadSectionTool.Utils
                 if (doc != null)
                 {
                     Editor ed = doc.Editor;
-                    ed.WriteMessage($"\n[警告] {message}");
+                    ed.WriteMessage($"\n{UiNoticeText.CommandPrefix}{message}");
                 }
             }
             catch (Exception ex)
@@ -182,7 +180,7 @@ namespace CadSectionTool.Utils
                 if (doc != null)
                 {
                     Editor ed = doc.Editor;
-                    ed.WriteMessage($"\n[信息] {message}");
+                    ed.WriteMessage($"\n{UiNoticeText.CommandPrefix}{message}");
                 }
             }
             catch (Exception ex)
@@ -204,7 +202,7 @@ namespace CadSectionTool.Utils
                 if (doc != null)
                 {
                     Editor ed = doc.Editor;
-                    ed.WriteMessage($"\n[成功] {message}");
+                    ed.WriteMessage($"\n{UiNoticeText.CommandPrefix}{message}");
                 }
             }
             catch (Exception ex)

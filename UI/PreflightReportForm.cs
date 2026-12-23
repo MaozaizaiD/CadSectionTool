@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Text;
@@ -133,7 +133,7 @@ namespace CadSectionTool.UI
                 }
             }
             if (_report.Findings.Count == 0)
-                _grid.Rows.Add("提示", "-", "OK", "未发现异常", "可直接出图");
+                _grid.Rows.Add("提示", "-", "OK", UiNoticeText.SummaryOkText, "可直接出图");
 
             // H-2 · 有阻断错误时默认动作为「取消出图」并禁用「仍然出图」，
             // 防止一次 Enter 带错出图；仅 Warning 时维持原默认继续，行为与现状一致。
@@ -149,8 +149,8 @@ namespace CadSectionTool.UI
             string text = double.IsNaN(f.Mileage) ? f.Code
                 : "K" + f.Mileage.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             try { Clipboard.SetText(text); }
-            catch (System.Exception ex) { Utils.Logger.Debug("复制里程失败：" + ex.Message); }
-            AcadDialogHelper.Info("已复制「" + text + "」，可在交点数据编辑器里按里程定位。\n\n" +
+            catch (System.Exception ex) { Utils.Logger.Debug(UiNoticeText.OperationFailed("复制里程", ex.Message)); }
+            AcadDialogHelper.Info("已复制里程 " + text + "，可在「剖面数据编辑」窗按里程定位。\n\n" +
                                   f.Message + "\n建议：" + f.Suggestion);
         }
 
@@ -165,11 +165,11 @@ namespace CadSectionTool.UI
                 {
                     File.WriteAllText(dlg.FileName, _report.ToCsv(), new UTF8Encoding(true));
                     LastExportedPath = dlg.FileName;
-                    AcadDialogHelper.Info("体检单已导出。");
+                    AcadDialogHelper.Info(UiNoticeText.PreflightExported(dlg.FileName));
                 }
                 catch (System.Exception ex)
                 {
-                    AcadDialogHelper.Error("导出失败：" + ex.Message);
+                    AcadDialogHelper.Error(UiNoticeText.ExportFailedFor(ex.Message));
                 }
             }
         }

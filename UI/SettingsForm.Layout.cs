@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using CadSectionTool.Core;
@@ -92,7 +92,7 @@ namespace CadSectionTool.UI
 
             btnLayoutRestore = new Button
             {
-                Text = "恢复出厂默认",
+                Text = UiNoticeText.ResetDefaults,
                 Location = new Point(256, 136), Size = new Size(120, 28)
             };
             btnLayoutRestore.Click += BtnLayoutRestore_Click;

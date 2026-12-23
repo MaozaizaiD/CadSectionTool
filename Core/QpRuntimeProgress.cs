@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
 
@@ -39,7 +39,7 @@ namespace CadSectionTool.Core
                                     percent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "%");
                 }
                 catch (System.Exception ignoredEx)
-                { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             }
             return true;
         }

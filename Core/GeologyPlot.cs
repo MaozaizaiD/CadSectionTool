@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -728,7 +728,7 @@ namespace CadSectionTool.Core
             if (s < sMin - Eps || s > sMax + Eps || e < minE - Eps || e > maxE + Eps)
                 r.Warnings.Add(kind + " " + (string.IsNullOrWhiteSpace(id) ? "?" : id.Trim()) +
                     " 位于图面窗口之外（里程 " + s.ToString("F1", CultureInfo.InvariantCulture) +
-                    "，高程 " + e.ToString("F1", CultureInfo.InvariantCulture) + "），出图时不可见");
+                    "，高程 " + e.ToString("F1", CultureInfo.InvariantCulture) + "）" + UiNoticeText.VisibilityWarningSuffix);
         }
 
         /// <summary>

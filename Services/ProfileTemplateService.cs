@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -128,7 +128,7 @@ namespace CadSectionTool.Services
             }
             catch (System.Exception ex)
             {
-                message = "导出失败：" + ex.Message;
+                message = CadSectionTool.Core.UiNoticeText.ExportFailedFor(ex.Message);
                 return false;
             }
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -240,8 +240,7 @@ namespace CadSectionTool.Core
                             {
                                 Utils.Logger.Warning("按图层模式已启用，但三个图层名均为空；" +
                                     "按原 VBA 语义本次不选择任何实体。请填写图层名或改用一次选全部交点。");
-                                _editor.WriteMessage("\n[剖面工具] 三个图层名均为空，本次未选择任何实体；" +
-                                    "请填写图层名，或改用一次选全部交点（默认）。");
+                                _editor.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.EmptyLayerNames);
                             }
                             SelectEntity(tr, ms, sspTl, extSlsX, extSlsY, ps, sl, ipCol,
                                 terrainLayers, 0, 1.0, 0, zeroMode, ucsZ, xlh - startOffset, legacy);
@@ -459,7 +458,7 @@ namespace CadSectionTool.Core
                     {
                         if (selectionMode == LayerSelectionMode.EmptyByLayer && !legacyFallback)
                         {
-                            _editor.WriteMessage("\n[剖面工具] 三个图层名均为空，本次未选择任何实体；请填写图层名，或改用一次选全部交点（默认）。");
+                            _editor.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.EmptyLayerNames);
                         }
                         List<ObjectId> tIds = SelectCorridorCurves(terrainLayers, corridor, legacyFallback);
                         ProcessSelection(tr, ms, tIds, 0, 0, ps, spine, ipCol, 0, 1.0, 0, zeroMode, ucsZ, 0, profileSpine, extendDistance);
@@ -977,7 +976,7 @@ namespace CadSectionTool.Core
                         if (zPts.Count > 0)
                             zValue = zPts[0].Z;
                     }
-                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                 }
 
                 ProcessIntersectionPoint(ipCol, pt, zValue, slsX, slsY, ps, nx, zh, ucsZ, zeroMode, ent.Handle.ToString(), colorIndex, accumulatedLength, distanceSpine, extendDist);
@@ -1226,7 +1225,7 @@ namespace CadSectionTool.Core
                     }
                 }
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
         }
     }
 }

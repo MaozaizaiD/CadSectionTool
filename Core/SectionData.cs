@@ -764,6 +764,7 @@ namespace CadSectionTool.Core
         public const double HeightMaxRatio = 0.40;  // 视窗高上限 = 剖面总长 × 此值
         public const double MinAbsHeight = 10.0;    // 绝对兜底下限（防极小/退化，保证闪烁圆可见）
         public const double DefaultAspect = 1.6;    // 无当前视窗上下文时的默认宽高比
+        public const string FallbackLog = "读取当前视图缩放失败，回退默认策略：";
 
         public static PlanZoomView Compute(SectionData data, SectionPoint point,
             double currentHeight = 0.0, double currentAspect = 0.0)

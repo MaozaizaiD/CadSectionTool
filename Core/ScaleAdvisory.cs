@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace CadSectionTool.Core
@@ -19,6 +19,14 @@ namespace CadSectionTool.Core
         public const string VerticalNotHundred = "vertical_not_100";
         public const string NonstandardHorizontal = "nonstandard_horizontal";
         public const string NonstandardVertical = "nonstandard_vertical";
+
+        /// <summary>方案 C · 设置窗比例合理性标签单一真源。</summary>
+        public const string OkText = "比例合理性：未发现问题（只提示，不拦截出图）";
+
+        public static string AdvisoryHeader(int count)
+        {
+            return "比例合理性提示（" + count + " 项，只提示不拦截）：";
+        }
 
         /// <summary>按固定顺序返回触发的提示码，便于穷举单测。</summary>
         public static string[] Codes(int nx, int ny, bool stabilitySection)

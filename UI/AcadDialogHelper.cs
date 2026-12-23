@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
+using CadSectionTool.Core;
 using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace CadSectionTool.UI
@@ -351,7 +352,7 @@ namespace CadSectionTool.UI
                 form.BringToFront();
                 form.Activate();
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
         }
 
         /// <summary>
@@ -363,7 +364,7 @@ namespace CadSectionTool.UI
             if (form == null || form.IsDisposed) return;
             if (!form.Visible)
             {
-                try { form.Show(); } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                try { form.Show(); } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             }
             if (form.WindowState == FormWindowState.Minimized)
                 form.WindowState = FormWindowState.Normal;
@@ -406,7 +407,7 @@ namespace CadSectionTool.UI
                     if (result is IDisposable d3) return d3;
                 }
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             return NullInteraction.Instance;
         }
 
@@ -676,7 +677,7 @@ namespace CadSectionTool.UI
         /// <summary>无活动文档时的提示同样只写命令行，绝不弹模态框锁 CAD。</summary>
         public static void WarnNoDocument()
         {
-            WriteToCommandLine("[剖面工具] 当前没有打开的图形，请先新建或打开一张图纸。");
+            WriteToCommandLine(UiNoticeText.CommandPrefix + UiNoticeText.NoDocument);
         }
 
         /// <summary>
@@ -713,8 +714,8 @@ namespace CadSectionTool.UI
             IWin32Window owner = Form.ActiveForm as IWin32Window;
             if (owner == null) owner = GetCadMainWindow();
             return owner != null
-                ? MessageBox.Show(owner, text, "剖面工具", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-                : MessageBox.Show(text, "剖面工具", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                ? MessageBox.Show(owner, text, UiNoticeText.DialogTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+                : MessageBox.Show(text, UiNoticeText.DialogTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         }
 
         public static DialogResult ConfirmYesNoCancel(string text)
@@ -722,15 +723,15 @@ namespace CadSectionTool.UI
             IWin32Window owner = Form.ActiveForm as IWin32Window;
             if (owner == null) owner = GetCadMainWindow();
             return owner != null
-                ? MessageBox.Show(owner, text, "剖面工具", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
-                : MessageBox.Show(text, "剖面工具", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                ? MessageBox.Show(owner, text, UiNoticeText.DialogTitle, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
+                : MessageBox.Show(text, UiNoticeText.DialogTitle, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         }
 
         public static bool TryGetActiveDocument(out Document doc)
         {
             doc = null;
             try { doc = AcadApp.DocumentManager.MdiActiveDocument; }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             return doc != null;
         }
 

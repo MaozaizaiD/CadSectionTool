@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -23,8 +23,8 @@ namespace CadSectionTool.Services
         public string ColumnMap = "";
         public string Summary()
         {
-            return "导入 " + Rows.Count.ToString() + " 行，跳过 " + Skipped.ToString() +
-                   " 行，错误 " + Errors.Count.ToString() + " 条；列映射 " + ColumnMap;
+            return "导入 " + Rows.Count.ToString() + CsvImportText.RowsSkipped + Skipped.ToString() +
+                   CsvImportText.RowsError + Errors.Count.ToString() + " 条；列映射 " + ColumnMap;
         }
     }
 
@@ -162,7 +162,7 @@ namespace CadSectionTool.Services
             message = "";
             try
             {
-                if (!File.Exists(path)) { message = "文件不存在：" + path; return false; }
+                if (!File.Exists(path)) { message = CsvImportText.FileNotFound + path; return false; }
                 byte[] raw = File.ReadAllBytes(path);
                 report = Parse(Decode(raw));
                 message = report.Summary();
@@ -170,7 +170,7 @@ namespace CadSectionTool.Services
             }
             catch (Exception ex)
             {
-                message = "读取失败：" + ex.Message;
+                message = CsvImportText.ReadFailed + ex.Message;
                 return false;
             }
         }

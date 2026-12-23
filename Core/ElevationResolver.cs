@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -287,7 +287,7 @@ namespace CadSectionTool.Core
                 double midParam = (contour.StartParam + contour.EndParam) / 2.0;
                 return contour.GetPointAtParameter(midParam);
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
 
             try
             {
@@ -296,7 +296,7 @@ namespace CadSectionTool.Core
                     (ext.MinPoint.X + ext.MaxPoint.X) / 2.0,
                     (ext.MinPoint.Y + ext.MaxPoint.Y) / 2.0, 0);
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
 
             try { return contour.StartPoint; }
             catch { return Point3d.Origin; }

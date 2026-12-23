@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows.Forms;
 using CadSectionTool.Utils;
 
@@ -18,7 +18,6 @@ namespace CadSectionTool.UI
         private bool _cancelRequested;
         private int _total;
         private bool _closed;
-        private bool _firstProgressReported;
 
         /// <summary>后台进度回调读取此属性决定是否提前终止。</summary>
         public bool CancelRequested
@@ -78,7 +77,7 @@ namespace CadSectionTool.UI
             }
             _btnCancel.Enabled = false;
             _btnCancel.Text = "正在取消";
-            AppendLog("已请求取消，正在完成当前剖面后停止...");
+            AppendLog("已请求取消，正在完成当前剖面后停止…");
         }
 
         /// <summary>
@@ -115,11 +114,6 @@ namespace CadSectionTool.UI
             {
                 if (_progress.Style == ProgressBarStyle.Blocks)
                     _progress.Value = UiInteractionRules.ClampProgress(percent, _progress.Maximum);
-                if (!_firstProgressReported)
-                {
-                    _firstProgressReported = true;
-                    AppendLog("正在处理第 " + (index + 1).ToString() + "/" + total.ToString() + " 项…");
-                }
                 AppendLog(message);
             });
         }

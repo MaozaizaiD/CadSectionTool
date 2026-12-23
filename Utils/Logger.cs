@@ -19,6 +19,20 @@ namespace CadSectionTool.Utils
 
     public static class Logger
     {
+        /// <summary>方案 C · 非关键异常被吞时的统一诊断前缀（内部日志，非界面提醒）。</summary>
+        public const string IgnoredExceptionPrefix = "已忽略非关键异常：";
+
+        /// <summary>方案 C · 异常块格式化单一真源，Error/Fatal 两处同源。</summary>
+        public static string ExceptionBlock(string message, Exception ex)
+        {
+            if (ex == null) return message;
+            string stackTrace = ex.StackTrace ?? "无堆栈信息";
+            string innerMsg = ex.InnerException != null
+                ? "\n内部异常：" + ex.InnerException.Message : "";
+            return message + "\n异常类型：" + ex.GetType().Name +
+                   "\n异常消息：" + ex.Message + innerMsg + "\n堆栈：" + stackTrace;
+        }
+
         #region 字段
 
         private static string _logFilePath;
@@ -124,9 +138,7 @@ namespace CadSectionTool.Utils
         public static void Error(string message, Exception ex)
         {
             if (_currentLevel > LogLevel.Error) return;
-            string stackTrace = ex.StackTrace ?? "无堆栈信息";
-            string innerMsg = ex.InnerException != null ? $"\n内部异常：{ex.InnerException.Message}" : "";
-            WriteLog("ERROR", $"{message}\n异常类型：{ex.GetType().Name}\n异常消息：{ex.Message}{innerMsg}\n堆栈：{stackTrace}");
+            WriteLog("ERROR", ExceptionBlock(message, ex));
         }
 
         public static void Fatal(string message)
@@ -136,9 +148,7 @@ namespace CadSectionTool.Utils
 
         public static void Fatal(string message, Exception ex)
         {
-            string stackTrace = ex.StackTrace ?? "无堆栈信息";
-            string innerMsg = ex.InnerException != null ? $"\n内部异常：{ex.InnerException.Message}" : "";
-            WriteLog("FATAL", $"{message}\n异常类型：{ex.GetType().Name}\n异常消息：{ex.Message}{innerMsg}\n堆栈：{stackTrace}");
+            WriteLog("FATAL", ExceptionBlock(message, ex));
         }
 
         public static void StartPerformanceTimer(string operationName)

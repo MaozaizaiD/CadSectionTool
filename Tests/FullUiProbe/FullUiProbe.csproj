@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <!-- 全界面真实窗体渲染探针：直接编译产品全部真实 UI 源码（不复制、不仿造控件），
        引用本机 AutoCAD 2026 托管程序集，在 STA 线程实例化并绘制每一个真实窗体。 -->
   <PropertyGroup>
@@ -132,6 +132,7 @@
     <Compile Include="..\..\Core\SectionSession.cs" Link="Src\Core\SectionSession.cs" />
     <Compile Include="..\..\Core\DocumentScopeGuards.cs" Link="Src\Core\DocumentScopeGuards.cs" />
     <Compile Include="..\..\Core\DpiFontPolicy.cs" Link="Src\Core\DpiFontPolicy.cs" />
+    <Compile Include="..\..\Core\UiNoticeText.cs" Link="Src\Core\UiNoticeText.cs" />
     <Compile Include="..\..\Core\StepState.cs" Link="Src\Core\StepState.cs" />
     <Compile Include="..\..\Core\LightPreflight.cs" Link="Src\Core\LightPreflight.cs" />
     <Compile Include="..\..\Core\CommandCatalog.cs" Link="Src\Core\CommandCatalog.cs" />

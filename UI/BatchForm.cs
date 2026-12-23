@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -63,7 +63,7 @@ namespace CadSectionTool.UI
             btnImportCsv = new Button { Text = "导入 CSV", Left = 240, Top = 67, Width = 120 };
             btnImportCsv.Click += BtnImportCsv_Click;
 
-            lblCountPreview = new Label { Text = "预览: 未检测", Left = 10, Top = 105, Width = 350, AutoEllipsis = true, ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary };
+            lblCountPreview = new Label { Text = "预览：未检测", Left = 10, Top = 105, Width = 350, AutoEllipsis = true, ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary };
 
             lblChoice = new Label
             {
@@ -161,7 +161,7 @@ namespace CadSectionTool.UI
                     _selectedIds = ids;
                     _useSelected = true;
                     _importedProfiles = null;
-                    lblCountPreview.Text = $"预览: 已选择 {ids.Count} 个对象";
+                    lblCountPreview.Text = $"预览：已选择 {ids.Count} 条剖面线";
                     txtLayer.Enabled = false;
                     btnImportCsv.Enabled = false;
                 }
@@ -169,7 +169,7 @@ namespace CadSectionTool.UI
                 {
                     _selectedIds = new ObjectIdCollection();
                     _useSelected = false;
-                    lblCountPreview.Text = "预览: 未选择任何对象";
+                    lblCountPreview.Text = "预览：未选择任何剖面线";
                     txtLayer.Enabled = true;
                     btnImportCsv.Enabled = true;
                 }
@@ -178,7 +178,7 @@ namespace CadSectionTool.UI
             {
                 AcadDialogHelper.RestoreAfterEditor(this);
                 Utils.Logger.Error("选择剖面线失败", ex);
-                AcadDialogHelper.Error("选择失败: " + ex.Message);
+                AcadDialogHelper.Error(UiNoticeText.OperationFailed("选择剖面线", ex.Message));
             }
         }
 
@@ -222,13 +222,13 @@ namespace CadSectionTool.UI
                     }
 
                     _useSelected = false;
-                    lblCountPreview.Text = $"预览: 导入 {_importedProfiles.Count} 条剖面线" +
+                    lblCountPreview.Text = $"预览：导入 {_importedProfiles.Count} 条剖面线" +
                         (skipped > 0 ? $"（跳过 {skipped} 行无效数据）" : "");
                     txtLayer.Enabled = true;
                 }
                 catch (Exception ex)
                 {
-                    AcadDialogHelper.Error("导入CSV失败: " + ex.Message);
+                    AcadDialogHelper.Error(UiNoticeText.OperationFailed("导入 CSV", ex.Message));
                 }
             }
         }
@@ -290,7 +290,7 @@ namespace CadSectionTool.UI
 
                         if (!prepared || job == null)
                         {
-                            FinishBatch(false, string.IsNullOrEmpty(report) ? "批量任务未初始化。" : report);
+                            FinishBatch(false, string.IsNullOrEmpty(report) ? "批量任务尚未初始化，请先选择剖面线或导入 CSV。" : report);
                             return;
                         }
 
@@ -303,7 +303,7 @@ namespace CadSectionTool.UI
                     catch (Exception ex)
                     {
                         Utils.Logger.Error("批量处理启动失败", ex);
-                        FinishBatch(false, "批量处理启动失败: " + ex.Message);
+                        FinishBatch(false, UiNoticeText.OperationFailed("批量处理启动", ex.Message));
                     }
                 };
                 AcadDialogHelper.ShowModeless(progress);
@@ -313,7 +313,7 @@ namespace CadSectionTool.UI
             catch (Exception ex)
             {
                 Utils.Logger.Error("批量处理启动失败", ex);
-                FinishBatch(false, "批量处理启动失败: " + ex.Message);
+                FinishBatch(false, UiNoticeText.OperationFailed("批量处理启动", ex.Message));
             }
         }
 
@@ -330,7 +330,7 @@ namespace CadSectionTool.UI
             }
             if (!IsHandleCreated)
             {
-                FinishBatch(false, _job.Finish(false) + "\n批量窗口句柄无效，已停止。");
+                FinishBatch(false, _job.Finish(false) + "\n[剖面工具] 批量窗口句柄无效，已停止。");
                 return;
             }
             BeginInvoke(new Action(RunNextBatchStep));
@@ -377,7 +377,7 @@ namespace CadSectionTool.UI
             catch (Exception ex)
             {
                 Utils.Logger.Error("批量主线程步骤异常", ex);
-                FinishBatch(false, _job.Finish(false) + "\n批量处理异常：" + ex.Message);
+                FinishBatch(false, _job.Finish(false));
             }
         }
 
@@ -402,7 +402,7 @@ namespace CadSectionTool.UI
                 }
                 catch (System.Exception ignoredEx)
                 {
-                    CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message);
+                    CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message);
                 }
             }
             ResetBusy();

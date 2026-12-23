@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -55,7 +55,7 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有定义剖面线，请先用 QP 或 QPM 命令定义。");
+                    ed.WriteMessage(UiNoticeText.NoProfileLineForCommand);
                     return;
                 }
 
@@ -91,7 +91,7 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有定义剖面线，请先用 QP 或 QPM 命令定义。");
+                    ed.WriteMessage(UiNoticeText.NoProfileLineForCommand);
                     return;
                 }
 
@@ -144,13 +144,13 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有剖面数据，请先用 QP 命令生成。");
+                    ed.WriteMessage(UiNoticeText.NoDataForCommand("QP"));
                     return;
                 }
 
                 if (currentData.PointCount == 0)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有交点数据，无法检测。");
+                    ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.NoIntersection("检测"));
                     return;
                 }
 
@@ -162,7 +162,7 @@ namespace CadSectionTool.Commands
                 string csvPath;
                 QpPreflightGate.ShowReport(currentData, checkOptions, out csvPath);
                 if (!string.IsNullOrEmpty(csvPath))
-                    ed.WriteMessage("\n[剖面工具] 体检单已导出：" + csvPath);
+                    ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.PreflightExported(csvPath));
             }
             catch (System.Exception ex)
             {
@@ -190,13 +190,13 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有剖面数据，请先用 QP 命令生成。");
+                    ed.WriteMessage(UiNoticeText.NoDataForCommand("QP"));
                     return;
                 }
 
                 if (currentData.PointCount == 0)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有交点数据，无法编辑。");
+                    ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.NoIntersection("编辑"));
                     return;
                 }
 
@@ -214,7 +214,7 @@ namespace CadSectionTool.Commands
                     }
                     else
                     {
-                        ed.WriteMessage("\n[剖面工具] 已取消编辑，数据未修改。");
+                        ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.Cancelled);
                     }
                     dlg.Dispose();
                 });
@@ -241,7 +241,7 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null || currentData.PointCount < 2)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有有效的剖面数据，请先用 QP 命令生成。");
+                    ed.WriteMessage(UiNoticeText.NoDataForCommand("QP"));
                     return;
                 }
 
@@ -259,7 +259,7 @@ namespace CadSectionTool.Commands
                     PromptPointResult ppr = ed.GetPoint(ppo);
                     if (ppr.Status != PromptStatus.OK)
                     {
-                        ed.WriteMessage("\n[剖面工具] 已取消。");
+                        ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.Cancelled);
                         return;
                     }
                     insertPt = ppr.Value;
@@ -304,7 +304,7 @@ namespace CadSectionTool.Commands
                 SectionData currentData = GetCurrentSectionData(doc);
                 if (currentData == null || currentData.PointCount < 2)
                 {
-                    ed.WriteMessage("\n[剖面工具] 当前没有有效的剖面数据，请先用 QP 命令生成。");
+                    ed.WriteMessage(UiNoticeText.NoDataForCommand("QP"));
                     return;
                 }
                 // V3.51.0 · CenterPoint 是 DCS，加回 Target 还原真实视图中心 WCS。
@@ -443,7 +443,7 @@ namespace CadSectionTool.Commands
             {
                 SectionData data = GetCurrentSectionData(doc);
                 if (data == null || data.PointCount == 0)
-                { ed.WriteMessage("\n[剖面工具] 当前没有剖面数据，请先用 QP 或 QPIMPORT。"); return; }
+                { ed.WriteMessage(UiNoticeText.NoDataForExport); return; }
                 List<Services.ImportRow> rows =
                     new List<Services.ImportRow>();
                 for (int i = 0; i < data.Points.Count; i++)
@@ -484,7 +484,7 @@ namespace CadSectionTool.Commands
             {
                 SectionData data = GetCurrentSectionData(doc);
                 if (data == null || data.PointCount == 0)
-                { ed.WriteMessage("\n[剖面工具] 当前没有剖面数据。"); return; }
+                { ed.WriteMessage(UiNoticeText.NoDataForCommand("QP")); return; }
                 Utils.QpProfileOptions o = Utils.QpProfileOptions.FromSettings(
                     Services.SettingsService.Instance.Current);
                 List<double> xs = new List<double>();
@@ -568,7 +568,7 @@ namespace CadSectionTool.Commands
                     "\n图式模板 [导出(E)/导入(I)/恢复默认(R)] <导出>: ");
                 pko.Keywords.Add("E", "E", "导出");
                 pko.Keywords.Add("I", "I", "导入");
-                pko.Keywords.Add("R", "R", "恢复默认");
+                pko.Keywords.Add("R", "R", UiNoticeText.ResetDefaults);
                 pko.AllowNone = true;
                 PromptResult pr = ed.GetKeywords(pko);
                 if (pr.Status == PromptStatus.Cancel) return;
@@ -586,7 +586,7 @@ namespace CadSectionTool.Commands
                     svc.Current.TemplateName = def.TemplateName;
                     svc.Save();
                     svc.NotifySettingsUpdated();
-                    ed.WriteMessage("\n[剖面工具] 图式已恢复默认（采集设置未改动）。");
+                    ed.WriteMessage("\n[剖面工具] 图式已恢复默认，采集设置未改动。");
                     return;
                 }
 
@@ -650,9 +650,9 @@ namespace CadSectionTool.Commands
                 UI.AcadDialogHelper.ShowModelessSingleton(dlg, () =>
                 {
                     if (dlg.DialogResult == System.Windows.Forms.DialogResult.OK)
-                        ed.WriteMessage("\n[剖面工具] 设置已保存。");
+                        ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.SettingsSaved);
                     else
-                        ed.WriteMessage("\n[剖面工具] 已取消设置。");
+                        ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.Cancelled);
                     dlg.Dispose();
                 });
             }
@@ -1293,10 +1293,10 @@ namespace CadSectionTool.Commands
                                             if (eb.MaxPoint.Y > maxY) maxY = eb.MaxPoint.Y;
                                         }
                                     }
-                                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                                 }
                             }
-                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                         }
 
                         if (hasAny)
@@ -1444,10 +1444,10 @@ namespace CadSectionTool.Commands
                                         if (eb.MaxPoint.Y > maxYY) maxYY = eb.MaxPoint.Y;
                                     }
                                 }
-                                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                             }
                         }
-                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                     }
 
                     if (any)
@@ -1568,7 +1568,7 @@ namespace CadSectionTool.Commands
                 }
                 else
                 {
-                    ed.WriteMessage($"\n       错误：{msg}");
+                    ed.WriteMessage($"\n       {UiNoticeText.CommandErrorPrefix}{msg}");
                 }
 
                 ed.WriteMessage("\n[剖面工具] ==========================\n");
@@ -1603,7 +1603,7 @@ namespace CadSectionTool.Commands
                 bool ok1 = AutoGenerateTestContours(doc, 30, null, null, out string msg1);
                 if (!ok1)
                 {
-                    ed.WriteMessage($"\n       错误：{msg1}");
+                    ed.WriteMessage($"\n       {UiNoticeText.CommandErrorPrefix}{msg1}");
                     return;
                 }
                 ed.WriteMessage($"\n       {msg1}");
@@ -1618,7 +1618,7 @@ namespace CadSectionTool.Commands
                 }
                 else
                 {
-                    ed.WriteMessage($"\n       错误：{msg2}");
+                    ed.WriteMessage($"\n       {UiNoticeText.CommandErrorPrefix}{msg2}");
                 }
 
                 ed.WriteMessage("\n[剖面工具] ==========================\n");
@@ -1809,7 +1809,7 @@ namespace CadSectionTool.Commands
 
             options = options ?? Utils.QpProfileOptions.Final();
             string reason;
-            if (!options.Validate(out reason)) { message = "QP 参数无效：" + reason; return null; }
+            if (!options.Validate(out reason)) { message = UiNoticeText.InvalidQpParams(reason); return null; }
 
             // V3.41.0 · 新模式：图上 CASS 高程点采集。原模式（SourceMode=0）完全不走这里。
             CadSectionTool.Core.SectionSourceMode sourceMode =
@@ -2088,7 +2088,7 @@ namespace CadSectionTool.Commands
 
             options = options ?? Utils.QpProfileOptions.Final();
             string reason;
-            if (!options.Validate(out reason)) { message = "QP 参数无效：" + reason; return null; }
+            if (!options.Validate(out reason)) { message = UiNoticeText.InvalidQpParams(reason); return null; }
 
             VbaInterpreter interpreter = new VbaInterpreter(doc);
             // V3.1：把采集开关与图纸单位识别结果一起交给解释器，默认 null/全关即定稿行为。
@@ -2122,7 +2122,7 @@ namespace CadSectionTool.Commands
 
             options = options ?? Utils.QpProfileOptions.Final();
             string reason;
-            if (!options.Validate(out reason)) { message = "QP 参数无效：" + reason; return false; }
+            if (!options.Validate(out reason)) { message = UiNoticeText.InvalidQpParams(reason); return false; }
 
             // V3.1.1：出图前必经体检闸门。取消时直接返回，不开事务、不 AppendEntity，
             // 因此图纸零新增实体；体检本身是纯函数，确认继续时出图结果逐点不变。
@@ -2154,7 +2154,7 @@ namespace CadSectionTool.Commands
                     UI.PreviewForm preview = new UI.PreviewForm(data);
                     UI.AcadDialogHelper.ShowModeless(preview);
                     System.Windows.Forms.DialogResult answer = UI.AcadDialogHelper.Confirm(
-                        "已显示剖面预览（" + data.PointCount + " 点）。是否按预览生成剖面图？");
+                        "已显示剖面预览（" + data.PointCount + " 点）。确定按预览生成剖面图吗？");
                     // V3.40.0 / S-08 · 只有"确认通过"才标记已预览；点「否」不得置位，
                     // 否则下次命中 alreadyPreviewed 直接跳过确认、把取消当通过。
                     if (answer != System.Windows.Forms.DialogResult.Yes)

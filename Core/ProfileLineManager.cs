@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
@@ -49,7 +49,7 @@ namespace CadSectionTool.Core
             List<Point3d> vertices = new List<Point3d>();
 
             // 拾取起点
-            PromptPointOptions ppoStart = new PromptPointOptions("\n请指定剖面线起点: ");
+            PromptPointOptions ppoStart = new PromptPointOptions(UiNoticeText.PromptStartPoint);
             ppoStart.AllowNone = false;
 
             PromptPointResult pprStart = _editor.GetPoint(ppoStart);
@@ -99,7 +99,7 @@ namespace CadSectionTool.Core
             List<Point3d> vertices = new List<Point3d>();
 
             // 拾取第一点
-            PromptPointOptions ppoFirst = new PromptPointOptions("\n请指定剖面线起点: ");
+            PromptPointOptions ppoFirst = new PromptPointOptions(UiNoticeText.PromptStartPoint);
             ppoFirst.AllowNone = false;
 
             PromptPointResult pprFirst = _editor.GetPoint(ppoFirst);
@@ -170,7 +170,7 @@ namespace CadSectionTool.Core
                         // 用户回车，完成拾取
                         if (vertices.Count < 2)
                         {
-                            Utils.ErrorHandler.ShowWarning("至少需要2个点才能定义剖面线。");
+                            Utils.ErrorHandler.ShowWarning(UiNoticeText.NeedTwoPoints);
                             pointIndex--;
                             continue;
                         }

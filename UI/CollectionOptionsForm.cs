@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -231,8 +231,8 @@ namespace CadSectionTool.UI
             {
                 grpZero.Enabled = contourZeroUsed;
                 grpZero.Text = contourZeroUsed
-                    ? "0 高程点处理（无高程值的交点）"
-                    : "0 高程点处理（CASS 模式不适用）";
+                    ? CadSectionTool.Core.UiNoticeText.ZeroModeGroupText
+                    : CadSectionTool.Core.UiNoticeText.ZeroModeNotApplicable;
             }
             cmbZeroMode.SelectedIndex =
                 CadSectionTool.Core.ZeroElevationChoice.ModeToIndex(s.ZeroElevationMode);
@@ -270,8 +270,7 @@ namespace CadSectionTool.UI
                 + "（与主面板【0 高程点处理】为同一设置，修改同步生效）";
             if (_zeroHintTip == null) _zeroHintTip = new ToolTip();
             _zeroHintTip.SetToolTip(lblZeroHint,
-                "pmN = 按里程编号的 0 值点；DZ = 地质点；PM = 剖面点。"
-                + "本处与主面板【0 高程点处理】共用同一设置项。");
+                "pmN = 按里程编号的 0 值点；DZ = 地质点；PM = 剖面点。");
             if (lblLayerHint != null)
                 lblLayerHint.Text = CadSectionTool.Core.ZeroElevationChoice.LayerHint(
                     optByLayer != null && optByLayer.Checked,
@@ -287,7 +286,7 @@ namespace CadSectionTool.UI
             if (!CadSectionTool.Core.ZeroElevationChoice.ValidateBorehole(
                     chkBorehole.Checked, txtBlockName.Text, txtRadius.Text, out radius, out error))
             {
-                AcadDialogHelper.Info("采集选项校验失败：" + error);
+                AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.OperationFailed("采集选项校验", error));
                 return;
             }
 

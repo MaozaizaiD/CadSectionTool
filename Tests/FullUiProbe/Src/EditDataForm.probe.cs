@@ -322,7 +322,7 @@ namespace CadSectionTool.UI
                 }
                 catch (Exception ex)
                 {
-                    Utils.Logger.Debug("读取当前视图缩放失败，回退默认策略：" + ex.Message);
+                    Utils.Logger.Debug(PlanPointZoom.FallbackLog + ex.Message);
                 }
                 PlanZoomView zoomView = PlanPointZoom.Compute(_sectionData, p, currentHeight, currentAspect);
 
@@ -381,7 +381,7 @@ namespace CadSectionTool.UI
                                     }
                                 }
                             }
-                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                         }
                     }
                     catch (Exception ex)
@@ -418,7 +418,7 @@ namespace CadSectionTool.UI
                             {
                                 _currentContour.Unhighlight();
                             }
-                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                         }
                         _currentContour = null;
                     }
@@ -433,7 +433,7 @@ namespace CadSectionTool.UI
                                 ent.Erase();
                             }
                         }
-                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                         _helpCircle1Id = ObjectId.Null;
                     }
                     if (!_helpCircle2Id.IsNull)
@@ -446,7 +446,7 @@ namespace CadSectionTool.UI
                                 ent.Erase();
                             }
                         }
-                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                        catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                         _helpCircle2Id = ObjectId.Null;
                     }
 
@@ -494,7 +494,7 @@ namespace CadSectionTool.UI
                 view.Width = view.Width * 0.5;
                 _ed.SetCurrentView(view);
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             lstPoints.Focus();
         }
 
@@ -507,7 +507,7 @@ namespace CadSectionTool.UI
                 view.Width = view.Width * 2;
                 _ed.SetCurrentView(view);
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             lstPoints.Focus();
         }
 
@@ -538,7 +538,7 @@ namespace CadSectionTool.UI
             {
                 AcadDialogHelper.RestoreAfterEditor(this);
                 Utils.Logger.Error("平移视图失败", ex);
-                AcadDialogHelper.Error("平移视图失败：" + ex.Message);
+                AcadDialogHelper.Error(UiNoticeText.OperationFailed("平移视图", ex.Message));
             }
         }
 

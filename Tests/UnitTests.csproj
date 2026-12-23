@@ -108,5 +108,6 @@
     <Compile Include="..\Services\CsvImportService.cs" Link="Src\CsvImportService.cs" />
     <Compile Include="..\Core\DocumentScopeGuards.cs" Link="Src\DocumentScopeGuards.cs" />
     <Compile Include="..\Core\DpiFontPolicy.cs" Link="Src\DpiFontPolicy.cs" />
+    <Compile Include="..\Core\UiNoticeText.cs" Link="Src\UiNoticeText.cs" />
   </ItemGroup>
 </Project>

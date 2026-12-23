@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -26,6 +26,9 @@ namespace CadSectionTool.UI
     /// </summary>
     public class PreviewForm : Form
     {
+        /// <summary>方案 C · 两处绘图空态共用（消除精确重复）。</summary>
+        public const string NoPolylineHint = "没有可进折线的有效高程点（0 值点或不足 2 点）。";
+
         private PictureBox _canvas;
         private SectionData _data;
         private ComboBox _cboZeroMode;
@@ -254,7 +257,7 @@ namespace CadSectionTool.UI
             DrawModePanel(e.Graphics, rect);
             if (_data == null || _data.PointCount == 0)
             {
-                DrawCenteredHint(e.Graphics, DrawingRect(rect), "没有交点数据");
+                DrawCenteredHint(e.Graphics, DrawingRect(rect), UiNoticeText.EmptyHint);
                 DrawScaleBars(e.Graphics, DrawingRect(rect));
                 return;
             }
@@ -316,7 +319,7 @@ namespace CadSectionTool.UI
             if (nx <= 0 || ny <= 0)
             {
                 if (_lblScaleInfo != null)
-                    _lblScaleInfo.Text = "比例格式无效，请填 1:1000 这类正整数分母";
+                    _lblScaleInfo.Text = "比例格式无效，请输入 1:1000 这类正整数分母。";
                 return;
             }
             var svc = CadSectionTool.Services.SettingsService.Instance;
@@ -699,7 +702,7 @@ namespace CadSectionTool.UI
             if (!plan.HasLine)
             {
                 DrawCenteredHint(g, drawRect,
-                    "没有可进折线的有效高程点（全是 0 值点或数据不足 2 点）");
+                    NoPolylineHint);
                 return;
             }
 
@@ -722,7 +725,7 @@ namespace CadSectionTool.UI
             double minE, maxE, unusedLen;
             if (!TryDrawRange(out minE, out maxE, out unusedLen))
             {
-                DrawCenteredHint(g, drawRect, "没有可进折线的有效高程点（全是 0 值点或数据不足 2 点）");
+                DrawCenteredHint(g, drawRect, NoPolylineHint);
                 return;
             }
 

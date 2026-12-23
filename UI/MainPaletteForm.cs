@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
@@ -119,7 +119,7 @@ namespace CadSectionTool.UI
                 _sessionKey, SettingsService.Instance.Version);
             // A2 · 文档切换时按文档重建会话，不再把上一张图的「已预览 / 已出图」带过来。
             AcadApp.DocumentManager.DocumentActivated += OnDocumentActivated;
-            Log("剖面工具已就绪。");
+            Log("剖面工具已就绪，请先选择剖面线。");
             UpdateEngineStatus();
             RefreshStepState();
             AcadDialogHelper.EnableFontScaling(this);
@@ -255,7 +255,7 @@ namespace CadSectionTool.UI
             string error;
             if (!CadSectionTool.Core.QuickTuningPolicy.TryParseScale(box.Text, out value, out error))
             {
-                Log(label + "输入无效：" + error + "，已恢复原值。");
+                Log(UiNoticeText.OperationFailed(label + "输入", error) + "，已恢复原值。");
                 RefreshScaleReadonly();
                 return;
             }
@@ -265,7 +265,7 @@ namespace CadSectionTool.UI
             {
                 box.Text = CadSectionTool.Core.QuickTuningPolicy.ScaleText(value);
                 // U-5 · 即时保存回执：值未变也明确告知已确认，避免用户怀疑没落盘。
-                ShowSaveToast(label + "已保存（值未变）");
+                ShowSaveToast("参数已保存");
                 return;
             }
             if (field == "map") s.MapScale = value;
@@ -273,8 +273,8 @@ namespace CadSectionTool.UI
             else s.VerticalScale = value;
             SettingsService.Instance.Save();
             SettingsService.Instance.NotifySettingsUpdated();
-            Log(label + "已设为 1:" + value + "（已保存，重新出图生效）");
             ShowSaveToast("参数已保存");
+            Log(label + "已设为 1:" + value + "（重新出图生效）");
         }
 
         private void BindScaleBox(TextBox box, string field, string label)
@@ -309,7 +309,7 @@ namespace CadSectionTool.UI
                 PrefillRulerRange(_currentData);
             Services.SettingsService.Instance.Save();
             Services.SettingsService.Instance.NotifySettingsUpdated();
-            Log("标尺精度已更新（标尺上下界已按新间距同步，重新出图生效）");
+            Log("标尺精度已更新，重新出图生效。");
         }
 
         private decimal ClampRulerTickDecimal(double v, NumericUpDown box)
@@ -429,7 +429,7 @@ namespace CadSectionTool.UI
             SettingsService.Instance.Save();
             SettingsService.Instance.NotifySettingsUpdated();
             if (bounds.Length == 2)
-                Log("标尺范围已按本次数据带出：" + lo + " ~ " + hi + " m（可直接修改）");
+                Log("标尺范围已按本次数据带出：" + lo + " ~ " + hi + " m（重新出图生效）");
         }
 
         /// <summary>按出图口径取出有效高程序列：排除无高程值点与 0 值占位点。</summary>
@@ -488,7 +488,7 @@ namespace CadSectionTool.UI
             SettingsService.Instance.Current.ZeroElevationMode = mode;
             SettingsService.Instance.NotifySettingsUpdated();
             SettingsService.Instance.Save();
-            Log(CadSectionTool.Core.ZeroElevationChoice.LoggingText(mode) + "（已保存到设置）");
+            ShowSaveToast(UiNoticeText.ParamSaved);
         }
 
         /// <summary>打开采集选项对话框：图层、钻孔、0 高程模式与 QP 命令行共用一份设置。</summary>
@@ -502,16 +502,14 @@ namespace CadSectionTool.UI
                     if (dlg.DialogResult == DialogResult.OK)
                     {
                         LoadSettingsToUI();
-                        Log("采集选项已保存：" +
-                            CadSectionTool.Core.ZeroElevationChoice.LoggingText(
-                                SettingsService.Instance.Current.ZeroElevationMode));
+                        Log(UiNoticeText.CollectSaved);
                     }
                     dlg.Dispose();
                 });
             }
             catch (Exception ex)
             {
-                Log("采集选项出错：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("采集选项", ex.Message));
                 CadSectionTool.Utils.Logger.Error("主面板采集选项异常", ex);
             }
         }
@@ -529,7 +527,7 @@ namespace CadSectionTool.UI
             Document doc = GetDoc();
             if (!CadSectionTool.Utils.QpEngineRules.CanStart(_busy, doc != null))
             {
-                Log(_busy ? "正在处理上一次操作，请稍候。" : "错误：没有打开的文档。");
+                Log(_busy ? UiNoticeText.Busy : UiNoticeText.NoDocument);
                 return;
             }
 
@@ -555,7 +553,7 @@ namespace CadSectionTool.UI
                     () => doc.Editor.GetEntity(peo));
                 if (per.Status != PromptStatus.OK)
                 {
-                    Log("用户取消了选择。");
+                    Log(UiNoticeText.Cancelled);
                     return;
                 }
 
@@ -576,8 +574,7 @@ namespace CadSectionTool.UI
 
                 if (vertices.Count < 2)
                 {
-                    Log("剖面线顶点不足，无法生成剖面。");
-                    AcadDialogHelper.Error("剖面线顶点不足，无法生成剖面。");
+                    Log(UiNoticeText.InsufficientVertices);
                     return;
                 }
 
@@ -600,7 +597,6 @@ namespace CadSectionTool.UI
                 if (sectionData == null)
                 {
                     Log(collectMsg);
-                    AcadDialogHelper.Error(collectMsg);
                     return;
                 }
 
@@ -608,24 +604,20 @@ namespace CadSectionTool.UI
                 if (countMsg != "")
                 {
                     Log(countMsg);
-                    AcadDialogHelper.Error(countMsg);
                     return;
                 }
 
                 CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
                 SetCurrentData(sectionData);
-                Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
+                Log(UiNoticeText.GeologyCleared());
                 string elevLog = BuildElevationLog(sectionData, curSettings.ZeroElevationMode);
                 Log(DescribeSourceMode(curSettings) + "，" + collectMsg + " " + elevLog);
 
-                // A3 · 采集完成不再弹模态确认打断流程；下一步由步骤链在状态栏与日志中给出。
-                Log(CadSectionTool.Core.StepState.From(
-                    CadSectionTool.Core.SectionSession.Snapshot(CurrentSessionKey()), _busy).Hint);
+                // A3 · 采集完成不再弹模态确认打断流程；下一步只由步骤链在状态栏给出。
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
-                AcadDialogHelper.Error("处理过程中发生错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("选线采集", ex.Message));
                 CadSectionTool.Utils.Logger.Error("面板选线采集异常", ex);
             }
             finally
@@ -644,7 +636,7 @@ namespace CadSectionTool.UI
             Document doc = GetDoc();
             if (!CadSectionTool.Utils.QpEngineRules.CanStart(_busy, doc != null))
             {
-                Log(_busy ? "正在处理上一次操作，请稍候。" : "错误：没有打开的文档。");
+                Log(_busy ? UiNoticeText.Busy : UiNoticeText.NoDocument);
                 return;
             }
 
@@ -661,7 +653,7 @@ namespace CadSectionTool.UI
                     () => doc.Editor.GetPoint(ppoStart));
                 if (pprStart.Status != PromptStatus.OK)
                 {
-                    Log("已取消逐点拾取。");
+                    Log(UiNoticeText.Cancelled);
                     return;
                 }
                 vertices.Add(pprStart.Value);
@@ -687,8 +679,7 @@ namespace CadSectionTool.UI
 
                 if (vertices.Count < 2)
                 {
-                    Log("至少需要 2 个点才能定义剖面线。");
-                    AcadDialogHelper.Error("至少需要 2 个点才能定义剖面线。");
+                    Log(UiNoticeText.NeedTwoPoints);
                     return;
                 }
 
@@ -706,7 +697,6 @@ namespace CadSectionTool.UI
                 if (sectionData == null)
                 {
                     Log(collectMsg);
-                    AcadDialogHelper.Error(collectMsg);
                     return;
                 }
 
@@ -714,25 +704,21 @@ namespace CadSectionTool.UI
                 if (countMsg != "")
                 {
                     Log(countMsg);
-                    AcadDialogHelper.Error(countMsg);
                     return;
                 }
 
                 CadSectionTool.Commands.SectionToolCommand.SaveCurrentSectionData(doc, sectionData);
                 SetCurrentData(sectionData);
-                Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
+                Log(UiNoticeText.GeologyCleared());
                 Log(DescribeSourceMode(SettingsService.Instance.Current) + "，" + collectMsg + " " +
                     BuildElevationLog(sectionData,
                     SettingsService.Instance.Current.ZeroElevationMode));
 
-                // A3 · 逐点折线与选线共用同一条步骤引导，不再有第二处模态确认。
-                Log(CadSectionTool.Core.StepState.From(
-                    CadSectionTool.Core.SectionSession.Snapshot(CurrentSessionKey()), _busy).Hint);
+                // A3 · 逐点折线与选线共用同一条步骤引导，仅显示在状态栏。
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
-                AcadDialogHelper.Error("处理过程中发生错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("逐点拾取", ex.Message));
                 CadSectionTool.Utils.Logger.Error("面板逐点拾取异常", ex);
             }
             finally
@@ -751,15 +737,14 @@ namespace CadSectionTool.UI
                 Document doc = GetDoc();
                 if (doc == null)
                 {
-                    Log("错误：没有打开的文档。");
+                    Log(UiNoticeText.NoDocument);
                     return;
                 }
 
                 SectionData data = GetCurrentDataFromDoc(doc);
                 if (data == null || data.PointCount == 0)
                 {
-                    Log("当前没有剖面数据，请先选择剖面线。");
-                    AcadDialogHelper.Info("当前没有剖面数据。\n请先使用【选择剖面线】功能采集数据。");
+                    Log(UiNoticeText.NoIntersection("编辑数据"));
                     return;
                 }
 
@@ -780,7 +765,7 @@ namespace CadSectionTool.UI
                             .CommitForDoc(claim, form.ResultData);
                         if (!decision.AllowCommit)
                         {
-                            Log("提交被拒绝（源文档已关闭或数据已被其他窗口改动），本次编辑未落账，请重新打开编辑。");
+                            Log(UiNoticeText.ClaimRejected("编辑数据"));
                             form.Dispose();
                             return;
                         }
@@ -801,15 +786,14 @@ namespace CadSectionTool.UI
                     }
                     else
                     {
-                        Log("已取消编辑，数据未修改。");
+                        Log(UiNoticeText.Cancelled);
                     }
                     form.Dispose();
                 });
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
-                AcadDialogHelper.Error("打开编辑窗口时发生错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("打开编辑窗口", ex.Message));
             }
         }
 
@@ -821,7 +805,7 @@ namespace CadSectionTool.UI
             Document doc = GetDoc();
             if (!CadSectionTool.Utils.QpEngineRules.CanStart(_busy, doc != null))
             {
-                Log(_busy ? "正在处理上一次操作，请稍候。" : "错误：没有打开的文档。");
+                Log(_busy ? UiNoticeText.Busy : UiNoticeText.NoDocument);
                 return;
             }
 
@@ -831,8 +815,7 @@ namespace CadSectionTool.UI
                 SectionData data = GetCurrentDataFromDoc(doc);
                 if (data == null || data.PointCount < 2)
                 {
-                    Log("当前没有足够的剖面数据（至少需要 2 个点）。");
-                    AcadDialogHelper.Error("当前没有足够的剖面数据。请先使用【选择剖面线】采集数据。");
+                    Log(UiNoticeText.NoIntersection("生成剖面"));
                     return;
                 }
                 Log("准备生成剖面图（QP 定稿链）...");
@@ -840,8 +823,7 @@ namespace CadSectionTool.UI
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
-                AcadDialogHelper.Error("生成过程中发生错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("生成剖面", ex.Message));
                 CadSectionTool.Utils.Logger.Error("面板生成剖面异常", ex);
             }
             finally
@@ -861,7 +843,7 @@ namespace CadSectionTool.UI
                 SectionData data = GetCurrentDataFromDoc(doc);
                 if (data == null || data.Points.Count == 0)
                 {
-                    Log("没有可导出的数据。");
+                    Log(UiNoticeText.NoIntersection("导出"));
                     return;
                 }
 
@@ -894,13 +876,13 @@ namespace CadSectionTool.UI
                         if (success)
                             Log("导出成功：" + dlg.FileName);
                         else
-                            Log("导出失败。");
+                            Log(UiNoticeText.ExportFailedFor("请检查文件是否被占用或权限。"));
                     }
                 }
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("导出数据", ex.Message));
             }
         }
 
@@ -939,7 +921,7 @@ namespace CadSectionTool.UI
                 SectionData data = GetCurrentDataFromDoc(doc);
                 if (data == null || data.Points.Count == 0)
                 {
-                    Log("没有数据可统计。");
+                    Log(UiNoticeText.NoIntersection("统计"));
                     return;
                 }
 
@@ -953,7 +935,7 @@ namespace CadSectionTool.UI
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("统计", ex.Message));
             }
         }
 
@@ -974,14 +956,14 @@ namespace CadSectionTool.UI
                     if (dlg.DialogResult == DialogResult.OK)
                     {
                         LoadSettingsToUI();
-                        Log("设置已保存。");
+                        Log(UiNoticeText.SettingsSaved);
                     }
                     dlg.Dispose();
                 });
             }
             catch (Exception ex)
             {
-                Log("错误：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("打开设置", ex.Message));
             }
         }
 
@@ -990,12 +972,10 @@ namespace CadSectionTool.UI
         /// </summary>
         private void btnReset_Click(object sender, EventArgs e)
         {
-            if (AcadDialogHelper.Confirm("确定重置当前剖面数据吗？") == DialogResult.Yes)
+            if (AcadDialogHelper.Confirm(UiNoticeText.ResetDataConfirm) == DialogResult.Yes)
             {
                 ClearCurrentDataCore();
-                Log("已重置当前图纸的数据、缓存与流程状态。" +
-                    CadSectionTool.Core.StepState.From(
-                        CadSectionTool.Core.SectionSession.Snapshot(CurrentSessionKey()), _busy).Hint);
+                Log("已重置当前剖面数据。");
             }
         }
 
@@ -1163,7 +1143,7 @@ namespace CadSectionTool.UI
             bool hasData = d != null && d.PointCount > 0;
             // V3.18.0：工具分组只有 250px，长状态串必然被裁；高程范围已由
             // 参数速调的「有效高程(排除0值)」回显承担，这里只留链名与点数。
-            return "QP 定稿链 | " + (hasData ? d.PointCount.ToString() + " 点" : "无数据");
+            return "QP 定稿链 | " + (hasData ? d.PointCount.ToString() + " 点" : "0 点");
         }
 
         private void UpdateEngineStatus()
@@ -1220,7 +1200,7 @@ namespace CadSectionTool.UI
                     () => doc.Editor.GetPoint(ppo));
                 if (ppr.Status != PromptStatus.OK)
                 {
-                    Log("用户取消了插入点选择。");
+                    Log(UiNoticeText.Cancelled);
                     return;
                 }
                 insertPt = ppr.Value;
@@ -1252,7 +1232,6 @@ namespace CadSectionTool.UI
                 CadSectionTool.Core.SectionSession.MarkGenerated(CurrentSessionKey());
                 RefreshStepState();
             }
-            else AcadDialogHelper.Error(genMsg);
         }
 
         /// <summary>
@@ -1267,7 +1246,7 @@ namespace CadSectionTool.UI
                 var data = CadSectionTool.Commands.SectionToolCommand.GetCurrentSectionData(doc);
                 if (data != null) return data;
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
 
             // A2 · 缓存被重置清掉后不再回退到面板旧字段，否则「重置」形同虚设。
             _currentData = null;
@@ -1498,13 +1477,13 @@ namespace CadSectionTool.UI
                 if (_settingsChangedHandler != null)
                 {
                     try { Services.SettingsService.Instance.SettingsChanged -= _settingsChangedHandler; }
-                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                     _settingsChangedHandler = null;
                 }
                 // A2 · 反订阅文档切换事件，避免卸载后回调已 Dispose 的面板。
                 try { AcadApp.DocumentManager.DocumentActivated -= OnDocumentActivated; }
                 catch (System.Exception ignoredDocEx)
-                { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredDocEx.Message); }
+                { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredDocEx.Message); }
                 if (components != null) components.Dispose();
             }
             base.Dispose(disposing);
@@ -1533,8 +1512,7 @@ namespace CadSectionTool.UI
                     GeologyStore.Clear();
                     _currentData = null;
                     dataGridView.Rows.Clear();
-                    Log("采集源已切换，" + DescribeSourceMode(SettingsService.Instance.Current) +
-                        "。" + invalidated + " 张已打开图纸的旧采集数据已清空，请重新选择剖面线采集。");
+                    Log("已清空 " + invalidated + " 张已打开图纸的旧采集数据，" + UiNoticeText.ModeChangedHint);
                 }
                 var data = GetCurrentDataFromDoc(GetDoc());
                 if (data != null && _previewWindow != null && !_previewWindow.IsDisposed)
@@ -1606,17 +1584,12 @@ namespace CadSectionTool.UI
                 bool contourZeroUsed = mode != 1;
                 grpZero.Enabled = contourZeroUsed;
                 grpZero.Text = contourZeroUsed
-                    ? "0 高程点处理（无高程值的交点）"
-                    : "0 高程点处理（CASS 模式不适用）";
+                    ? UiNoticeText.ZeroModeGroupText
+                    : UiNoticeText.ZeroModeNotApplicable;
             }
             if (lblEmptyHint != null)
             {
-                if (mode == 1)
-                    lblEmptyHint.Text = "暂无数据，请先选剖面线（CASS 高程点）";
-                else if (mode == 2)
-                    lblEmptyHint.Text = "暂无数据，请先选剖面线（混合采集）";
-                else
-                    lblEmptyHint.Text = "暂无交点数据，请先在图上选择剖面线（或点「逐点拾取折线」）";
+                lblEmptyHint.Text = UiNoticeText.EmptyHint;
                 UpdateEmptyHint();
             }
         }
@@ -1629,12 +1602,7 @@ namespace CadSectionTool.UI
             if (s == null || s.SourceMode == mode) { UpdateSourceModeHint(); return; }
             s.SourceMode = mode;
             SettingsService.Instance.Save();
-            if (mode == 2)
-                Log("采集模式：混合（等高线交点 + CASS 高程点按里程桶合并，实测点优先）。请重新选择剖面线采集。");
-            else if (mode == 1)
-                Log("采集模式：CASS 高程点（严格 GC200/GCD/SOUTH；间距与裁决在「采集选项...」同页调整）。请重新选择剖面线采集。");
-            else
-                Log("采集模式：等高线交点（原默认流程）。请重新选择剖面线采集。");
+            Log(DescribeSourceMode(s) + "，" + UiNoticeText.ModeChangedHint);
             UpdateSourceModeHint();
         }
 
@@ -2009,7 +1977,7 @@ namespace CadSectionTool.UI
             // 只作叠加展示，不改 DataGridView 列集合/绑定/列宽逻辑。
             lblEmptyHint = new Label
             {
-                Text = "暂无交点数据，请先在图上选择剖面线（或点「逐点拾取折线」）",
+                Text = UiNoticeText.EmptyHint,
                 TextAlign = System.Drawing.ContentAlignment.MiddleCenter,
                 ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary,
                 BackColor = CadSectionTool.Core.UiDesignTokens.Canvas,
@@ -2190,7 +2158,7 @@ namespace CadSectionTool.UI
             this.grpTools.Controls.Add(btnHelp);
             this.grpTools.Controls.Add(btnGeology);
 
-            lblEngine.Text = "QP 定稿链 | 无数据";
+            lblEngine.Text = "QP 定稿链 | 0 点";
             lblEngine.Location = new System.Drawing.Point(10, 42);
             lblEngine.Size = new System.Drawing.Size(430, 20);
             lblEngine.AutoEllipsis = true;
@@ -2244,7 +2212,7 @@ namespace CadSectionTool.UI
             this.stsLabel = new System.Windows.Forms.ToolStripStatusLabel();
             this.stsLabel.Spring = true;
             this.stsLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.stsLabel.Text = "请先选剖面线";
+            this.stsLabel.Text = UiNoticeText.SelectLineFirst;
             // V3.18.0：步骤链拆成固定宽度短标签，长说明不再被单个 Spring 标签裁掉。
             this.stsSteps = new System.Windows.Forms.ToolStripStatusLabel();
             this.stsSteps.Name = "stsSteps";
@@ -2590,12 +2558,12 @@ namespace CadSectionTool.UI
             Document doc = GetDoc();
             if (doc == null)
             {
-                Log("未检测到文档。");
+                Log(UiNoticeText.NoDocument);
                 return;
             }
             if (_captureSubscribed)
             {
-                Log("已有一个绘制捕获流程在进行中。");
+                Log(UiNoticeText.Busy);
                 return;
             }
 
@@ -2687,7 +2655,7 @@ namespace CadSectionTool.UI
                             : CadSectionTool.Utils.QpEngineRules.ValidatePointCount(sectionData.PointCount);
                         if (countMsg != "")
                         {
-                            AcadDialogHelper.SafeInvoke(this, () => Log("自动捕获未完成：" + countMsg));
+                            AcadDialogHelper.SafeInvoke(this, () => Log(UiNoticeText.OperationFailed("自动捕获", countMsg)));
                             return;
                         }
 
@@ -2695,7 +2663,7 @@ namespace CadSectionTool.UI
                         AcadDialogHelper.SafeInvoke(this, () =>
                         {
                             SetCurrentData(sectionData);
-                            Log("已按新剖面线清空上一条剖面的地质录入（钻孔/分层、产状、样品、地形基准）。");
+                            Log(UiNoticeText.GeologyCleared());
                             Log("自动捕获完成（QP 定稿链）：" + collectMsg);
 
                             // 非模态预览窗：CAD 绘图区保持可操作；关闭后再询问是否生成。
@@ -2728,7 +2696,7 @@ namespace CadSectionTool.UI
                                     }
                                     else
                                     {
-                                        Log("用户取消生成操作。");
+                                        Log(UiNoticeText.Cancelled);
                                     }
                                 });
                             });
@@ -2736,7 +2704,7 @@ namespace CadSectionTool.UI
                     }
                     catch (Exception ex)
                     {
-                        AcadDialogHelper.SafeInvoke(this, () => Log("自动捕获时发生错误：" + ex.Message));
+                        AcadDialogHelper.SafeInvoke(this, () => Log(UiNoticeText.OperationFailed("自动捕获", ex.Message)));
                         CadSectionTool.Utils.Logger.Error("自动捕获异常", ex);
                     }
                     finally
@@ -2753,7 +2721,7 @@ namespace CadSectionTool.UI
             catch (Exception ex)
             {
                 _captureSubscribed = false;
-                Log("启动绘制并捕获失败：" + ex.Message);
+                Log(UiNoticeText.OperationFailed("启动绘制并捕获", ex.Message));
                 CadSectionTool.Utils.Logger.Error("启动绘制捕获异常", ex);
             }
         }

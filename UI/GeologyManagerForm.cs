@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
@@ -448,7 +448,7 @@ namespace CadSectionTool.UI
         {
             if (!GeologyStore.HasClearUndo)
             {
-                AcadDialogHelper.Info("当前没有可撤销的地质录入清空。");
+                AcadDialogHelper.Info("没有可撤销的地质录入清空操作。");
                 return;
             }
             int restored = GeologyStore.ClearUndoCount;
@@ -543,7 +543,7 @@ namespace CadSectionTool.UI
             _cmbLegendPos.SelectedIndex = lp;
 
             double auto = GeologyStore.ResolveSectionAzimuth(GeologyStore.ProfileVertices);
-            _lblSectionInfo.Text = "当前剖线方位角 " + auto.ToString("F2", CultureInfo.InvariantCulture) +
+            _lblSectionInfo.Text = "当前剖面线方位角 " + auto.ToString("F2", CultureInfo.InvariantCulture) +
                 "°（里程增大方向）｜地形基准 " + (GeologyStore.Terrain == null ? 0 : GeologyStore.Terrain.Count) +
                 " 点｜tan α' = tan α · cos θ，θ = 剖线方位 − 岩层倾向";
             RefreshCounts();
@@ -869,7 +869,7 @@ namespace CadSectionTool.UI
                     sb.AppendLine("以下行无法解析，已忽略：").AppendLine(string.Join("\r\n", errors.ToArray()));
                 if (normNotes.Count > 0)
                     sb.AppendLine("分层已自动归并（连续 + 对应总孔深）：").AppendLine(string.Join("\r\n", normNotes.ToArray()));
-                AcadDialogHelper.Info((errors.Count > 0 ? "解析警告：" : "提交结果：") + sb.ToString());
+                AcadDialogHelper.Info((errors.Count > 0 ? "解析警告（" : "提交结果（") + sb.ToString().TrimEnd() + "）。");
             }
         }
 
@@ -886,7 +886,7 @@ namespace CadSectionTool.UI
                 string message;
                 if (!GeologyCsvService.TryLoad(dlg.FileName, kind, out report, out message))
                 {
-                    AcadDialogHelper.Error("导入失败：" + message);
+                    AcadDialogHelper.Error(UiNoticeText.ImportFailedFor(message));
                     return;
                 }
                 CommitTables();
@@ -895,9 +895,9 @@ namespace CadSectionTool.UI
                 GeologyCsvService.Apply(report);
                 LoadFromStore();
                 if (rejected)
-                    AcadDialogHelper.Info("导入未执行（文件含错误行，为避免部分修改已整批拒绝）：" + report.Summary());
+                    AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));
                 else if (report.Skipped > 0)
-                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
+                    AcadDialogHelper.Info(UiNoticeText.ImportCompletedWithSkips(report.Summary()));
             }
         }
 
@@ -924,7 +924,13 @@ namespace CadSectionTool.UI
                 string message;
                 if (!GeologyCsvService.TryLoad(dlg.FileName, GeologyCsvKind.Interval, out report, out message))
                 {
-                    AcadDialogHelper.Error("导入失败：" + message);
+                    AcadDialogHelper.Error(UiNoticeText.ImportFailedFor(message));
+                    return;
+                }
+                // M01 · 与 ImportCsv 的 I-08 保护同源：含错误行整批拒绝，0 行落表。
+                if (report.Errors != null && report.Errors.Count > 0)
+                {
+                    AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));
                     return;
                 }
                 _loading = true;
@@ -940,8 +946,8 @@ namespace CadSectionTool.UI
                 }
                 finally { _loading = false; RecalcIntervalThickness(); }
                 RefreshCounts();
-                if (report.Skipped > 0 || report.Errors.Count > 0)
-                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
+                if (report.Skipped > 0)
+                    AcadDialogHelper.Info(UiNoticeText.ImportCompletedWithSkips(report.Summary()));
             }
         }
 
@@ -975,7 +981,13 @@ namespace CadSectionTool.UI
                 string message;
                 if (!SampleCsvService.TryLoad(dlg.FileName, out report, out message))
                 {
-                    AcadDialogHelper.Error("导入失败：" + message);
+                    AcadDialogHelper.Error(UiNoticeText.ImportFailedFor(message));
+                    return;
+                }
+                // M01 · 与 ImportCsv 的 I-08 保护同源：含错误行整批拒绝，0 行落表。
+                if (report.Errors != null && report.Errors.Count > 0)
+                {
+                    AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));
                     return;
                 }
                 foreach (var r in report.Rows)
@@ -984,8 +996,8 @@ namespace CadSectionTool.UI
                         r.AutoElevation ? "" : F(r.Elevation),
                         SampleProjection.FormatGrade(r.Grade, 3), r.Lithology ?? "", r.Comment ?? "");
                 RefreshCounts();
-                if (report.Skipped > 0 || report.Errors.Count > 0)
-                    AcadDialogHelper.Info("导入完成（有跳过）：" + report.Summary());
+                if (report.Skipped > 0)
+                    AcadDialogHelper.Info(UiNoticeText.ImportCompletedWithSkips(report.Summary()));
             }
         }
 
@@ -994,7 +1006,7 @@ namespace CadSectionTool.UI
             CommitTables();
             if (SampleStore.Samples.Count == 0)
             {
-                AcadDialogHelper.Info("没有可导出的样品。");
+                AcadDialogHelper.Info(UiNoticeText.NoSampleToExport);
                 return;
             }
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
@@ -1014,11 +1026,11 @@ namespace CadSectionTool.UI
                 try
                 {
                     File.WriteAllText(dlg.FileName, content, new UTF8Encoding(true));
-                    AcadDialogHelper.Info("已导出：" + dlg.FileName);
+                    AcadDialogHelper.Info(UiNoticeText.ExportedTo(dlg.FileName));
                 }
                 catch (Exception ex)
                 {
-                    AcadDialogHelper.Error("导出失败：" + ex.Message);
+                    AcadDialogHelper.Error(UiNoticeText.ExportFailedFor(ex.Message));
                 }
             }
         }
@@ -1144,15 +1156,14 @@ namespace CadSectionTool.UI
                 if (!decision.AllowCommit)
                 {
                     CadSectionTool.UI.AcadDialogHelper.Info(
-                        "地质数据未保存：打开本窗口后已切换图纸或原图纸已关闭。\n" +
-                        "请切回原图纸后重新打开地质工具箱再确认。");
+                        UiNoticeText.ClaimRejected("地质数据"));
                     return; // 保留表格草稿、不关闭窗口
                 }
             }
             CommitTables();
             var verts = GeologyStore.ProfileVertices ?? new List<Point3d>();
             var snap = GeologyStore.Snapshot(verts);
-            _lblSectionInfo.Text = "当前剖线方位角 " +
+            _lblSectionInfo.Text = "当前剖面线方位角 " +
                 snap.SectionAzimuth.ToString("F2", CultureInfo.InvariantCulture) + "°｜已应用";
             RefreshLegend();
             DialogResult = DialogResult.OK;

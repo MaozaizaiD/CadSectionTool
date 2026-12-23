@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows.Forms;
@@ -301,7 +301,7 @@ namespace CadSectionTool.UI
             }
             catch (Exception ex)
             {
-                Utils.Logger.Debug("读取当前视图缩放失败，回退默认策略：" + ex.Message);
+                Utils.Logger.Debug(PlanPointZoom.FallbackLog + ex.Message);
                 currentHeight = 0.0;
                 currentAspect = 0.0;
             }
@@ -750,7 +750,7 @@ namespace CadSectionTool.UI
             if (duplicates.Count > 0)
             {
                 RemovePointsFromBinding(duplicates);
-                AcadDialogHelper.Info($"已删除 {duplicates.Count} 个重复点");
+                AcadDialogHelper.Info($"已删除 {duplicates.Count} 个重复剖面点。");
             }
             
             RefreshGrid();
@@ -787,7 +787,7 @@ namespace CadSectionTool.UI
         {
             if (dgvPoints.SelectedRows.Count == 0)
             {
-                AcadDialogHelper.Info("请先选择要删除的剖面点。");
+                AcadDialogHelper.Info(UiNoticeText.SelectPointFirst("删除"));
                 return;
             }
 
@@ -818,7 +818,7 @@ namespace CadSectionTool.UI
 
         private void btnReset_Click(object sender, EventArgs e)
         {
-            if (AcadDialogHelper.Confirm("确定重置为原始数据吗？所有修改将丢失。") == DialogResult.Yes)
+            if (AcadDialogHelper.Confirm(UiNoticeText.ResetPointsConfirm) == DialogResult.Yes)
             {
                 // 恢复原始数据
                 _currentData = _originalData.Clone();
@@ -835,7 +835,7 @@ namespace CadSectionTool.UI
 
             if (_currentData.PointCount < 2)
             {
-                issues.Add("剖面点数量不足2个，无法生成剖面图。");
+                issues.Add(UiNoticeText.Insufficient);
             }
 
             // 检查高程异常（相邻点高差过大）
@@ -847,7 +847,7 @@ namespace CadSectionTool.UI
                     _currentData.Points[i - 1].Elevation);
                 if (diff > threshold)
                 {
-                    issues.Add($"第 {i} 点与第 {i + 1} 点高程差过大（{diff:F2}m），请核查。");
+                    issues.Add($"第 {i} 点与第 {i + 1} 点高差过大（{diff:F2} m），请核查。");
                 }
             }
 
@@ -876,7 +876,7 @@ namespace CadSectionTool.UI
             // 批量调整高程
             if (dgvPoints.SelectedRows.Count == 0)
             {
-                AcadDialogHelper.Info("请先选择要调整的剖面点。");
+                AcadDialogHelper.Info(UiNoticeText.SelectPointFirst("批量调整"));
                 return;
             }
 
@@ -1299,7 +1299,7 @@ namespace CadSectionTool.UI
                 if (!CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtDistance.Text, out d) ||
                     !CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtElevation.Text, out el))
                 {
-                    AcadDialogHelper.Error("请输入有效的数字。");
+                    AcadDialogHelper.Error(UiNoticeText.InvalidNumber);
                     return;
                 }
                 PointDistance = d;
@@ -1381,7 +1381,7 @@ namespace CadSectionTool.UI
                 double val;
                 if (!CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtValue.Text, out val))
                 {
-                    AcadDialogHelper.Error("请输入有效的数字。");
+                    AcadDialogHelper.Error(UiNoticeText.InvalidNumber);
                     return;
                 }
 

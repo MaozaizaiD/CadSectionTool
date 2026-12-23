@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -95,11 +95,11 @@ namespace CadSectionTool.Core
                 // 取得同步决定，保持 Draw 的 bool 契约与"取消则零新增实体"保证。
                 PreflightReportForm form = new PreflightReportForm(report);
                 AcadDialogHelper.ShowModeless(form);
-                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n仍然出图？");
+                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n确定仍按当前数据出图吗？");
                 AcadDialogHelper.SafeClose(form);
                 if (r == DialogResult.Yes)
                 {
-                    message = "用户确认仍然出图：" + report.Summary;
+                    message = "用户确认仍按当前数据出图：" + report.Summary;
                     return true;
                 }
                 message = "用户取消出图：" + report.Summary;
@@ -109,7 +109,7 @@ namespace CadSectionTool.Core
             {
                 // 托管窗体不可用时退回命令行二选一，绝不因为 UI 异常把体检跳过。
                 CadSectionTool.Utils.Logger.Warning("体检单窗体不可用，改用命令行确认：" + ex.Message);
-                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n仍然出图？");
+                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n确定仍按当前数据出图吗？");
                 bool go = r == DialogResult.Yes;
                 message = (go ? "命令行确认出图：" : "命令行取消出图：") + report.Summary;
                 return go;
@@ -137,9 +137,9 @@ namespace CadSectionTool.Core
                         try
                         {
                             var ed = AcadApp.DocumentManager.MdiActiveDocument.Editor;
-                            ed.WriteMessage("\n[剖面工具] 体检单已导出：" + exported);
+                            ed.WriteMessage(UiNoticeText.CommandPrefix + UiNoticeText.PreflightExported(exported));
                         }
-                        catch (System.Exception ignoredEx) { Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                        catch (System.Exception ignoredEx) { Utils.Logger.Debug(Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                     }
                 });
                 csvPath = "";
@@ -168,7 +168,7 @@ namespace CadSectionTool.Core
                     ed.WriteMessage("\n  ...还有 " + (report.Findings.Count - shown) + " 条，完整清单见体检单窗口 / CSV");
                 ed.WriteMessage("\n[剖面工具] ==========================\n");
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
         }
 
         private static void AutoExport(PreflightReport report, out string message)
@@ -181,7 +181,7 @@ namespace CadSectionTool.Core
                 Directory.CreateDirectory(dir);
                 string path = Path.Combine(dir, "preflight_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv");
                 File.WriteAllText(path, report.ToCsv(), new UTF8Encoding(true));
-                message = "体检单已导出：" + path;
+                message = UiNoticeText.PreflightExported(path);
             }
             catch (System.Exception ex)
             {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using Autodesk.AutoCAD.ApplicationServices;
@@ -80,7 +80,7 @@ namespace CadSectionTool.Services
         {
             report = string.Empty;
             job = null;
-            if (doc == null) { report = "未找到活动文档"; return false; }
+            if (doc == null) { report = UiNoticeText.NoDocument; return false; }
 
             List<List<Point3d>> profiles;
             if (!ReadProfilesFromModelSpace(doc, sourceLayer, out profiles, out report)) return false;
@@ -92,7 +92,7 @@ namespace CadSectionTool.Services
         {
             report = string.Empty;
             job = null;
-            if (doc == null) { report = "未找到活动文档"; return false; }
+            if (doc == null) { report = UiNoticeText.NoDocument; return false; }
             if (selectedIds == null || selectedIds.Count == 0) { report = "未选择任何对象"; return false; }
 
             List<List<Point3d>> profiles = new List<List<Point3d>>();
@@ -122,7 +122,7 @@ namespace CadSectionTool.Services
             }
             catch (Exception ex)
             {
-                report = "批量处理异常：" + ex.Message;
+                report = UiNoticeText.OperationFailed("批量处理", ex.Message);
                 return false;
             }
 
@@ -134,7 +134,7 @@ namespace CadSectionTool.Services
         {
             report = string.Empty;
             job = null;
-            if (doc == null) { report = "未找到活动文档"; return false; }
+            if (doc == null) { report = UiNoticeText.NoDocument; return false; }
             if (profiles == null || profiles.Count == 0) { report = "未导入任何剖面线"; return false; }
             return CreateJob(doc, profiles, horizontalOffset, out report, out job);
         }
@@ -174,7 +174,7 @@ namespace CadSectionTool.Services
             }
             catch (Exception ex)
             {
-                report = "批量处理异常：" + ex.Message;
+                report = UiNoticeText.OperationFailed("批量处理", ex.Message);
                 return false;
             }
         }
@@ -343,7 +343,7 @@ namespace CadSectionTool.Services
                     outcome.Message = $"第{one}条：异常 - {ex.Message}";
                     sb.AppendLine(outcome.Message);
                     // 异常日志同样带参数快照，便于事后核对本批原本采用哪套设置。
-                    string report = snapshotHeader + "\n批量处理异常：" + ex.Message;
+                    string report = snapshotHeader + "\n" + UiNoticeText.OperationFailed("批量处理", ex.Message);
                     Utils.Logger.Error(report, ex);
                     if (progressCallback != null) progressCallback(zero, outcome.Message);
                 }

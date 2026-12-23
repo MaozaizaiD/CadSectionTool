@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -34,8 +34,8 @@ namespace CadSectionTool.Services
 
         public string Summary()
         {
-            return "导入 " + RowCount() + " 行，跳过 " + Skipped +
-                   " 行，错误 " + Errors.Count + " 条；" + ColumnMap;
+            return "导入 " + RowCount() + CsvImportText.RowsSkipped + Skipped +
+                   CsvImportText.RowsError + Errors.Count + " 条；" + ColumnMap;
         }
     }
 
@@ -130,7 +130,7 @@ namespace CadSectionTool.Services
             message = "";
             try
             {
-                if (!File.Exists(path)) { message = "文件不存在：" + path; return false; }
+                if (!File.Exists(path)) { message = CsvImportText.FileNotFound + path; return false; }
                 // V3.28.3 · 真机实测：连续导入同一个 CSV 时，若 Excel/WPS/杀软正瞬时扫描该文件，
                 // File.ReadAllBytes 会抛 IOException「正由另一进程使用」。此前直接失败，用户被迫
                 // 手工关 Excel 再重试。改为短暂重试（3 次 × 200ms），覆盖绝大多数瞬时占用。
@@ -147,7 +147,7 @@ namespace CadSectionTool.Services
             }
             catch (Exception ex)
             {
-                message = "读取失败：" + ex.Message;
+                message = CsvImportText.ReadFailed + ex.Message;
                 return false;
             }
         }

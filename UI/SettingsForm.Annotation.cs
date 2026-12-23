@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows.Forms;
 using CadSectionTool.Core;
 
@@ -16,6 +16,7 @@ namespace CadSectionTool.UI
     /// </summary>
     public partial class SettingsForm
     {
+        private const string AnnotationDefaultText = "当前为出厂默认文案";
         private TabPage tabAnnotation;
         private CheckBox chkAnnotationEnabled;
         private ComboBox cmbAnnotationPreset;
@@ -139,7 +140,7 @@ namespace CadSectionTool.UI
             { Location = new System.Drawing.Point(316, 290), Size = new System.Drawing.Size(260, 22) };
             lblAnnotationAdvisory = new Label
             {
-                Text = "比例合理性：未发现问题（只提示，不拦截出图）",
+                Text = ScaleAdvisory.OkText,
                 Location = new System.Drawing.Point(10, 316),
                 Size = new System.Drawing.Size(720, 68),
                 ForeColor = CadSectionTool.Core.UiDesignTokens.Warning
@@ -157,13 +158,13 @@ namespace CadSectionTool.UI
             };
             btnRestoreDefaults = new Button
             {
-                Text = "恢复默认图名与高程系统",
+                Text = UiNoticeText.ResetDefaults,
                 Location = new System.Drawing.Point(10, 494),
                 Size = new System.Drawing.Size(210, 26)
             };
             lblRestoreHint = new Label
             {
-                Text = "当前为出厂默认文案",
+                Text = AnnotationDefaultText,
                 AutoEllipsis = true,
                 Location = new System.Drawing.Point(230, 498),
                 Size = new System.Drawing.Size(490, 20),
@@ -229,7 +230,7 @@ namespace CadSectionTool.UI
             bool isDefault = txtChartTitle.Text.Trim() == AnnotationDefaults.ChartTitle &&
                              txtElevationDatum.Text.Trim() == AnnotationDefaults.ElevationDatum;
             lblRestoreHint.Text = isDefault
-                ? "当前为出厂默认文案"
+                ? AnnotationDefaultText
                 : "当前为自定义文案，可一键恢复默认";
         }
 
@@ -263,8 +264,8 @@ namespace CadSectionTool.UI
             // V3.16.1：极端配置最多可同时命中 6 类提示，逐行换行会溢出 44px 提示区。
             // 改为「条数 + 分号串」，由 Label 自动折行，既不丢信息也不截断。
             lblAnnotationAdvisory.Text = lines.Length == 0
-                ? "比例合理性：未发现问题（只提示，不拦截出图）"
-                : "比例合理性提示（" + lines.Length + " 项，只提示不拦截）：" +
+                ? ScaleAdvisory.OkText
+                : ScaleAdvisory.AdvisoryHeader(lines.Length) +
                   string.Join("；", lines);
         }
 

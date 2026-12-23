@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using CadSectionTool.Models;
@@ -26,6 +26,8 @@ namespace CadSectionTool.UI
         private bool _adaptiveReady = false;
         // V3.41.3 · 本窗打开时的采集源，用于识别「主面板在设置窗打开期间改了模式」。
         private int _sourceModeWhenOpened;
+        // 方案 C · 重置草稿按钮的 ToolTip（区分对象范围，避免与「恢复默认」混淆）。
+        private ToolTip _resetTip;
 
         #endregion
 
@@ -402,7 +404,7 @@ namespace CadSectionTool.UI
 
         private void btnReset_Click(object sender, EventArgs e)
         {
-            if (AcadDialogHelper.Confirm("确定重置为默认设置吗？") == DialogResult.Yes)
+            if (AcadDialogHelper.Confirm(CadSectionTool.Core.UiNoticeText.ResetSettingsConfirm) == DialogResult.Yes)
             {
                 // 只重置草稿，不立刻改全局设置。
                 _settings = new ProfileStyleSettings();
@@ -423,11 +425,11 @@ namespace CadSectionTool.UI
                     {
                         _settings = draft;
                         LoadSettings();
-                        AcadDialogHelper.Info("配置导入成功！");
+                        AcadDialogHelper.Info("配置导入成功。");
                     }
                     else
                     {
-                        AcadDialogHelper.Error("配置导入失败！");
+                        AcadDialogHelper.Error("配置导入失败。");
                     }
                 }
             }
@@ -445,11 +447,11 @@ namespace CadSectionTool.UI
                     SaveSettings(); // 先保存当前
                     if (SettingsService.Instance.ExportToFile(dlg.FileName))
                     {
-                        AcadDialogHelper.Info("配置导出成功！");
+                        AcadDialogHelper.Info("配置导出成功。");
                     }
                     else
                     {
-                        AcadDialogHelper.Error("配置导出失败！");
+                        AcadDialogHelper.Error("配置导出失败。");
                     }
                 }
             }
@@ -486,7 +488,7 @@ namespace CadSectionTool.UI
             }
             catch (Exception ex)
             {
-                AcadDialogHelper.Error("检测图层失败：" + ex.Message);
+                AcadDialogHelper.Error(CadSectionTool.Core.UiNoticeText.OperationFailed("检测图层", ex.Message));
             }
         }
 
@@ -742,7 +744,9 @@ namespace CadSectionTool.UI
             txtTitle.Name = "txtTitle";
 
             // 配置管理按钮（移到样式页底部）
-            btnReset.Text = "重置为默认";
+            btnReset.Text = CadSectionTool.Core.UiNoticeText.ResetDefaults;
+            _resetTip = new ToolTip();
+            _resetTip.SetToolTip(btnReset, "仅重置本窗口草稿，点「确定」后写盘。");
             btnReset.Location = new System.Drawing.Point(20, 190);
             btnReset.Size = new System.Drawing.Size(90, 25);
             btnReset.Click += new EventHandler(btnReset_Click);

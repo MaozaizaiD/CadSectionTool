@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 
 namespace CadSectionTool.Core
@@ -92,7 +92,7 @@ namespace CadSectionTool.Core
             sb.Append(MarkStep("③预览", st.Preview)).Append(' ');
             sb.Append(MarkStep("④出图", st.Draw));
             sb.Append("  |  ");
-            sb.Append(st.HasData ? "已采 " + st.PointCount + " 点" : "请先选剖面线");
+            sb.Append(st.HasData ? "已采 " + st.PointCount + " 点" : UiNoticeText.SelectLineFirst);
             if (st.Stale) sb.Append(StaleSuffix);
             return sb.ToString();
         }

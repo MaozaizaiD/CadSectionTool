@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using CadSectionTool.Models;
@@ -105,7 +105,7 @@ namespace CadSectionTool.UI
             { Text = "输出 / 模板", Location = new System.Drawing.Point(10, 312), Size = new System.Drawing.Size(470, 70) };
             btnImportTemplate = new Button { Text = "导入 .qptpl", Location = new System.Drawing.Point(12, 26), Size = new System.Drawing.Size(100, 28) };
             btnExportTemplate = new Button { Text = "导出 .qptpl", Location = new System.Drawing.Point(118, 26), Size = new System.Drawing.Size(100, 28) };
-            btnResetStyle = new Button { Text = "恢复默认", Location = new System.Drawing.Point(224, 26), Size = new System.Drawing.Size(100, 28) };
+            btnResetStyle = new Button { Text = CadSectionTool.Core.UiNoticeText.ResetDefaults, Location = new System.Drawing.Point(224, 26), Size = new System.Drawing.Size(100, 28) };
             btnPreviewStyle = new Button { Text = "预览样例", Location = new System.Drawing.Point(330, 26), Size = new System.Drawing.Size(100, 28) };
             btnImportTemplate.Click += BtnImportTemplate_Click;
             btnExportTemplate.Click += BtnExportTemplate_Click;
@@ -374,7 +374,7 @@ namespace CadSectionTool.UI
                 // 只刷本页会让其余页控件仍是旧值，点确定时 SaveSettings 用旧控件值回写，
                 // 导入结果被大部分撤销。必须整窗重载。
                 LoadSettings();
-                AcadDialogHelper.Info(msg + "\n已载入草稿，点「确定」后生效。");
+                AcadDialogHelper.Info(msg + "\n已载入图式草稿，点「确定」后生效。");
             }
         }
 
@@ -402,7 +402,7 @@ namespace CadSectionTool.UI
             _settings.UseShxTextStyle = false;
             _settings.TemplateName = def.TemplateName;
             LoadV32Settings();
-            AcadDialogHelper.Info("图式已恢复默认，点「确定」后写盘。");
+            AcadDialogHelper.Info("图式已恢复默认，点「确定」后生效。");
         }
 
         private void BtnPreviewStyle_Click(object sender, EventArgs e)

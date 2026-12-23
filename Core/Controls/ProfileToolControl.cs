@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -225,7 +225,7 @@ namespace CadSectionTool.Core
 #else
             if (_worker.IsBusy)
             {
-                CadSectionTool.UI.AcadDialogHelper.Info("测试正在运行中，请先取消");
+                CadSectionTool.UI.AcadDialogHelper.Info("测试正在运行中，请先点击【取消运行】。");
                 return;
             }
 
@@ -265,7 +265,7 @@ namespace CadSectionTool.Core
             var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
             if (doc == null)
             {
-                CadSectionTool.UI.AcadDialogHelper.Error("未检测到活动图纸文档");
+                CadSectionTool.UI.AcadDialogHelper.Error(UiNoticeText.NoDocument);
                 return;
             }
 
@@ -333,18 +333,18 @@ namespace CadSectionTool.Core
                     Log(msg);
                 }
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
         }
 
         private void Worker_RunWorkerCompleted(object sender, RunWorkerCompletedEventArgs e)
         {
             if (e.Cancelled)
             {
-                Log("沙盒测试已取消。");
+                Log(UiNoticeText.Cancelled);
             }
             else if (e.Error != null)
             {
-                Log($"沙盒测试发生错误：{e.Error.Message}");
+                Log(UiNoticeText.OperationFailed("沙盒测试", e.Error.Message));
             }
             else
             {
@@ -398,7 +398,7 @@ namespace CadSectionTool.Core
                             mre.Set();
                         }
                     }
-                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                    catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                 };
 
                 try
@@ -422,7 +422,7 @@ namespace CadSectionTool.Core
                     {
                         if (_worker != null && _worker.CancellationPending)
                         {
-                            reason = "已取消";
+                            reason = UiNoticeText.Cancelled;
                             return false;
                         }
 
@@ -451,7 +451,7 @@ namespace CadSectionTool.Core
                 }
                 finally
                 {
-                    try { doc.CommandEnded -= handler; } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                    try { doc.CommandEnded -= handler; } catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
                 }
             }
         }
@@ -474,7 +474,7 @@ namespace CadSectionTool.Core
         {
             Log("A1：" + reason + " 已统一到主面板，正在打开…");
             var doc = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
-            if (doc == null) { Log("没有打开的文档，无法打开主面板。"); return; }
+            if (doc == null) { Log(UiNoticeText.NoDocument + "无法打开主面板。"); return; }
             CadSectionTool.Commands.SectionToolCommand.ShowMainPaletteForm(doc, doc.Editor);
         }
 
@@ -530,7 +530,7 @@ namespace CadSectionTool.Core
                 _txtTextStyle.Text = s.TextStyleName;
                 _txtProfileLinetype.Text = s.ProfileLineLinetype;
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
         }
 
         private class SandboxArgs

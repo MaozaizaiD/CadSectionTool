@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -192,6 +192,7 @@ namespace CadSectionTool.UnitTests
             TestV342SampleMileage(args);
             TestV342GeologyImport(args);
             TestV342ExportAndDesens(args);
+            TestV355UiNoticeSingleSource();
 
             sw.Stop();
             Console.WriteLine("==================== TEST SUMMARY ====================");
@@ -2043,7 +2044,7 @@ namespace CadSectionTool.UnitTests
                 batch.Contains("CollectionChoiceSnapshot.Header(snapshot)") &&
                 batch.Contains("sb.AppendLine(snapshotHeader)") &&
                 batch.Contains("report = snapshotHeader + ") &&
-                batch.Contains("批量处理异常"));
+                batch.Contains("UiNoticeText.OperationFailed(\"批量处理\""));
             Check("V3.7.1 批量窗体有参数回显与采集选项入口",
                 batchForm.Contains("lblChoice") && batchForm.Contains("btnCollectOptions") &&
                 batchForm.Contains("new CollectionOptionsForm()") &&
@@ -5983,9 +5984,10 @@ namespace CadSectionTool.UnitTests
                 !palette.Contains(".Show(this)") &&
                 palette.Contains("AcadDialogHelper.ShowModeless") &&
                 palette.Contains("ShowModeless(preview"));
-            Check("主面板提示统一走托管封装（无裸 MessageBox）",
-                palette.Contains("AcadDialogHelper.Info") &&
-                palette.Contains("AcadDialogHelper.Error") &&
+            Check("主面板提示统一走面板日志单通道（无裸 MessageBox、无命令行双播）",
+                !palette.Contains("AcadDialogHelper.Info(") &&
+                !palette.Contains("AcadDialogHelper.Error(") &&
+                palette.Contains("UiNoticeText.") &&
                 !palette.Contains("MessageBox.Show(") &&
                 helper.Contains("public static void Info("));
 
@@ -8201,9 +8203,10 @@ namespace CadSectionTool.UnitTests
 
             string main = Rd("UI/MainPaletteForm.cs");
             int logCount = Regex.Matches(main,
-                Regex.Escape("已按新剖面线清空上一条剖面的地质录入")).Count;
+                Regex.Escape("Log(UiNoticeText.GeologyCleared())")).Count;
             Check("V3.34.0 AD4 重置数据同步清空且三条选线入口均有回执",
-                main.Contains("GeologyStore.Clear();") && logCount >= 3);
+                main.Contains("GeologyStore.Clear();") && logCount >= 3 &&
+                Rd("Core/UiNoticeText.cs").Contains("已按新剖面线清空上一条剖面的地质录入"));
 
             // AD5 · 版本触点。
             // UI 体检 H1（2026-12-21）：停靠态 Form.Text 被吞，构建号并入最顶部分组标题，
@@ -9199,7 +9202,8 @@ namespace CadSectionTool.UnitTests
                 !helperSrc.Contains("AcadApp.ShowAlertDialog"));
             Check("无文档提示 WarnNoDocument 也不弹模态框",
                 helperSrc.Contains("public static void WarnNoDocument()") &&
-                helperSrc.Contains("当前没有打开的图形") &&
+                helperSrc.Contains("UiNoticeText.CommandPrefix + UiNoticeText.NoDocument") &&
+                Rd("Core/UiNoticeText.cs").Contains("当前没有打开的图形") &&
                 !helperSrc.Contains("AcadApp.ShowAlertDialog"));
             // 根因2：Confirm 显式以当前活动工作窗口为 owner（只禁用该窗、不锁 CAD 绘图区），
             //        且不再以 CAD 主窗口为默认 owner。
@@ -10073,9 +10077,10 @@ namespace CadSectionTool.UnitTests
                 settingsV32Src.Contains("在「范围米数」框填值") &&
                 settingsV32Src.Contains("_cassTip.SetToolTip(txtCassDelta"));
             Check("CASS C58 主面板与采集选项窗 CASS 模式禁用 0 高程交点处理",
-                paletteSrc.Contains("CASS 模式不适用") &&
+                paletteSrc.Contains("UiNoticeText.ZeroModeNotApplicable") &&
+                File.ReadAllText(Path.Combine(root, "Core", "UiNoticeText.cs")).Contains("CASS 模式不适用") &&
                 paletteSrc.Contains("grpZero.Enabled = contourZeroUsed") &&
-                optionsSrc.Contains("CASS 模式不适用") &&
+                optionsSrc.Contains("UiNoticeText.ZeroModeNotApplicable") &&
                 optionsSrc.Contains("grpZero.Enabled = contourZeroUsed"));
 
             // --- C59 V3.41.5：CASS 实测 0.00 m 不得被当作无高程值点 ---
@@ -10661,6 +10666,69 @@ namespace CadSectionTool.UnitTests
             Check("V3.42.0 I-09 强假名 64 位十六进制且随盐变化",
                 strong1.Length == 64 && strong2.Length == 64 && strong1 != strong2 &&
                 strong1.All(c => Uri.IsHexDigit(c)));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.55.0 · 方案 C 界面提醒文案单通道 / 单一真源 / 零双重前缀门禁。
+        // ------------------------------------------------------------------
+        private static void TestV355UiNoticeSingleSource()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+            string notice = Rd("Core/UiNoticeText.cs");
+            string main = Rd("UI/MainPaletteForm.cs");
+            string helper = Rd("UI/AcadDialogHelper.cs");
+            string step = Rd("Core/StepState.cs");
+
+            // 1. 单通道护栏：主面板所有提醒只进面板日志，不再双播命令行。
+            int cmdDual = Regex.Matches(main, @"AcadDialogHelper\.(Info|Error)\(").Count;
+            Check("V3.55.0 C1 主面板单通道（零命令行双播且引用文案真源）",
+                cmdDual == 0 && main.Contains("UiNoticeText.") &&
+                !main.Contains("MessageBox.Show("));
+
+            // 2. 零双重前缀：全产品源码无「错误：错误：」「处理过程中发生错误：」。
+            int badPrefix = 0;
+            foreach (string dir in new[] { "UI", "Commands", "Core", "Services", "Utils" })
+            {
+                string full = Path.Combine(root, dir);
+                if (!Directory.Exists(full)) continue;
+                foreach (string f in Directory.GetFiles(full, "*.cs", SearchOption.AllDirectories))
+                {
+                    if (f.Contains("_archived_v3_experiment")) continue;
+                    string t = File.ReadAllText(f);
+                    if (t.Contains("\"错误：错误：\"") || t.Contains("\"[剖面工具] 错误：错误：\"") ||
+                        t.Contains("处理过程中发生错误：")) badPrefix++;
+                }
+            }
+            Check("V3.55.0 C2 零双重错误前缀（违规文件数=" + badPrefix + "）", badPrefix == 0);
+
+            // 3. 真源接线：核心常量被 UI/策略层引用，无文档提示与空态同源。
+            bool linked = notice.Contains("NoDocument") && notice.Contains("EmptyHint") &&
+                          notice.Contains("Cancelled") && notice.Contains("ResetDefaults") &&
+                          notice.Contains("ExportFailed") &&
+                          helper.Contains("UiNoticeText.NoDocument") &&
+                          step.Contains("UiNoticeText.SelectLineFirst") &&
+                          main.Contains("UiNoticeText.EmptyHint") &&
+                          main.Contains("UiNoticeText.GeologyCleared()");
+            Check("V3.55.0 C3 文案真源被 WarnNoDocument/StepState/MainPaletteForm 接线", linked);
+
+            // 4. 空态长度与 CAD-free 架构护栏。
+            Check("V3.55.0 C4 空态 ≤24 汉字且 UiNoticeText 为 CAD-free",
+                CadSectionTool.Core.UiNoticeText.EmptyHint.Length <= 24 &&
+                !notice.Contains("Autodesk.AutoCAD") && !notice.Contains("System.Windows.Forms"));
+
+            // 5. M01 三类 CSV 导入口径一致：含错误行整批拒绝、0 行落表。
+            string geo = Rd("UI/GeologyManagerForm.cs");
+            int intervalAt = geo.IndexOf("private void ImportIntervalTable()", StringComparison.Ordinal);
+            int intervalRows = geo.IndexOf("foreach (var row in report.IntervalRows)", intervalAt, StringComparison.Ordinal);
+            int intervalReject = geo.IndexOf("UiNoticeText.ImportRejected(", intervalAt, StringComparison.Ordinal);
+            int sampleAt = geo.IndexOf("private void ImportSampleCsv()", StringComparison.Ordinal);
+            int sampleRows = geo.IndexOf("foreach (var r in report.Rows)", sampleAt, StringComparison.Ordinal);
+            int sampleReject = geo.IndexOf("UiNoticeText.ImportRejected(", sampleAt, StringComparison.Ordinal);
+            Check("V3.55.0 C5 M01 三类 CSV 导入含错误行整批拒绝且先于落表",
+                Regex.Matches(geo, Regex.Escape("UiNoticeText.ImportRejected(")).Count == 3 &&
+                intervalReject > 0 && intervalReject < intervalRows &&
+                sampleReject > 0 && sampleReject < sampleRows);
         }
     }
 }

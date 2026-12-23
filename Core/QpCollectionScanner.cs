@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -30,11 +30,11 @@ namespace CadSectionTool.Core
         {
             object org = null, xdir = null, ydir = null;
             try { org = Application.GetSystemVariable("UCSORG"); }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             try { xdir = Application.GetSystemVariable("UCSXDIR"); }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             try { ydir = Application.GetSystemVariable("UCSYDIR"); }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             return UcsFrame.FromSystemVariables(org, xdir, ydir);
         }
 
@@ -76,7 +76,7 @@ namespace CadSectionTool.Core
             {
                 try { Application.DocumentManager.MdiActiveDocument.Editor.WriteMessage(
                     "\n[剖面工具] 图面单位：" + unit.Note); }
-                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             }
         }
     }
@@ -185,7 +185,7 @@ namespace CadSectionTool.Core
 
             bool isXref = false;
             try { isXref = def.IsFromExternalReference; }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
 
             if (isXref && !p.IncludeXrefs) return;
             if (!isXref && !p.IncludeBlocks) return;
@@ -390,7 +390,7 @@ namespace CadSectionTool.Core
             if (ltr != null)
             {
                 try { hidden = ltr.IsFrozen || ltr.IsOff; }
-                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             }
             if (!hidden) return false;
             string layer = ent.Layer ?? "";
@@ -463,7 +463,7 @@ namespace CadSectionTool.Core
             for (int i = 0; i < Curves.Count; i++)
             {
                 try { if (Curves[i].Curve != null) Curves[i].Curve.Dispose(); }
-                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug("已忽略非关键异常：" + ignoredEx.Message); }
+                catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
             }
             Curves.Clear();
         }
