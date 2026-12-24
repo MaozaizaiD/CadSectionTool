@@ -44,8 +44,10 @@ namespace CadSectionTool.UI
         {
             tabAnnotation = new TabPage { Text = "图名与比例尺", Padding = new Padding(8) };
 
+            // V3.59.0 · 容器净距：gEnable 底 82，gTitle/gScale 顶 88、底 286，
+            // 与下方 s4(Label Top=292) 各留 6px 净距，消除原 80→82 的 4px 容器压盖。
             GroupBox gEnable = new GroupBox
-            { Text = "注记布局总开关", Location = new System.Drawing.Point(10, 6), Size = new System.Drawing.Size(720, 80) };
+            { Text = "注记布局总开关", Location = new System.Drawing.Point(10, 6), Size = new System.Drawing.Size(720, 76) };
             chkAnnotationEnabled = new CheckBox
             {
                 Text = "启用图名与比例尺注记布局（默认不勾选，主工作台有同款开关）",
@@ -73,7 +75,7 @@ namespace CadSectionTool.UI
             gEnable.Controls.Add(cmbAnnotationPreset);
 
             GroupBox gTitle = new GroupBox
-            { Text = "图名（GB/T 50001-2017 字高序列）", Location = new System.Drawing.Point(10, 82), Size = new System.Drawing.Size(350, 204) };
+            { Text = "图名（GB/T 50001-2017 字高序列）", Location = new System.Drawing.Point(10, 88), Size = new System.Drawing.Size(350, 198) };
             Label l1 = new Label { Text = "图名文字", Location = new System.Drawing.Point(12, 26), Size = new System.Drawing.Size(100, 20) };
             txtChartTitle = new TextBox { Location = new System.Drawing.Point(116, 24), Size = new System.Drawing.Size(222, 22) };
             Label l2 = new Label { Text = "图名字高 mm", Location = new System.Drawing.Point(12, 56), Size = new System.Drawing.Size(100, 20) };
@@ -100,7 +102,7 @@ namespace CadSectionTool.UI
             gTitle.Controls.Add(l4); gTitle.Controls.Add(txtProfileNumber);
 
             GroupBox gScale = new GroupBox
-            { Text = "比例尺注记（横纵统一 / 不统一自动判定）", Location = new System.Drawing.Point(370, 82), Size = new System.Drawing.Size(350, 204) };
+            { Text = "比例尺注记（横纵统一 / 不统一自动判定）", Location = new System.Drawing.Point(370, 88), Size = new System.Drawing.Size(350, 198) };
             Label s1 = new Label { Text = "图面表达", Location = new System.Drawing.Point(10, 26), Size = new System.Drawing.Size(90, 20) };
             cmbScaleSpecStyle = new ComboBox
             {

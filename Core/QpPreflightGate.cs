@@ -41,8 +41,13 @@ namespace CadSectionTool.Core
             ScanStats stats = QpRuntime.LastScan;
             if (stats != null)
             {
-                input.UcsOriginZ = stats.UcsOriginZ;
-                input.UcsRotated = stats.UcsRotated;
+                // B-V362-02：LastScan 是全局静态，跨文档或 CASS 采集源可能残留旧扫描统计；
+                // data 自带本文档口径时绝不覆盖，仅在 data 未提供时回退到 LastScan。
+                if (data == null)
+                {
+                    input.UcsOriginZ = stats.UcsOriginZ;
+                    input.UcsRotated = stats.UcsRotated;
+                }
                 if (input.SkippedLayers.Count == 0)
                     input.SkippedLayers = new List<string>(stats.SkippedLayers);
             }
@@ -89,15 +94,14 @@ namespace CadSectionTool.Core
 
             try
             {
-                // 2026-12-12 底层修复：体检报告窗改为非模态显示，打开期间 CAD 绘图区可操作。
-                // 报告窗体上的【仍然出图】【取消出图】按钮由窗体自身 DialogResult 承载；
-                // 这里用 AcadDialogHelper.Confirm（以活动工作窗口为 owner，不锁绘图区）
-                // 取得同步决定，保持 Draw 的 bool 契约与"取消则零新增实体"保证。
+                // V3.61.0 / F01：体检单自身按钮就是唯一决策，不再二次弹 Confirm。
+                // ShowWorkingDialog 以当前活动插件工作窗为 owner（与 Confirm 同源），
+                // 只禁用该子窗口、CAD 绘图区保持可操作；【仍然出图】=OK、【取消出图】/Esc/关闭=Cancel，
+                // 【导出 CSV】不关闭窗体；同步 bool 契约保留，取消则零新增实体。
                 PreflightReportForm form = new PreflightReportForm(report);
-                AcadDialogHelper.ShowModeless(form);
-                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n确定仍按当前数据出图吗？");
+                DialogResult r = AcadDialogHelper.ShowWorkingDialog(form);
                 AcadDialogHelper.SafeClose(form);
-                if (r == DialogResult.Yes)
+                if (r == DialogResult.OK)
                 {
                     message = "用户确认仍按当前数据出图：" + report.Summary;
                     return true;
@@ -109,7 +113,7 @@ namespace CadSectionTool.Core
             {
                 // 托管窗体不可用时退回命令行二选一，绝不因为 UI 异常把体检跳过。
                 CadSectionTool.Utils.Logger.Warning("体检单窗体不可用，改用命令行确认：" + ex.Message);
-                DialogResult r = AcadDialogHelper.Confirm(report.Summary + "\n\n确定仍按当前数据出图吗？");
+                DialogResult r = AcadDialogHelper.Confirm(UiNoticeText.PreflightFallbackConfirm(report.Summary));
                 bool go = r == DialogResult.Yes;
                 message = (go ? "命令行确认出图：" : "命令行取消出图：") + report.Summary;
                 return go;

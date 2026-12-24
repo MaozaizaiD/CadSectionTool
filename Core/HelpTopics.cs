@@ -41,7 +41,9 @@ namespace CadSectionTool.Core
         {
             if (string.IsNullOrEmpty(controlName)) return FallbackTopic;
             string n = controlName.ToLowerInvariant();
-            if (n.Contains("preview")) return Anchor("QPREV");
+            // V3.61.0 / F06：主面板【预览】按钮（btnPreview）打开的是预览窗，
+            // 与 QPREV（反转剖面方向）无关；含 preview 的控件统一回落到主面板主题 cmd_QPPAL。
+            // QPREV 的帮助由命令行 HelpTopic 走 Anchor("QPREV") 正确进入。
             if (n.Contains("export") || n.Contains("csv")) return Anchor("QPEXPORT");
             if (n.Contains("import")) return Anchor("QPIMPORT");
             if (n.Contains("batch")) return Anchor("QPBATCH");

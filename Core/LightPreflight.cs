@@ -66,9 +66,11 @@ namespace CadSectionTool.Core
                 if (i > 0 && Math.Abs(d - prevDistance) <= 1e-9) duplicate++;
                 prevDistance = d;
 
+                // B-V362-04：IsZeroValue 对 NaN/Infinity 也返回 true；必须先判非有限值，
+                // 否则「存在非有限数值」这条阻断项永远不可达，坏高程会被当成普通 0 值点放行。
+                if (double.IsNaN(h) || double.IsInfinity(h)) { nonFinite++; continue; }
                 bool isZero = ZeroElevationProfile.IsZeroValue(h, has);
                 if (isZero) { zeroPoints++; continue; }
-                if (double.IsNaN(h) || double.IsInfinity(h)) { nonFinite++; continue; }
 
                 valid++;
                 if (h < minElev) minElev = h;
@@ -118,7 +120,7 @@ namespace CadSectionTool.Core
             sb.Append(r.Summary);
             foreach (string f in r.Findings) sb.Append("\n  [阻断] ").Append(f);
             foreach (string w in r.Warnings) sb.Append("\n  [提示] ").Append(w);
-            sb.Append("\n\n仍然生成剖面图？");
+            sb.Append(UiNoticeText.LightPreflightConfirmSuffix);
             return sb.ToString();
         }
     }

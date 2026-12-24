@@ -2,7 +2,7 @@
 
 基于 AutoCAD .NET API 的地形剖面成图插件：在图上选一条剖面线，自动采集等高线交点或 CASS 高程点，生成可编辑的剖面数据，再出剖面图、批量出图、导出 CSV，并叠加产状 / 钻孔 / 分层 / 样品等地质信息。面向矿业、测绘、地质勘查场景。
 
-**版本：V3.45.0**（对外发布号 3.39.0；界面显示内部迭代标记，与主面板一致）
+**版本：V3.45.0**（界面写死的显示标记，不随迭代变化；对外发布号 3.39.0；当前冻结基线 `V3.39.0-GA-20261224-V360`）
 **适用：** AutoCAD 2016–2024（.NET Framework 4.8）与 AutoCAD 2025–2026（.NET 8）。
 
 ## 特性
@@ -12,7 +12,7 @@
 - CASS 高程点 / 等高线双采集源，支持直线与折线剖面。
 - 产状、钻孔、分层、样品等地质信息叠加出图。
 - 23 条发布命令 + Ribbon「剖面工具」选项卡（8 按钮）+ 随包 HTML 手册与 F1 上下文帮助。
-- 双层门禁：离线自查（10 gate）+ 真实窗体探针（12 窗体 / 35 PNG）。
+- 双层门禁：离线自查（11 gate）+ 真实窗体探针（12 窗体 / 34 PNG）+ CAD 宿主同条件渲染与布局压力体检。
 
 ## 1. 它做什么
 
@@ -34,7 +34,7 @@ REM 例：dotnet build CadSectionTool_net8.csproj -c Release -p:AcadDir="D:\Auto
 
 - net48 产物：`bin/Release/CadSectionTool.dll`
 - net8 产物：`bin/Net8Release/CadSectionTool.dll`
-- 离线门禁：在仓库父目录执行 `python selfcheck.py`（要求 10/10 PASS，单测 1814/0）。门禁脚本 `selfcheck.py` 位于本仓库上一级目录；单独检出本仓库时可从项目发布页获取随包版本。
+- 离线门禁：在仓库父目录执行 `python selfcheck.py`（要求 11/11 PASS，单测 1911/0）。门禁脚本 `selfcheck.py` 位于本仓库上一级目录；单独检出本仓库时可从项目发布页获取随包版本。
 
 > 单元测试工程 `Tests/UnitTests.csproj` 为目标框架 net10.0 的纯逻辑测试，使用 `Tests/AcadStubs.cs` 提供最小几何类型，无需启动 AutoCAD 即可运行。
 
@@ -78,7 +78,7 @@ CadSectionTool/
 ├── Commands/    命令注册入口
 ├── Models/      样式设置模型
 ├── Utils/       日志、错误处理、几何辅助、帮助启动
-├── Tests/       单元测试（1814 条）、FullUiProbe 真实窗体探针
+├── Tests/       单元测试（1911 条）、FullUiProbe 真实窗体探针
 ├── CHANGELOG.md 完整修复与版本演进记录
 └── AI_HANDOFF.md 面向 AI 接手开发者的详细交接文档
 ```
@@ -87,7 +87,7 @@ CadSectionTool/
 
 ## 7. 状态与边界
 
-- 冻结基线：`V3.39.0-GA-20261222-0938`，发布结论 **Go**。
+- 冻结基线：`V3.39.0-GA-20261224-V360`，发布结论 **Go**。
 - 已归档 47 项问题，44 项经复测不可复现；8 项挂账/外部边界如实标注，详见交付评估报告。
 - 边界：停靠态 `Esc` 不关闭面板（关闭用 PaletteSet 的 X）；未签名 DLL 每次 NETLOAD 弹安全警告；天正 T30 下 Autoloader 不触发需手动 NETLOAD；经典工作空间 Ribbon 需先执行 `RIBBON`。
 

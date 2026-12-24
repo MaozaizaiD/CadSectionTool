@@ -50,7 +50,9 @@ namespace CadSectionTool.UI
             this.MaximizeBox = false;
             this.MinimizeBox = false;
 
-            Label lbl = new Label { Text = "输入图层名（从该图层读取剖面线）:", Left = 10, Top = 15, Width = 260 };
+            // V3.58.0 · AutoSize Label 实测高约 24px，Top=15 时下沿压到 txtLayer(Top=35) 4px；
+            // 固定 18px 高并上移，留出 5px 净距，彻底消除标签压盖输入框。
+            Label lbl = new Label { Text = "输入图层名（从该图层读取剖面线）:", Left = 10, Top = 12, Width = 260, Height = 18, AutoSize = false };
             txtLayer = new TextBox { Left = 10, Top = 35, Width = 220, Text = "剖面线" };
 
             // x: 10..160 / 165..235 / 240..360 —— 三块不再互相遮挡。
@@ -106,15 +108,31 @@ namespace CadSectionTool.UI
             AcadDialogHelper.ApplyUiTokens(this);
         }
 
+        /// <summary>V3.61.0 / F04：批量运行期间锁定的采集参数快照描述，防止窗口回显与执行快照脱钩。</summary>
+        private string _lockedChoiceText;
+
         private void OnGlobalSettingsChanged(object sender, EventArgs e)
         {
             if (lblChoice == null || lblChoice.IsDisposed) return;
+            if (_busy)
+            {
+                // V3.61.0 / F04：本批按启动时快照执行，期间外部改参只影响下一批，
+                // 回显保持锁定快照，不跟着实时变化误导用户。
+                CadSectionTool.Utils.Logger.Info(
+                    "批量运行中采集参数已锁定为启动快照；本次变更仅对下一批生效。");
+            }
             AcadDialogHelper.SafeInvoke(this, () => RefreshChoiceLabel());
         }
 
-        /// <summary>V3.7.1：与主面板、QP 命令行读同一份设置，改完立即回显。</summary>
+        /// <summary>V3.7.1：与主面板、QP 命令行读同一份设置，改完立即回显；批量运行期间锁定为启动快照。</summary>
         private void RefreshChoiceLabel()
         {
+            if (lblChoice == null || lblChoice.IsDisposed) return;
+            if (_busy && !string.IsNullOrEmpty(_lockedChoiceText))
+            {
+                lblChoice.Text = _lockedChoiceText + "（本批已锁定）";
+                return;
+            }
             var o = CadSectionTool.Utils.QpProfileOptions.FromSettings(
                 SettingsService.Instance.Current);
             lblChoice.Text = CadSectionTool.Core.CollectionChoiceSnapshot.Describe(o);
@@ -241,8 +259,13 @@ namespace CadSectionTool.UI
         private void BtnStart_Click(object sender, EventArgs e)
         {
             if (_busy) return;
+            // V3.61.0 / F04：启动瞬间锁定采集参数快照描述，与 BatchJob.snapshot 同源。
+            _lockedChoiceText = CadSectionTool.Core.CollectionChoiceSnapshot.Describe(
+                CadSectionTool.Utils.QpProfileOptions.FromSettings(
+                    SettingsService.Instance.Current));
             _busy = true;
             btnStart.Enabled = false;
+            RefreshChoiceLabel();
             try
             {
                 Document doc;
@@ -412,7 +435,7 @@ namespace CadSectionTool.UI
             // 标题保持对外稳定口径（R2/F03 烟测按标题精确匹配清理模态框），
             // 失败信息放在正文，不改标题，避免破坏自动化契约。
             // 2026-12-12 底层修复：批量结果写命令行，不弹模态框锁 CAD。
-            AcadDialogHelper.Info((ok ? "批量完成：" : "批量处理结果：") + shown);
+            AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.BatchFinished(ok, shown));
         }
 
         /// <summary>
@@ -441,7 +464,9 @@ namespace CadSectionTool.UI
         private void ResetBusy()
         {
             _busy = false;
+            _lockedChoiceText = "";
             if (!btnStart.IsDisposed) btnStart.Enabled = true;
+            RefreshChoiceLabel();
         }
     }
 }

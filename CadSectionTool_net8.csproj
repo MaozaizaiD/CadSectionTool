@@ -68,6 +68,7 @@
     <Compile Include="Core\UiNoticeText.cs" />
     <Compile Include="Core\CsvCodec.cs" />
     <Compile Include="Core\SectionData.cs" />
+    <Compile Include="Core\SectionPointViewSort.cs" />
     <Compile Include="Core\ProfileSpine.cs" />
     <Compile Include="Core\TransactionHelper.cs" />
     <Compile Include="Models\ProfileStyleSettings.cs" />
@@ -89,7 +90,6 @@
     <Compile Include="UI\ProfileDataEditorForm.cs" />
     <Compile Include="UI\SettingsForm.V32.cs" />
     <Compile Include="UI\SettingsForm.Annotation.cs" />
-    <Compile Include="UI\SettingsForm.Layout.cs" />
     <Compile Include="UI\SettingsForm.cs" />
     <Compile Include="Utils\CustomExceptions.cs" />
     <Compile Include="Utils\CsvTextDecoder.cs" />
@@ -139,6 +139,8 @@
     <Compile Include="Core\LayerSelectionPolicy.cs" />
     <Compile Include="Core\PointLabelPolicy.cs" />
     <Compile Include="Core\ZeroElevationChoice.cs" />
+    <Compile Include="Core\ZeroElevationModeReevaluation.cs" />
+    <Compile Include="Core\RuntimeBootFingerprint.cs" />
     <Compile Include="Core\ZeroElevationProfile.cs" />
     <Compile Include="Core\ZeroElevationPreview.cs" />
     <Compile Include="Core\PaletteHostPolicy.cs" />

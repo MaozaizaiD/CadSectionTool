@@ -43,7 +43,6 @@ namespace CadSectionTool.UI
             InitUI();
             BuildV32Tab();   // V3.2 分部类：CASS 采集源与取点分组
             BuildAnnotationTab(); // V3.16.0 分部类：图名与比例尺注记布局
-            BuildLayoutTab();     // V3.20.6 分部类：界面布局可调项（用户自己调表格/日志尺寸）
             LoadSettings();
             _sourceModeWhenOpened = _settings == null ? 0 : _settings.SourceMode;
             // V3.16.1：主工作台新增同一个总开关，切回设置窗时把它的最新值同步进来，
@@ -233,7 +232,6 @@ namespace CadSectionTool.UI
 
             LoadV32Settings();
             LoadAnnotationSettings();
-            LoadLayoutSettings();
 
             if (!_eventsBound)
             {
@@ -357,7 +355,6 @@ namespace CadSectionTool.UI
 
             SaveV32Settings();
             SaveAnnotationSettings();
-            SaveLayoutSettings();
 
             // V3.40.0 / S-05 · 提交前把"外部快捷控件可写、本窗不管理"的字段从当前全局
             // 同步回草稿，避免旧草稿整份 CopyFrom 回滚主面板/预览窗刚保存的修改。
@@ -388,8 +385,7 @@ namespace CadSectionTool.UI
             bool saved = SaveSettings();
             if (!saved)
             {
-                AcadDialogHelper.Error("设置保存失败（配置文件写入被拒绝）。\n" +
-                    "本次修改未写入磁盘，请检查文件权限或稍后重试；窗口保持打开以保留草稿。");
+                AcadDialogHelper.Error(CadSectionTool.Core.UiNoticeText.ConfigSaveFailed());
                 return;
             }
             this.DialogResult = DialogResult.OK;
@@ -425,11 +421,11 @@ namespace CadSectionTool.UI
                     {
                         _settings = draft;
                         LoadSettings();
-                        AcadDialogHelper.Info("配置导入成功。");
+                        AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.ConfigImportOk);
                     }
                     else
                     {
-                        AcadDialogHelper.Error("配置导入失败。");
+                        AcadDialogHelper.Error(CadSectionTool.Core.UiNoticeText.ConfigImportFailed);
                     }
                 }
             }
@@ -447,11 +443,11 @@ namespace CadSectionTool.UI
                     SaveSettings(); // 先保存当前
                     if (SettingsService.Instance.ExportToFile(dlg.FileName))
                     {
-                        AcadDialogHelper.Info("配置导出成功。");
+                        AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.ConfigExportOk);
                     }
                     else
                     {
-                        AcadDialogHelper.Error("配置导出失败。");
+                        AcadDialogHelper.Error(CadSectionTool.Core.UiNoticeText.ConfigExportFailed);
                     }
                 }
             }
@@ -482,7 +478,7 @@ namespace CadSectionTool.UI
                         tr.Commit();
 
                         _allLayers = layers;
-                        AcadDialogHelper.Info($"检测到 {layers.Count} 个图层。可在下方文本框中输入图层名。");
+                        AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.LayersDetected(layers.Count));
                     }
                 }
             }

@@ -672,8 +672,23 @@ namespace CadSectionTool.Commands
         /// 所有入口共用同一引擎、同一会话，界面才"环环相扣"。
         /// </summary>
         // A1 · 诊断面板的按钮改为把用户带回唯一工作台，故提升为程序集内可调用的公共入口。
+        private static bool _bootFingerprintLogged;
+
         public static void ShowMainPaletteForm(Document doc, Editor ed)
         {
+            // 阶段 0/4 · 首次进入工作台输出一次运行时加载态指纹（MD5 运行时计算，
+            // 不写死常量），使 CAD 内存 DLL 版本可从日志直接核对，杜绝旧 DLL 驻留误判。
+            if (!_bootFingerprintLogged)
+            {
+                _bootFingerprintLogged = true;
+                try
+                {
+                    string asmPath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                    string cadVer = Autodesk.AutoCAD.ApplicationServices.Application.Version.ToString();
+                    Utils.Logger.Info(CadSectionTool.Core.RuntimeBootFingerprint.Current(asmPath, cadVer));
+                }
+                catch (System.Exception ex) { Utils.Logger.Debug("启动指纹输出跳过：" + ex.Message); }
+            }
             // A3 · QP / QPM / QPPAL / PM 四条入口共用此处：外部手改 settings.json 后
             // 重新执行命令即可就地刷新，不必重启 CAD。
             CadSectionTool.Services.SettingsService.Instance.ReloadIfChanged();
@@ -876,6 +891,9 @@ namespace CadSectionTool.Commands
                 CadSectionTool.Core.GeologyDocumentScope.Load(newKey));
             // 撤销令牌按文档生效，禁止跨图恢复。
             CadSectionTool.Core.GeologyStore.DiscardClearUndo();
+            // B-V362-02：扫描统计同样按文档生效，切走时清空，避免体检单沿用上一张图的
+            // UcsOriginZ / SkippedLayers / UcsRotated。
+            CadSectionTool.Core.QpRuntime.LastScan = null;
             _activeGeologyKey = newKey;
             Utils.Logger.Debug("地质录入作用域已切换（键已隔离，不入日志）。");
         }
@@ -924,6 +942,31 @@ namespace CadSectionTool.Commands
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// V3.61.0 / F02：0 高程模式在任何一处（主面板/预览窗/采集选项/设置窗/命令行/热重载）
+        /// 变更后，统一重算所有已打开文档已采 0 值点的语义与 pmN/dzN 编号。
+        /// 由 SettingsChanged 事件驱动，与出图、预览、QPEXPORT 读取同一份 SectionData。
+        /// 纯函数幂等，无变更时返回 0，不写缓存、不触发设置事件。
+        /// </summary>
+        public static int ReevaluateZeroElevationForAllDocuments(int zeroMode)
+        {
+            PurgeClosedDocuments();
+            List<SectionData> snapshot;
+            lock (_cacheLock)
+            {
+                snapshot = new List<SectionData>(_sectionDataCache.Values);
+            }
+            int changed = 0;
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                SectionData data = snapshot[i];
+                if (data == null) continue;
+                changed += CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                    data, zeroMode, data.UcsOriginZ);
+            }
+            return changed;
         }
 
         /// <summary>
@@ -2154,7 +2197,7 @@ namespace CadSectionTool.Commands
                     UI.PreviewForm preview = new UI.PreviewForm(data);
                     UI.AcadDialogHelper.ShowModeless(preview);
                     System.Windows.Forms.DialogResult answer = UI.AcadDialogHelper.Confirm(
-                        "已显示剖面预览（" + data.PointCount + " 点）。确定按预览生成剖面图吗？");
+                        CadSectionTool.Core.UiNoticeText.PreviewConfirm(data.PointCount));
                     // V3.40.0 / S-08 · 只有"确认通过"才标记已预览；点「否」不得置位，
                     // 否则下次命中 alreadyPreviewed 直接跳过确认、把取消当通过。
                     if (answer != System.Windows.Forms.DialogResult.Yes)

@@ -251,13 +251,6 @@ namespace CadSectionTool.Models
         /// <summary>V3.20.5：高程系统可勾选项目，出厂默认不勾选；不勾选时图上不输出该注记。</summary>
         public bool ElevationDatumEnabled { get; set; }
 
-        /// <summary>V3.20.6：交点数据预览表格的基准高度（px），在「界面布局」页可调。</summary>
-        public int DataGridHeight { get; set; }
-        /// <summary>V3.20.6：操作日志的基准高度（px）。</summary>
-        public int LogPanelHeight { get; set; }
-        /// <summary>V3.20.6：工作台被拉高时，多余净高分给数据表格的百分比（其余给日志）。</summary>
-        public int GridSharePercent { get; set; }
-
         /// <summary>仅预设 9 生效：图名位置 0 上 / 1 下 / 2 左上 / 3 右上。</summary>
         public int ChartTitlePosition { get; set; }
 
@@ -572,10 +565,6 @@ namespace CadSectionTool.Models
             ProfileNumber = "";
             ElevationDatum = "1985国家高程基准";
             ElevationDatumEnabled = false;
-            // V3.20.6：界面布局可调项的出厂默认，与 Core.UiLayoutPolicy 同源单点定义。
-            DataGridHeight = CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight;
-            LogPanelHeight = CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight;
-            GridSharePercent = CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare;
             ChartTitlePosition = 0;
             ScaleSpecPosition = 0;
             ScaleSpecStyle = 0;

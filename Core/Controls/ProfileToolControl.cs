@@ -204,7 +204,7 @@ namespace CadSectionTool.Core
 #if DEBUG
             RunSingleCommandWithWait("QPTEST", DefaultCommandTimeoutMs);
 #else
-            CadSectionTool.UI.AcadDialogHelper.Info("测试等高线命令只在 Debug 构建中注册，交付版本不向当前图纸写入测试数据。");
+            CadSectionTool.UI.AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.DebugOnlyCommand("测试等高线命令"));
 #endif
         }
 
@@ -213,19 +213,19 @@ namespace CadSectionTool.Core
 #if DEBUG
             RunSingleCommandWithWait("QPFULLTEST", DefaultCommandTimeoutMs);
 #else
-            CadSectionTool.UI.AcadDialogHelper.Info("完整流程测试只在 Debug 构建中可用，交付版本不向当前图纸写入测试数据。");
+            CadSectionTool.UI.AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.DebugOnlyCommand("完整流程测试"));
 #endif
         }
 
         private void BtnStartSandbox_Click(object sender, EventArgs e)
         {
 #if !DEBUG
-            CadSectionTool.UI.AcadDialogHelper.Info("沙盒循环测试依赖 Debug 构建中的 QPTEST 命令，交付版本不提供。");
+            CadSectionTool.UI.AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.SandboxDebugOnly);
             return;
 #else
             if (_worker.IsBusy)
             {
-                CadSectionTool.UI.AcadDialogHelper.Info("测试正在运行中，请先点击【取消运行】。");
+                CadSectionTool.UI.AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.TestAlreadyRunning);
                 return;
             }
 
@@ -276,7 +276,7 @@ namespace CadSectionTool.Core
             Log($"命令 {command} 完成状态：{(finished ? "已完成" : "未完成")}. 说明：{resultReason}");
             if (!finished)
             {
-                CadSectionTool.UI.AcadDialogHelper.Info($"命令 {command} 未在 {timeoutMs}ms 内完成：{resultReason}");
+                CadSectionTool.UI.AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.CommandTimeout(command, timeoutMs, resultReason));
             }
         }
 

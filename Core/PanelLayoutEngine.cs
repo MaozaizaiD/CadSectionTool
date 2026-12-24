@@ -165,7 +165,10 @@ namespace CadSectionTool.Core
             int hintX = cmbX + cmbW + 8;
             int hintW = rightEdge - hintX;
             if (hintW < 60) hintW = 60;
-            r[2] = new Rect(hintX, 16, hintW, 28);
+            // V3.58.0 · 400~460px 窄面板下说明文字「只定 0 值点；关键点见更多设置」
+            // 在 hintW≈86px 需折成 3 行（实测 32px），旧 28px 把末行裁掉；
+            // 给 36px 净高（Bottom=52 ≤ 分组 56），不增分组总高、不挤弹性区。
+            r[2] = new Rect(hintX, 16, hintW, 36);
             return r;
         }
 

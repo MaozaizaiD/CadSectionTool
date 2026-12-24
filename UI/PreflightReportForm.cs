@@ -22,6 +22,9 @@ namespace CadSectionTool.UI
 
         public string LastExportedPath { get; private set; }
 
+        /// <summary>体检单最终决策（OK=仍然出图，Cancel=取消出图）；导出 CSV 不改变该值。</summary>
+        public DialogResult Decision { get { return DialogResult; } }
+
         public PreflightReportForm(PreflightReport report)
         {
             _report = report ?? new PreflightReport();
@@ -150,8 +153,7 @@ namespace CadSectionTool.UI
                 : "K" + f.Mileage.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             try { Clipboard.SetText(text); }
             catch (System.Exception ex) { Utils.Logger.Debug(UiNoticeText.OperationFailed("复制里程", ex.Message)); }
-            AcadDialogHelper.Info("已复制里程 " + text + "，可在「剖面数据编辑」窗按里程定位。\n\n" +
-                                  f.Message + "\n建议：" + f.Suggestion);
+            AcadDialogHelper.Info(UiNoticeText.PreviewMileageCopied(text, f.Message + "\n建议：" + f.Suggestion));
         }
 
         private void BtnExport_Click(object sender, EventArgs e)

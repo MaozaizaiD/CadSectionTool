@@ -122,6 +122,120 @@ namespace CadSectionTool.Core
         {
             return objectName + "未保存：打开本窗口后已切换图纸或原图纸已关闭，请切回原图纸后重新打开并确认。";
         }
+
+        /// <summary>V3.57.0 · 剖面点编辑表双击表头列排序提示（统计栏与调试日志共用）。</summary>
+        public const string SortHeaderHint = "双击表头：列排序";
+
+        // V362 / 阶段 4 · 固定字面量真源补齐：消除 UI 弹窗散落字面量（R2 / S2）。
+        public static string DebugOnlyCommand(string command)
+        {
+            return command + "只在 Debug 构建中注册，交付版本不向当前图纸写入测试数据。";
+        }
+
+        public const string TestAlreadyRunning = "测试正在运行中，请先点击【取消运行】。";
+
+        public static string CommandTimeout(string command, int timeoutMs, string reason)
+        {
+            return "命令 " + command + " 未在 " + timeoutMs + "ms 内完成：" + reason;
+        }
+
+        public static string PreflightFallbackConfirm(string summary)
+        {
+            return summary + "\n\n确定仍按当前数据出图吗？";
+        }
+
+        public const string LightPreflightConfirmSuffix = "\n\n仍然生成剖面图？";
+
+        public static string BatchFinished(bool ok, string shown)
+        {
+            return (ok ? "批量完成：" : "批量处理结果：") + shown;
+        }
+
+        public const string NoGeologyUndo = "没有可撤销的地质录入清空操作。";
+
+        public static string GeologyUndoRestored(int count)
+        {
+            return "已恢复 " + count + " 条地质录入（产状 / 钻孔 / 样品）。";
+        }
+
+        public static string GeologyCommitResult(bool hasErrors, string body)
+        {
+            return (hasErrors ? "解析警告（" : "提交结果（") + body.TrimEnd() + "）。";
+        }
+
+        public const string SandboxDebugOnly = "沙盒循环测试依赖 Debug 构建中的 QPTEST 命令，交付版本不提供。";
+
+        public static string PreviewMileageCopied(string text, string hint)
+        {
+            return "已复制里程 " + text + "，可在「剖面数据编辑」窗按里程定位。\n\n" + hint;
+        }
+
+        public static string DuplicatePointsConfirm(int count, string detail)
+        {
+            return "检测到 " + count + " 个重复剖面点（相邻里程差 < 0.001 m）：" +
+                   detail + "\n\n" +
+                   "【是】仅排序并删除这些重复点；\n" +
+                   "【否】仅排序，保留全部点；\n" +
+                   "【取消】放弃本次排序，恢复原顺序。";
+        }
+
+        public static string DuplicatePointsDeleted(int count)
+        {
+            return "已按确认删除 " + count + " 个重复剖面点。";
+        }
+
+        public static string DeletePointsConfirm(int count)
+        {
+            return "确定删除选中的 " + count + " 个剖面点吗？";
+        }
+
+        public const string ValidationOk = "数据验证通过，未发现异常。";
+
+        public static string ValidationIssues(System.Collections.Generic.List<string> issues)
+        {
+            return "数据验证发现以下问题：\n\n" + string.Join("\n", issues.ToArray());
+        }
+
+        public const string SettingsDefaultsRestored = "图式已恢复默认，点「确定」后生效。";
+
+        public static string ConfigSaveFailed(string detail)
+        {
+            return "设置保存失败（配置文件写入被拒绝）。\n" + detail;
+        }
+
+        public const string ConfigImportOk = "配置导入成功。";
+        public const string ConfigImportFailed = "配置导入失败。";
+        public const string ConfigExportOk = "配置导出成功。";
+        public const string ConfigExportFailed = "配置导出失败。";
+
+        public static string LayersDetected(int count)
+        {
+            return "检测到 " + count + " 个图层。可在下方文本框中输入图层名。";
+        }
+
+        public const string GenerateOrReverseConfirm =
+            "是否生成剖面图？\n[是] 直接生成  [否] 反向剖面并重新预览  [取消] 放弃";
+
+        public const string CancelledByLightPreflight =
+            "已取消出图：轻量体检发现阻断项，图纸零新增实体。";
+
+        public const string ConfigSaveFailedDetail =
+            "本次修改未写入磁盘，请检查文件权限或稍后重试；窗口保持打开以保留草稿。";
+
+        public static string ConfigSaveFailed()
+        {
+            return "设置保存失败（配置文件写入被拒绝）。\n" + ConfigSaveFailedDetail;
+        }
+
+        public static string StyleDraftLoaded(string msg)
+        {
+            return msg + "\n已载入图式草稿，点「确定」后生效。";
+        }
+
+        public static string PreviewConfirm(int pointCount)
+        {
+            return "已显示剖面预览（" + pointCount + " 点）。确定按预览生成剖面图吗？";
+        }
     }
 
     /// <summary>三类 CSV 导入服务共用的统计文案片段（CAD-free）。</summary>

@@ -225,7 +225,14 @@ namespace CadSectionTool.UI
                     if (_absoluteView) RecenterView();
                     else ResetView();
                 }
-                else if (modeChanged) RenderPreview();
+                else if (modeChanged)
+                {
+                    // V3.61.0 / F02：预览窗持有 Clone，外部改模式时同步重算副本语义。
+                    if (_data != null)
+                        ZeroElevationModeReevaluation.Reevaluate(
+                            _data, (int)mode, _data.UcsOriginZ);
+                    RenderPreview();
+                }
             });
         }
 
@@ -238,6 +245,9 @@ namespace CadSectionTool.UI
             svc.Current.ZeroElevationMode = (int)_currentMode;
             svc.Save();
             svc.NotifySettingsUpdated();
+            // V3.61.0 / F02：本窗下拉直接改模式时同步重算预览副本，避免仍显示旧 dzN/pmN。
+            if (_data != null)
+                ZeroElevationModeReevaluation.Reevaluate(_data, (int)_currentMode, _data.UcsOriginZ);
             RenderPreview();
         }
 

@@ -40,6 +40,7 @@
     <Compile Include="..\..\Core\ElevationResolver.cs" Link="Src\Core\ElevationResolver.cs" />
     <Compile Include="..\..\Core\IntersectionCalculator.cs" Link="Src\Core\IntersectionCalculator.cs" />
     <Compile Include="..\..\Core\SectionData.cs" Link="Src\Core\SectionData.cs" />
+    <Compile Include="..\..\Core\SectionPointViewSort.cs" Link="Src\Core\SectionPointViewSort.cs" />
     <Compile Include="..\..\Core\ProfileSpine.cs" Link="Src\Core\ProfileSpine.cs" />
     <Compile Include="..\..\Core\TransactionHelper.cs" Link="Src\Core\TransactionHelper.cs" />
     <Compile Include="..\..\Models\ProfileStyleSettings.cs" Link="Src\Models\ProfileStyleSettings.cs" />
@@ -60,7 +61,6 @@
     <Compile Include="..\..\UI\ProfileDataEditorForm.cs" Link="Src\UI\ProfileDataEditorForm.cs" />
     <Compile Include="..\..\UI\SettingsForm.V32.cs" Link="Src\UI\SettingsForm.V32.cs" />
     <Compile Include="..\..\UI\SettingsForm.Annotation.cs" Link="Src\UI\SettingsForm.Annotation.cs" />
-    <Compile Include="..\..\UI\SettingsForm.Layout.cs" Link="Src\UI\SettingsForm.Layout.cs" />
     <Compile Include="..\..\UI\SettingsForm.cs" Link="Src\UI\SettingsForm.cs" />
     <Compile Include="..\..\Utils\CustomExceptions.cs" Link="Src\Utils\CustomExceptions.cs" />
     <Compile Include="..\..\Utils\CsvTextDecoder.cs" Link="Src\Utils\CsvTextDecoder.cs" />
@@ -108,6 +108,8 @@
     <Compile Include="..\..\Core\LayerSelectionPolicy.cs" Link="Src\Core\LayerSelectionPolicy.cs" />
     <Compile Include="..\..\Core\PointLabelPolicy.cs" Link="Src\Core\PointLabelPolicy.cs" />
     <Compile Include="..\..\Core\ZeroElevationChoice.cs" Link="Src\Core\ZeroElevationChoice.cs" />
+    <Compile Include="..\..\Core\ZeroElevationModeReevaluation.cs" Link="Src\Core\ZeroElevationModeReevaluation.cs" />
+    <Compile Include="..\..\Core\RuntimeBootFingerprint.cs" Link="Src\Core\RuntimeBootFingerprint.cs" />
     <Compile Include="..\..\Core\ZeroElevationProfile.cs" Link="Src\Core\ZeroElevationProfile.cs" />
     <Compile Include="..\..\Core\ZeroElevationPreview.cs" Link="Src\Core\ZeroElevationPreview.cs" />
     <Compile Include="..\..\Core\PaletteHostPolicy.cs" Link="Src\Core\PaletteHostPolicy.cs" />
@@ -158,5 +160,6 @@
     <Compile Include="..\..\Core\VbaProfileGenerator.cs" Link="Src\Core\VbaProfileGenerator.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="FlowSim.cs" />
+    <Compile Include="LayoutStress.cs" />
   </ItemGroup>
 </Project>

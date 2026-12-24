@@ -172,6 +172,25 @@ namespace CadSectionTool.Core
                         fixedWidths[i] = (int)(fixedWidths[i] * scale);
                     sum = 0;
                     foreach (int v in fixedWidths) sum += v;
+                    // V3.58.0 · 400px 窄面板实测：等比缩放把第 6 列「点类」压到 37px，
+                    // 列头真实需 42px 被裁。从首列/距离/高程三列（列头仅需 34px，保底 36px）
+                    // 借宽度，保持 6 列总和不变、末列仍 ≥110px。
+                    const int ClassMin = 42;
+                    if (fixedWidths[5] < ClassMin)
+                    {
+                        int deficit = ClassMin - fixedWidths[5];
+                        fixedWidths[5] = ClassMin;
+                        sum += deficit;
+                        foreach (int d in new[] { 0, 1, 2 })
+                        {
+                            if (deficit <= 0) break;
+                            int spare = Math.Max(0, fixedWidths[d] - 36);
+                            int take = Math.Min(deficit, spare);
+                            fixedWidths[d] -= take;
+                            sum -= take;
+                            deficit -= take;
+                        }
+                    }
                     last = gridWidth - sum;
                     if (last < LastMin) last = LastMin;
                 }

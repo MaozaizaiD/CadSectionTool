@@ -120,6 +120,28 @@ namespace CadSectionTool.UI
         }
 
         /// <summary>
+        /// 显示"带工作窗 owner"的同步决策对话框（V3.61.0 / F01）。
+        /// 与 Confirm 同源的 owner 策略：显式以当前活动插件工作窗口为 owner，
+        /// Win32 模态只禁用该子窗口，AutoCAD 绘图区仍可操作；不存在活动工作窗时
+        /// 才回落到 CAD 主窗口，保证对话框不会丢失在任务栏后。
+        /// 用于需要把窗体自身按钮的 DialogResult 直接作为业务决策（不再二次弹 Confirm）的场景。
+        /// </summary>
+        public static DialogResult ShowWorkingDialog(Form form)
+        {
+            if (form == null || form.IsDisposed) return DialogResult.None;
+            IWin32Window owner = Form.ActiveForm as IWin32Window;
+            if (owner == null) owner = GetCadMainWindow();
+            try
+            {
+                return owner != null ? form.ShowDialog(owner) : form.ShowDialog();
+            }
+            finally
+            {
+                RestoreCadFocus();
+            }
+        }
+
+        /// <summary>
         /// 显示系统通用对话框（Open/SaveFileDialog 等 CommonDialog）。
         /// 模态交互改造（2026-12-11）：必须显式传 AutoCAD 主窗口作为 owner；
         /// 否则 WinForms 默认以当前活动子窗口为 owner，只锁子窗口而锁不住 CAD 绘图区。

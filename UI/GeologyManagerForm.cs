@@ -155,6 +155,19 @@ namespace CadSectionTool.UI
             _tableCollar.Columns.Add("分层续接(选填)", typeof(string));
             _gridCollar = MakeGrid(10, 10, 930, 184);
             _gridCollar.DataSource = _tableCollar;
+            // V3.58.0 · Fill 等分把 3 个长列头压到 92~93px（实测需 98/98/122），直接裁字。
+            // 绑定完成后同时给足 MinimumWidth 与 FillWeight，让长列在 Fill 模式下分到更宽列宽，
+            // 其余 7 列按 Fill 自动分摊剩余宽度，列头全部完整可读。
+            _gridCollar.DataBindingComplete += (s, e) =>
+            {
+                foreach (DataGridViewColumn c in _gridCollar.Columns)
+                {
+                    if (c.Name == "孔口高程(留空吸附)")
+                    { c.MinimumWidth = 126; c.FillWeight = 150; }
+                    else if (c.Name == "投影方式(选填)" || c.Name == "分层续接(选填)")
+                    { c.MinimumWidth = 102; c.FillWeight = 120; }
+                }
+            };
             tabBh.Controls.Add(_gridCollar);
 
             tabBh.Controls.Add(new Label
@@ -448,7 +461,7 @@ namespace CadSectionTool.UI
         {
             if (!GeologyStore.HasClearUndo)
             {
-                AcadDialogHelper.Info("没有可撤销的地质录入清空操作。");
+                AcadDialogHelper.Info(UiNoticeText.NoGeologyUndo);
                 return;
             }
             int restored = GeologyStore.ClearUndoCount;
@@ -456,7 +469,7 @@ namespace CadSectionTool.UI
             LoadFromStore();
             RefreshBoreholeColorButton();
             RefreshUndoButton();
-            AcadDialogHelper.Info("已恢复 " + restored + " 条地质录入（产状 / 钻孔 / 样品）。");
+            AcadDialogHelper.Info(UiNoticeText.GeologyUndoRestored(restored));
         }
 
         private void RefreshUndoButton()
@@ -869,7 +882,7 @@ namespace CadSectionTool.UI
                     sb.AppendLine("以下行无法解析，已忽略：").AppendLine(string.Join("\r\n", errors.ToArray()));
                 if (normNotes.Count > 0)
                     sb.AppendLine("分层已自动归并（连续 + 对应总孔深）：").AppendLine(string.Join("\r\n", normNotes.ToArray()));
-                AcadDialogHelper.Info((errors.Count > 0 ? "解析警告（" : "提交结果（") + sb.ToString().TrimEnd() + "）。");
+                AcadDialogHelper.Info(UiNoticeText.GeologyCommitResult(errors.Count > 0, sb.ToString()));
             }
         }
 
@@ -889,14 +902,19 @@ namespace CadSectionTool.UI
                     AcadDialogHelper.Error(UiNoticeText.ImportFailedFor(message));
                     return;
                 }
-                CommitTables();
-                // V3.42.0/I-08 · 含错误行的报告整批不落库；如实提示用户，避免"成功提示但什么都没导入"。
+                // V3.42.0/I-08 + V3.61.0/F03 · 含错误行的报告整批不落库；
+                // 必须先判错误再决定是否提交编辑窗草稿，否则"导入未执行"却已把草稿
+                // 绕过【确定】的文档归属校验写进全局 GeologyStore。
                 bool rejected = report.Errors != null && report.Errors.Count > 0;
+                if (rejected)
+                {
+                    AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));
+                    return;
+                }
+                CommitTables();
                 GeologyCsvService.Apply(report);
                 LoadFromStore();
-                if (rejected)
-                    AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));
-                else if (report.Skipped > 0)
+                if (report.Skipped > 0)
                     AcadDialogHelper.Info(UiNoticeText.ImportCompletedWithSkips(report.Summary()));
             }
         }

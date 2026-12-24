@@ -33,6 +33,11 @@ namespace CadSectionTool.UI
         // V3.39.0.11：CSV 导入点无图层值时的显示占位；只改显示，不改底层 ContourLayer。
         private const string NoLayerText = "—";
 
+        // V3.57.0 · 双击表头列排序的视图状态（只改显示行序，不改 _currentData.Points 物理顺序）。
+        private List<SectionPoint> _viewPoints;
+        private int _sortColumnIndex = -1;
+        private PointViewSortDirection _sortDirection = PointViewSortDirection.None;
+
         // V3.30.0 · 双击定位后的临时闪烁圆（内红外黄），约 1 秒后自动擦除。
         private System.Windows.Forms.Timer _flashTimer;
         private AcadDoc _flashDoc;
@@ -107,8 +112,9 @@ namespace CadSectionTool.UI
 
         private void BindData()
         {
-            // 创建绑定列表
-            _bindingList = new BindingList<SectionPoint>(_currentData.Points);
+            // 创建绑定列表（V3.57.0：视图列表与 _currentData.Points 解耦，排序只改显示行序）
+            _viewPoints = SectionPointViewSort.BuildViewOrder(_currentData.Points, _sortColumnIndex, _sortDirection);
+            _bindingList = new BindingList<SectionPoint>(_viewPoints);
             _bindingList.AllowEdit = true;
             _bindingList.AllowNew = false;
             _bindingList.AllowRemove = false; // 用按钮控制删除
@@ -264,6 +270,11 @@ namespace CadSectionTool.UI
             };
             dgvPoints.Columns.Add(keyCol);
 
+            // V3.57.0 · 关闭失效的 Automatic 排序（BindingList 不支持 IBindingList.Sort），
+            // 统一由列头双击驱动视图排序，SortGlyphDirection 由 ApplySortGlyphs 显式维护。
+            foreach (DataGridViewColumn col in dgvPoints.Columns)
+                col.SortMode = DataGridViewColumnSortMode.Programmatic;
+
             // SetupGridColumns 会被 BindData/RefreshGrid/重置反复调用；
             // 先反订阅再订阅，保证处理器数恒为 1。
             dgvPoints.CellFormatting -= DgvPoints_CellFormatting;
@@ -271,6 +282,43 @@ namespace CadSectionTool.UI
             // V3.29.0 · 双击剖面点行把平面图缩放定位到该点（SetupGridColumns 会重复调用，先反订阅）。
             dgvPoints.CellDoubleClick -= DgvPoints_CellDoubleClick;
             dgvPoints.CellDoubleClick += DgvPoints_CellDoubleClick;
+            // V3.57.0 · 双击列头切换视图排序（升序 → 降序 → 恢复默认里程升序）。
+            dgvPoints.ColumnHeaderMouseDoubleClick -= DgvPoints_ColumnHeaderMouseDoubleClick;
+            dgvPoints.ColumnHeaderMouseDoubleClick += DgvPoints_ColumnHeaderMouseDoubleClick;
+            ApplySortGlyphs();
+        }
+
+        /// <summary>V3.57.0 · 按当前排序状态同步列头箭头（Programmatic 模式需显式维护）。</summary>
+        private void ApplySortGlyphs()
+        {
+            for (int i = 0; i < dgvPoints.Columns.Count; i++)
+            {
+                dgvPoints.Columns[i].HeaderCell.SortGlyphDirection =
+                    i != _sortColumnIndex || _sortDirection == PointViewSortDirection.None
+                        ? SortOrder.None
+                        : (_sortDirection == PointViewSortDirection.Ascending
+                            ? SortOrder.Ascending : SortOrder.Descending);
+            }
+        }
+
+        /// <summary>
+        /// V3.57.0 · 双击列头切换视图排序：升序 → 降序 → 恢复默认里程升序。
+        /// 只重排显示行序，_currentData.Points 的物理顺序不变；异常兜底不冒泡到 CAD 消息循环。
+        /// </summary>
+        private void DgvPoints_ColumnHeaderMouseDoubleClick(object sender, DataGridViewCellMouseEventArgs e)
+        {
+            try
+            {
+                if (e == null || e.ColumnIndex < 0 || e.ColumnIndex >= dgvPoints.Columns.Count) return;
+                SectionPointViewSort.NextState(ref _sortColumnIndex, ref _sortDirection, e.ColumnIndex);
+                RefreshGrid();
+                Utils.Logger.Debug(UiNoticeText.SortHeaderHint + " " +
+                    dgvPoints.Columns[e.ColumnIndex].HeaderText + " → " + _sortDirection);
+            }
+            catch (Exception ex)
+            {
+                Utils.Logger.Error("双击表头排序时已被拦截", ex);
+            }
         }
 
         /// <summary>
@@ -557,7 +605,7 @@ namespace CadSectionTool.UI
                                 $"平均高程: {_currentData.AverageElevation:F2} | " +
                                 $"总长度: {_currentData.TotalLength:F2} | " +
                                 $"0 值 {c.ZeroElevation} / pm {c.PmLabels} | " +
-                                "双击行：平面图定位" +
+                                "双击行：平面图定位 | " + UiNoticeText.SortHeaderHint +
                                 (HideZeroElevationRows
                                     ? $" | 0高程已隐藏 {ZeroElevationRowFilter.HiddenCount(_currentData.Points)}"
                                     : "");
@@ -664,15 +712,16 @@ namespace CadSectionTool.UI
 
         private void btnAdd_Click(object sender, EventArgs e)
         {
-            // 在选中行上方插入剖面点
-            int insertIndex = 0;
+            // 在选中行上方插入剖面点（V3.57.0：按 DataBoundItem 取数据层下标，避免视图排序后错位）
+            int insertIndex = _currentData.Points.Count;
             if (dgvPoints.SelectedRows.Count > 0)
             {
-                insertIndex = dgvPoints.SelectedRows[0].Index;
-            }
-            else if (_bindingList.Count > 0)
-            {
-                insertIndex = _bindingList.Count;
+                SectionPoint selected = dgvPoints.SelectedRows[0].DataBoundItem as SectionPoint;
+                if (selected != null)
+                {
+                    int dataIndex = _currentData.Points.IndexOf(selected);
+                    insertIndex = dataIndex >= 0 ? dataIndex : _currentData.Points.Count;
+                }
             }
 
             AddPointForm dlg = new AddPointForm();
@@ -694,7 +743,7 @@ namespace CadSectionTool.UI
                     // V3.7.1：手工录入点必须带上语义，否则主面板会显示「有高程值·无来源」。
                     MarkElevationEdited(newPt);
 
-                    _bindingList.Insert(insertIndex, newPt);
+                    _currentData.Points.Insert(Math.Min(insertIndex, _currentData.Points.Count), newPt);
                     _currentData.SortPoints();
                     RefreshGrid();
                 }
@@ -725,7 +774,7 @@ namespace CadSectionTool.UI
                     newPt.ElevationSource = 2;
                     MarkElevationEdited(newPt);
 
-                    _bindingList.Add(newPt);
+                    _currentData.Points.Add(newPt);
                     _currentData.SortPoints();
                     RefreshGrid();
                 }
@@ -735,9 +784,11 @@ namespace CadSectionTool.UI
 
         private void btnSort_Click(object sender, EventArgs e)
         {
-            // 按里程排序并去重
+            // V3.61.0 / F05：按里程排序本身绝不静默删点；重复里程（差 < 0.001 m）
+            // 必须先列出受影响点并由用户三选一：删除重复 / 仅排序保留 / 取消恢复原状。
+            List<SectionPoint> original = new List<SectionPoint>(_currentData.Points);
             _currentData.SortPoints();
-            
+
             List<SectionPoint> duplicates = new List<SectionPoint>();
             for (int i = 1; i < _currentData.Points.Count; i++)
             {
@@ -746,40 +797,60 @@ namespace CadSectionTool.UI
                     duplicates.Add(_currentData.Points[i]);
                 }
             }
-            
+
             if (duplicates.Count > 0)
             {
-                RemovePointsFromBinding(duplicates);
-                AcadDialogHelper.Info($"已删除 {duplicates.Count} 个重复剖面点。");
+                System.Text.StringBuilder detail = new System.Text.StringBuilder();
+                int shown = Math.Min(duplicates.Count, 8);
+                for (int i = 0; i < shown; i++)
+                {
+                    SectionPoint p = duplicates[i];
+                    detail.Append("\n  · 里程 K").Append(
+                        p.Distance.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
+                    if (!string.IsNullOrEmpty(p.PointLabel))
+                        detail.Append("（").Append(p.PointLabel).Append("）");
+                }
+                if (duplicates.Count > shown)
+                    detail.Append("\n  ...另有 ").Append(duplicates.Count - shown).Append(" 个");
+
+                DialogResult answer = AcadDialogHelper.ConfirmYesNoCancel(
+                    UiNoticeText.DuplicatePointsConfirm(duplicates.Count, detail.ToString()));
+                if (answer == DialogResult.Cancel)
+                {
+                    _currentData.Points.Clear();
+                    _currentData.Points.AddRange(original);
+                    return;
+                }
+                if (answer == DialogResult.Yes)
+                {
+                    RemovePointsFromBinding(duplicates);
+                    // B-V362-03：删除重复点后必须与【删除选中】同样重排序号，避免序号列跳号。
+                    for (int i = 0; i < _currentData.Points.Count; i++)
+                        _currentData.Points[i].Index = i + 1;
+                    AcadDialogHelper.Info(UiNoticeText.DuplicatePointsDeleted(duplicates.Count));
+                }
             }
-            
+
+            // V3.57.0 · 物理排序后回到默认里程视图，清除列头排序状态。
+            _sortColumnIndex = -1;
+            _sortDirection = PointViewSortDirection.None;
             RefreshGrid();
             UpdateStats();
         }
 
         /// <summary>
-        /// R2/P0-1 · BindingList.AllowRemove=false 时直接 Remove() 会抛 NotSupportedException，
-        /// 导致首次删除/排序去重失败。dgvPoints 本身已禁用户直接删行（AllowUserToDeleteRows=false），
-        /// 按钮删除是唯一入口，故此处临时放开 AllowRemove、删完立即还原，保持外层只读约束。
+        /// R2/P0-1 · V3.57.0 起统一从物理列表 _currentData.Points 删除，
+        /// 视图列表由 RefreshGrid 重建，避免视图排序后按显示行索引删错点。
         /// </summary>
         private void RemovePointsFromBinding(IEnumerable<SectionPoint> points)
         {
-            if (points == null || _bindingList == null) return;
-            bool old = _bindingList.AllowRemove;
-            try
+            if (points == null || _currentData == null) return;
+            foreach (SectionPoint pt in points)
             {
-                _bindingList.AllowRemove = true;
-                foreach (SectionPoint pt in points)
-                {
-                    if (pt == null) continue;
-                    _bindingList.Remove(pt);
-                    // V3.7.1：删掉的点不再参与确定时的兜底重算。
-                    _elevationEdited.Remove(pt);
-                }
-            }
-            finally
-            {
-                _bindingList.AllowRemove = old;
+                if (pt == null) continue;
+                _currentData.Points.Remove(pt);
+                // V3.7.1：删掉的点不再参与确定时的兜底重算。
+                _elevationEdited.Remove(pt);
             }
         }
 
@@ -792,7 +863,7 @@ namespace CadSectionTool.UI
             }
 
             int count = dgvPoints.SelectedRows.Count;
-            if (AcadDialogHelper.Confirm($"确定删除选中的 {count} 个剖面点吗？") == DialogResult.Yes)
+            if (AcadDialogHelper.Confirm(UiNoticeText.DeletePointsConfirm(count)) == DialogResult.Yes)
             {
                 // 收集要删除的对象（从后往前删，避免索引问题）
                 List<SectionPoint> toDelete = new List<SectionPoint>();
@@ -805,10 +876,10 @@ namespace CadSectionTool.UI
 
                 RemovePointsFromBinding(toDelete);
 
-                // 更新序号
-                for (int i = 0; i < _bindingList.Count; i++)
+                // 更新序号（V3.57.0：按物理列表更新，视图排序时不能按显示行序改点号）
+                for (int i = 0; i < _currentData.Points.Count; i++)
                 {
-                    _bindingList[i].Index = i + 1;
+                    _currentData.Points[i].Index = i + 1;
                 }
 
                 RefreshGrid();
@@ -824,6 +895,8 @@ namespace CadSectionTool.UI
                 _currentData = _originalData.Clone();
                 _elevationEdited.Clear();
                 ReevaluatedPointCount = 0;
+                _sortColumnIndex = -1;
+                _sortDirection = PointViewSortDirection.None;
                 BindData();
             }
         }
@@ -863,11 +936,11 @@ namespace CadSectionTool.UI
 
             if (issues.Count == 0)
             {
-                AcadDialogHelper.Info("数据验证通过，未发现异常。");
+                AcadDialogHelper.Info(UiNoticeText.ValidationOk);
             }
             else
             {
-                AcadDialogHelper.Info("数据验证发现以下问题：\n\n" + string.Join("\n", issues));
+                AcadDialogHelper.Info(UiNoticeText.ValidationIssues(issues));
             }
         }
 
@@ -947,8 +1020,16 @@ namespace CadSectionTool.UI
                 SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
                 if (pt != null) MarkElevationEdited(pt);
             }
-            // 语义两列由 CellFormatting 实时取值，重绘即可看到结果，无需重建绑定。
-            dgvPoints.Invalidate();
+            // V3.57.0 · 按高程列排序时编辑高程需重建视图序；其余列只重绘即可，无需重建绑定。
+            if (_sortColumnIndex == ElevationColumnIndex &&
+                _sortDirection != PointViewSortDirection.None)
+            {
+                RefreshGrid();
+            }
+            else
+            {
+                dgvPoints.Invalidate();
+            }
             // V3.30.0 · 高程改成/改离 0 时立即进出过滤视图。
             ApplyZeroElevationFilter();
             UpdateStats();
@@ -956,20 +1037,27 @@ namespace CadSectionTool.UI
 
         /// <summary>
         /// V3.7.1：把「高程数值」映射回「高程语义」的唯一落点。
-        /// 不改 PointClass（用户可编辑的分类），也不碰未被改动的点的来源标记。
+        /// B-V362-01：编辑为 0 值点后必须按当前 0 高程模式重算 dzN/pmN/PointClass/LabelSource，
+        /// 与采集侧和模式切换侧完全同源；有真实高程值的点仅清 pmN 并保留用户分类。
         /// </summary>
         private void ReevaluateOne(SectionPoint pt)
         {
+            int zeroMode = CadSectionTool.Services.SettingsService.Instance.Current.ZeroElevationMode;
             bool has;
             string source;
             CadSectionTool.Core.PointSemanticReevaluation.Reevaluate(
-                pt.Elevation,
-                CadSectionTool.Services.SettingsService.Instance.Current.ZeroElevationMode,
-                out has, out source);
+                pt.Elevation, zeroMode, out has, out source);
             pt.HasElevationValue = has;
             pt.LabelSource = source;
-            if (CadSectionTool.Core.PointSemanticReevaluation.ShouldClearPmLabel(has, pt.PointLabel))
-                pt.PointLabel = "";
+            if (has)
+            {
+                if (CadSectionTool.Core.PointSemanticReevaluation.ShouldClearPmLabel(has, pt.PointLabel))
+                    pt.PointLabel = "";
+                return;
+            }
+            if (_currentData != null)
+                CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                    _currentData, zeroMode, CadSectionTool.Core.PointSemanticReevaluation.UcsOrigin);
         }
 
         private void MarkElevationEdited(SectionPoint pt)
@@ -994,11 +1082,13 @@ namespace CadSectionTool.UI
             // V3.40.0 / S-07 · 父窗已关闭/释放时，子窗的延迟回调不得再操作已释放控件，
             // 否则抛 ObjectDisposedException 或让用户确认丢失。
             if (IsDisposed || _currentData == null) return;
-            // 重置绑定以刷新显示
+            // V3.57.0 · 按当前视图排序状态重建显示行序，_currentData.Points 物理顺序不变。
             dgvPoints.DataSource = null;
-            _bindingList = new BindingList<SectionPoint>(_currentData.Points);
+            _viewPoints = SectionPointViewSort.BuildViewOrder(_currentData.Points, _sortColumnIndex, _sortDirection);
+            _bindingList = new BindingList<SectionPoint>(_viewPoints);
             dgvPoints.DataSource = _bindingList;
             SetupGridColumns();
+            ApplySortGlyphs();
             // V3.30.0 · 重建绑定后 Row.Visible 会复位，必须重新套用 0 高程过滤。
             ApplyZeroElevationFilter();
         }

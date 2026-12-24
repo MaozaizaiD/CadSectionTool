@@ -25,6 +25,7 @@
     <Compile Include="..\Utils\UiInteractionRules.cs" Link="Src\UiInteractionRules.cs" />
     <Compile Include="..\Utils\GeometryHelper.cs" Link="Src\GeometryHelper.cs" />
     <Compile Include="..\Core\SectionData.cs" Link="Src\SectionData.cs" />
+    <Compile Include="..\Core\SectionPointViewSort.cs" Link="Src\SectionPointViewSort.cs" />
     <Compile Include="..\Core\DrawingUnitScale.cs" Link="Src\DrawingUnitScale.cs" />
     <Compile Include="..\Core\ElevationSource.cs" Link="Src\ElevationSource.cs" />
     <Compile Include="..\Core\PlanarGeometry.cs" Link="Src\PlanarGeometry.cs" />
@@ -36,6 +37,8 @@
     <Compile Include="..\Core\LayerSelectionPolicy.cs" Link="Src\LayerSelectionPolicy.cs" />
     <Compile Include="..\Core\PointLabelPolicy.cs" Link="Src\PointLabelPolicy.cs" />
     <Compile Include="..\Core\ZeroElevationChoice.cs" Link="Src\ZeroElevationChoice.cs" />
+    <Compile Include="..\Core\ZeroElevationModeReevaluation.cs" Link="Src\ZeroElevationModeReevaluation.cs" />
+    <Compile Include="..\Core\RuntimeBootFingerprint.cs" Link="Src\RuntimeBootFingerprint.cs" />
     <Compile Include="..\Core\ZeroElevationProfile.cs" Link="Src\ZeroElevationProfile.cs" />
     <Compile Include="..\Core\ZeroElevationPreview.cs" Link="Src\ZeroElevationPreview.cs" />
     <Compile Include="..\Core\PaletteHostPolicy.cs" Link="Src\PaletteHostPolicy.cs" />

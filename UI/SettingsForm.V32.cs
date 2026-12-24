@@ -325,10 +325,13 @@ namespace CadSectionTool.UI
                         : "当前取点规则与采集间距组合不使用该输入框；选规则 2 或采集间距「手动米数」后生效。");
             }
             double planScale = _settings == null ? 1000 : _settings.MapScale;
+            // V3.61.0 / F07：派生 Δ 回显与执行同源走 ResolveDeltaForOptions，
+            // 手动米数已钳制到 [0.5, 500] m，不再出现"界面 Δ=10000m、实际按 500m"的分叉。
             double delta = density == 1 ? 20.0
-                         : density == 2 ? CadSectionTool.Core.CassStationPolicy.ResolveManualOrAuto(
-                               txtCassDelta == null ? "" : txtCassDelta.Text,
-                               CadSectionTool.Core.CassStationPolicy.DefaultDeltaForPlanScale(planScale))
+                         : density == 2 ? CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(
+                               planScale,
+                               CadSectionTool.Core.CassEnumGuard.DensityPreset(density),
+                               txtCassDelta == null ? "" : txtCassDelta.Text)
                          : CadSectionTool.Core.CassStationPolicy.DefaultDeltaForPlanScale(planScale);
             double bucket = CadSectionTool.Core.CassStationPolicy.MileageBucket(delta);
             if (pick == 2)
@@ -374,7 +377,7 @@ namespace CadSectionTool.UI
                 // 只刷本页会让其余页控件仍是旧值，点确定时 SaveSettings 用旧控件值回写，
                 // 导入结果被大部分撤销。必须整窗重载。
                 LoadSettings();
-                AcadDialogHelper.Info(msg + "\n已载入图式草稿，点「确定」后生效。");
+                AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.StyleDraftLoaded(msg));
             }
         }
 
@@ -402,7 +405,7 @@ namespace CadSectionTool.UI
             _settings.UseShxTextStyle = false;
             _settings.TemplateName = def.TemplateName;
             LoadV32Settings();
-            AcadDialogHelper.Info("图式已恢复默认，点「确定」后生效。");
+            AcadDialogHelper.Info(CadSectionTool.Core.UiNoticeText.SettingsDefaultsRestored);
         }
 
         private void BtnPreviewStyle_Click(object sender, EventArgs e)

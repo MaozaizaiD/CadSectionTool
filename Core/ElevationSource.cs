@@ -43,7 +43,8 @@ namespace CadSectionTool.Core
     /// </summary>
     public static class ElevationSourceResolver
     {
-        public const double ZeroTolerance = 1e-6;
+        // B-V362-05：与高程采样 / 文字解析的 Z≈0 唯一真源同源。
+        public const double ZeroTolerance = ZeroElevationPolicy.SampleZeroTolerance;
 
         private static readonly Regex[] Patterns = new Regex[]
         {

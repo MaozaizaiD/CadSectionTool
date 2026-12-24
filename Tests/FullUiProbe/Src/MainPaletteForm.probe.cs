@@ -1184,7 +1184,7 @@ namespace CadSectionTool.UI
                 if (AcadDialogHelper.Confirm(
                         CadSectionTool.Core.LightPreflight.Format(pre)) != DialogResult.Yes)
                 {
-                    Log("已取消出图：轻量体检发现阻断项，图纸零新增实体。");
+                    Log(UiNoticeText.CancelledByLightPreflight);
                     return;
                 }
                 Log("用户确认仍按当前数据出图。");
@@ -1516,9 +1516,22 @@ namespace CadSectionTool.UI
                     dataGridView.Rows.Clear();
                     Log("已清空 " + invalidated + " 张已打开图纸的旧采集数据，" + UiNoticeText.ModeChangedHint);
                 }
+                // V3.61.0 / F02：0 高程模式在任一处变更后，统一重算所有已打开文档
+                // 已采 0 值点的语义/编号，使图面 pmN·dzN、预览、QPEXPORT 与界面同源。
+                int zeroChanged = CadSectionTool.Commands.SectionToolCommand
+                    .ReevaluateZeroElevationForAllDocuments(
+                        SettingsService.Instance.Current.ZeroElevationMode);
                 var data = GetCurrentDataFromDoc(GetDoc());
-                if (data != null && _previewWindow != null && !_previewWindow.IsDisposed)
-                    _previewWindow.UpdateData(data);
+                if (data != null)
+                {
+                    _currentData = data;
+                    if (zeroChanged > 0) RefreshDataGrid();
+                    if (_previewWindow != null && !_previewWindow.IsDisposed)
+                        _previewWindow.UpdateData(data);
+                }
+                if (zeroChanged > 0)
+                    Log("0 高程模式已变更：已重算 " + zeroChanged +
+                        " 个 0 值点的点类、来源与编号；出图/预览/导出同步一致。");
                 RefreshScaleReadonly();
                 RefreshEffectiveRange();
                 SyncPaletteTogglesFromSettings();
@@ -2377,15 +2390,11 @@ namespace CadSectionTool.UI
             {
                 grpAction, grpScale, grpZero, grpData, grpTools, grpLog
             };
-            // 两项弹性区基准值来自「更多设置 → 界面布局」页，用户可自行调整；
-            // ResolveElastic 再把窗体剩余净高按分配比例吃满，底部空白归零。
-            var cfg = Services.SettingsService.Instance.Current;
-            int baseGrid = cfg != null ? cfg.DataGridHeight
-                : CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight;
-            int baseLog = cfg != null ? cfg.LogPanelHeight
-                : CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight;
-            int share = cfg != null ? cfg.GridSharePercent
-                : CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare;
+            // V3.60.0 · 移除「界面布局」可调页后，弹性区采用固定出厂基准；
+            // ResolveElastic 仍按此基准把窗体剩余净高吃满，底部空白归零、两块各至少 3 行可见。
+            int baseGrid = CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight;
+            int baseLog = CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight;
+            int share = CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare;
             CadSectionTool.Core.PanelLayoutEngine.ElasticLayout elastic =
                 CadSectionTool.Core.PanelLayoutEngine.ResolveElastic(
                     this.ClientSize.Height, statusH, baseGrid, baseLog, share);
@@ -2677,7 +2686,7 @@ namespace CadSectionTool.UI
                                 AcadDialogHelper.SafeInvoke(this, () =>
                                 {
                                     DialogResult dlgRes = AcadDialogHelper.ConfirmYesNoCancel(
-                                        "是否生成剖面图？\n[是] 直接生成  [否] 反向剖面并重新预览  [取消] 放弃");
+                                        UiNoticeText.GenerateOrReverseConfirm);
 
                                     if (dlgRes == DialogResult.Yes)
                                     {

@@ -65,6 +65,18 @@ namespace CadSectionTool.UnitTests
             // 代码页提供程序，否则 TestV3170Workbench 的 Encoding.GetEncoding(936) 抛异常。
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
 
+            // V362 / 阶段 1：故障注入常驻用的独立行为套件入口。
+            // 只跑按不变量组织的 6 组行为断言，不依赖交付包/部署包等外围目录，
+            // 便于在隔离副本中回退任一修复点并验证检验器报警。
+            if (args != null && args.Length > 0 && args[0] == "--v362-invariants")
+            {
+                TestV362InvariantSuites();
+                foreach (string f in _failures)
+                    Console.WriteLine("[FAIL] " + f);
+                Console.WriteLine("passed: " + _passed + " failed: " + _failures.Count);
+                return _failures.Count == 0 ? 0 : 1;
+            }
+
             // V3.27.0 · 模拟案例出图渲染：导出与产品同源的绘制指令 JSON，供人工检查图面表达。
             // 同时导出「简版（默认）」与「详细版」两份，覆盖钻孔标注详略两种模式。
             if (args != null && args.Length > 0 && args[0] == "--render-geology-case")
@@ -193,6 +205,13 @@ namespace CadSectionTool.UnitTests
             TestV342GeologyImport(args);
             TestV342ExportAndDesens(args);
             TestV355UiNoticeSingleSource();
+            TestV356AuditFixes();
+            TestV357HeaderSort();
+            TestV358LayoutFix();
+            TestV359LayoutFix();
+            TestV360CadHostParity();
+            TestV361ManualFlowAudit();
+            TestV362InvariantSuites();
 
             sw.Stop();
             Console.WriteLine("==================== TEST SUMMARY ====================");
@@ -3547,9 +3566,10 @@ namespace CadSectionTool.UnitTests
             foreach (string t in pageNew)
                 Check("H5 设置页接线反向：移除 " + t + " 必须报错",
                     !AllTokens(annUi.Replace(t, ""), pageNew));
+            // V3.59.0 · 容器净距重排后同步坐标断言（左 10+350=360，右 370+350=720 ≤ 740）
             Check("H6 两列分组框均不超出 740 宽页签",
-                annUi.Contains("Size = new System.Drawing.Size(350, 204)") &&
-                annUi.Contains("Location = new System.Drawing.Point(370, 82)"));
+                annUi.Contains("Size = new System.Drawing.Size(350, 198)") &&
+                annUi.Contains("Location = new System.Drawing.Point(370, 88)"));
             Check("H6 出厂文案常量集中在 Core 纯函数层且被成图器间接消费",
                 File.ReadAllText(Path.Combine(root, "Core", "AnnotationLayout.cs"))
                     .Contains("public const string ElevationDatum = \"1985国家高程基准\"") &&
@@ -3694,8 +3714,8 @@ namespace CadSectionTool.UnitTests
             // ---- D. 全库窗口核查（V3.26.0：样品并入地质工具箱，独立样品窗已下线） ----
             string uiDir = Path.Combine(root, "UI");
             string[] uiFiles = Directory.GetFiles(uiDir, "*.cs");
-            Check("D1 UI 目录为 15 个文件（含 GeologyManagerForm.cs；独立样品窗已移除）", uiFiles.Length == 15 &&
-                File.Exists(Path.Combine(uiDir, "SettingsForm.Layout.cs")) &&
+            Check("D1 UI 目录为 14 个文件（含 GeologyManagerForm.cs；独立样品窗与界面布局页已移除）", uiFiles.Length == 14 &&
+                !File.Exists(Path.Combine(uiDir, "SettingsForm.Layout.cs")) &&
                 !File.Exists(Path.Combine(uiDir, "SampleManagerForm.cs")) &&
                 File.Exists(Path.Combine(uiDir, "GeologyManagerForm.cs")));
             string[] mustHaveMin =
@@ -4493,24 +4513,29 @@ namespace CadSectionTool.UnitTests
                 !Rd("UI/MainPaletteForm.cs").Contains("chkRulerAuto.Checked = false;") &&
                 Rd("Services/SettingsService.cs").Contains("RulerAutoMigrated"));
 
-            // ---- I22~I25 · V3.20.6 界面可调项与编号同线的新增护栏 ----
-            var s0 = new ProfileStyleSettings();
-            Check("I22 界面布局三项出厂默认与纯函数层同源",
-                s0.DataGridHeight == CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight &&
-                s0.LogPanelHeight == CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight &&
-                s0.GridSharePercent == CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare &&
-                Rd("Services/SettingsService.cs").Contains("\"DataGridHeight\"") &&
-                Rd("Services/SettingsService.cs").Contains("case \"DataGridHeight\":") &&
-                Rd("Services/SettingsService.cs").Contains("case \"LogPanelHeight\":") &&
-                Rd("Services/SettingsService.cs").Contains("case \"GridSharePercent\":"));
-            Check("I23 界面布局页签贯通构造 / 加载 / 保存 / 两套编译集合",
-                Rd("UI/SettingsForm.cs").Contains("BuildLayoutTab();") &&
-                Rd("UI/SettingsForm.cs").Contains("LoadLayoutSettings();") &&
-                Rd("UI/SettingsForm.cs").Contains("SaveLayoutSettings();") &&
-                Rd("UI/SettingsForm.Layout.cs").Contains("tabControl.Controls.Add(tabLayout)") &&
-                Rd("UI/SettingsForm.Layout.cs").Contains("BtnLayoutRestore_Click") &&
-                Rd("CadSectionTool.csproj").Contains(@"UI\SettingsForm.Layout.cs") &&
-                Rd("CadSectionTool_net8.csproj").Contains(@"UI\SettingsForm.Layout.cs"));
+            // ---- I22~I25 · V3.60.0 界面布局页已下线、弹性区转固定基准与编号同线护栏 ----
+            Check("I22 界面布局三项可调配置已从模型与持久化层彻底移除",
+                !Rd("Models/ProfileStyleSettings.cs").Contains("DataGridHeight") &&
+                !Rd("Models/ProfileStyleSettings.cs").Contains("LogPanelHeight") &&
+                !Rd("Models/ProfileStyleSettings.cs").Contains("GridSharePercent") &&
+                !Rd("Services/SettingsService.cs").Contains("\"DataGridHeight\"") &&
+                !Rd("Services/SettingsService.cs").Contains("case \"LogPanelHeight\":") &&
+                !Rd("Services/SettingsService.cs").Contains("case \"GridSharePercent\":") &&
+                CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight == 70 &&
+                CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight == 56 &&
+                CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare == 20);
+            Check("I23 界面布局页签与三套编译集合引用已移除，主面板/probe 改用固定基准",
+                !File.Exists(Path.Combine(root, "UI", "SettingsForm.Layout.cs")) &&
+                !Rd("UI/SettingsForm.cs").Contains("BuildLayoutTab();") &&
+                !Rd("UI/SettingsForm.cs").Contains("LoadLayoutSettings();") &&
+                !Rd("UI/SettingsForm.cs").Contains("SaveLayoutSettings();") &&
+                !Rd("CadSectionTool.csproj").Contains("SettingsForm.Layout.cs") &&
+                !Rd("CadSectionTool_net8.csproj").Contains("SettingsForm.Layout.cs") &&
+                !Rd("Tests/FullUiProbe/FullUiProbe.csproj").Contains("SettingsForm.Layout.cs") &&
+                Rd("UI/MainPaletteForm.cs").Contains(
+                    "int baseGrid = CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight;") &&
+                Rd("Tests/FullUiProbe/Src/MainPaletteForm.probe.cs").Contains(
+                    "int baseGrid = CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight;"));
             int[] probeHeights = { 810, 906, 1040, 1200 };
             bool allReasonable = true;
             foreach (int h in probeHeights)
@@ -4539,13 +4564,10 @@ namespace CadSectionTool.UnitTests
                 CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight,
                 CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight,
                 CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare);
-            Check("I26 出厂 70/56/20% 且最小高度(810px)下两块仍各保 3 行、底部零空白",
+            Check("I26 固定基准 70/56/20% 且最小高度(810px)下两块仍各保 3 行、底部零空白",
                 CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight == 70 &&
                 CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight == 56 &&
                 CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare == 20 &&
-                new ProfileStyleSettings().DataGridHeight == 70 &&
-                new ProfileStyleSettings().LogPanelHeight == 56 &&
-                new ProfileStyleSettings().GridSharePercent == 20 &&
                 eMin.Reasonable && eMin.VisibleDataRows >= 3 && eMin.VisibleLogRows >= 3 &&
                 eMin.BottomGap == 0 &&
                 eMin.RequiredClientHeight > 648 &&
@@ -6053,13 +6075,14 @@ namespace CadSectionTool.UnitTests
                 batchFormSrc.Contains("AcadDialogHelper.ShowModeless(progress)") &&
                 !batchFormSrc.Contains("ShowModal(progress)") &&
                 batchFormSrc.Contains("startWork(this, EventArgs.Empty)"));
-            // 2026-12-12 底层修复：出图同步闸门也改为非模态显示 + 带 owner 确认，
-            // 不再用 ShowModal 锁 CAD 绘图区；同步 bool 契约由 Confirm 返回值保持。
-            Check("出图同步安全闸门改非模态（Preflight + 预览，绘图区全程可操作）",
+            // 2026-12-12 底层修复 + V3.61.0/F01：预览仍非模态 + 带 owner 确认；
+            // 体检单自身按钮直接作为唯一决策（ShowWorkingDialog），不再二次弹 Confirm，
+            // 两者均不锁 CAD 绘图区；同步 bool 契约由 Confirm 返回值保持。
+            Check("出图同步安全闸门不锁绘图区（预览非模态 + 体检单按钮唯一决策）",
                 commands.Contains("UI.AcadDialogHelper.ShowModeless(preview)") &&
                 !commands.Contains("UI.AcadDialogHelper.ShowModal(preview)") &&
                 File.ReadAllText(Path.Combine(root, "Core", "QpPreflightGate.cs"))
-                    .Contains("AcadDialogHelper.ShowModeless(form)"));
+                    .Contains("AcadDialogHelper.ShowWorkingDialog(form)"));
             Check("命令层所有系统对话框走托管入口",
                 Regex.Matches(commands, @"UI\.AcadDialogHelper\.ShowSystemDialog\(").Count >= 4 &&
                 !Regex.IsMatch(commands, @"\bdlg\.ShowDialog\(\)"));
@@ -8946,7 +8969,7 @@ namespace CadSectionTool.UnitTests
                 probe.Contains("visual_baseline.json") &&
                 probe.Contains("ELLIPSIS_OUT") &&
                 Rd("UI/AcadDialogHelper.cs").Contains("ApplyUiTokens") &&
-                Rd("../selfcheck.py").Contains("VISUAL_BASELINE_TAGS=35 ELLIPSIS_OUT=0"));
+                Rd("../selfcheck.py").Contains("VISUAL_BASELINE_TAGS=34 ELLIPSIS_OUT=0"));
 
             // ===== 方案B · B1 CAD-free 策略层 =====
             // C05 文档作用域：键归一化 / 存取 / 开关回退 / 切换判据
@@ -9217,9 +9240,15 @@ namespace CadSectionTool.UnitTests
                 !cmdForGate.Contains("ShowModal(preview)") &&
                 cmdForGate.Contains("ShowModeless(preview)") &&
                 cmdForGate.Contains("SafeClose(preview)"));
-            Check("体检闸门不再调用 ShowModal，改非模态 + 确认",
+            int confirmTryStart = gateSrc.IndexOf("PreflightReportForm form = new PreflightReportForm(report);");
+            int confirmCatchStart = gateSrc.IndexOf("catch (System.Exception ex)", confirmTryStart);
+            string confirmTryBlock = gateSrc.Substring(confirmTryStart, confirmCatchStart - confirmTryStart);
+            Check("体检闸门不再调用 ShowModal，体检单按钮为唯一决策（不二次弹窗）",
                 !gateSrc.Contains("AcadDialogHelper.ShowModal(form)") &&
-                gateSrc.Contains("ShowModeless(form)") &&
+                !confirmTryBlock.Contains("ShowModeless(form)") &&
+                !confirmTryBlock.Contains("AcadDialogHelper.Confirm(") &&
+                confirmTryBlock.Contains("AcadDialogHelper.ShowWorkingDialog(form)") &&
+                confirmTryBlock.Contains("r == DialogResult.OK") &&
                 gateSrc.Contains("SafeClose(form)"));
             // 根因4：各工作窗口内约 30 处裸 MessageBox.Show 全部清除（提示类改命令行、
             //        确认类改带 owner 的 Confirm），生产代码零裸调用。
@@ -10729,6 +10758,587 @@ namespace CadSectionTool.UnitTests
                 Regex.Matches(geo, Regex.Escape("UiNoticeText.ImportRejected(")).Count == 3 &&
                 intervalReject > 0 && intervalReject < intervalRows &&
                 sampleReject > 0 && sampleReject < sampleRows);
+        }
+
+        // ------------------------------------------------------------------
+        // V3.56.0 · 全链条审计 4 个已确认 BUG 的防回归门禁（A1–A4）。
+        // ------------------------------------------------------------------
+        private static void TestV356AuditFixes()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+
+            // A1 · BUG-AUD-001：损坏 JSON 不得被当作有效配置热重载。
+            string settings = Rd("Services/SettingsService.cs");
+            Check("V3.56.0 A1 JSON 结构校验与异常返回 null 并阻断热重载",
+                settings.Contains("IsWellFormedJson(") &&
+                settings.Contains("已拒绝解析（保留当前内存设置）") &&
+                settings.Contains("!TryLoadDraft(_configFilePath, out draft) || draft == null") &&
+                settings.Contains("_lastBadFileSignature"));
+
+            // A2 · BUG-AUD-002：NaN / 非有限坐标不得污染 PlanPointZoom 视窗。
+            string sec = Rd("Core/SectionData.cs");
+            int zoomAt = sec.IndexOf("public static PlanZoomView Compute(", StringComparison.Ordinal);
+            string zoom = zoomAt >= 0 ? sec.Substring(zoomAt) : "";
+            Check("V3.56.0 A2 PlanPointZoom 非有限点/邻域坐标与返回前有限值校验",
+                zoom.Contains("bool xyFinite = IsFinite(rawX) && IsFinite(rawY)") &&
+                zoom.Contains("if (!IsFinite(centerX) || !IsFinite(centerY)) return null;") &&
+                zoom.Contains("if (!IsFinite(qx) || !IsFinite(qy)) continue;") &&
+                zoom.Contains("if (!IsPositiveFinite(height) || !IsPositiveFinite(width)) return null;"));
+
+            // A3 · BUG-AUD-003：两份安装脚本事务备份 + 失败自动回滚。
+            string relRoot = Path.GetFullPath(Path.Combine(root, ".."));
+            var gbk = System.Text.Encoding.GetEncoding(936);
+            string inst48 = File.ReadAllText(Path.Combine(relRoot, "Delivery_V3.39.0", "ACAD2016-2024", "安装.bat"), gbk);
+            string inst8 = File.ReadAllText(Path.Combine(relRoot, "Delivery_V3.39.0", "ACAD2025-2026", "安装.bat"), gbk);
+            Check("V3.56.0 A3 两份安装.bat 事务备份与失败回滚（无先删后复制）",
+                new[] { inst48, inst8 }.All(t =>
+                    t.Contains("ren \"%TARGET%\" \"!BAK_NAME!\"") &&
+                    t.Contains("if defined BACKUP ren \"%BACKUP%\" \"CadSectionTool.bundle\"") &&
+                    t.Contains("已恢复旧版本") &&
+                    t.IndexOf("xcopy \"%BUNDLE_DIR%\"", StringComparison.Ordinal) <
+                    t.IndexOf("if exist \"%TARGET%\" rmdir /s /q \"%TARGET%\" 2>nul", StringComparison.Ordinal)));
+
+            // A4 · BUG-AUD-004：两份卸载脚本启动组精确枚举、双路径匹配、NumStartup 同步。
+            string un48 = File.ReadAllText(Path.Combine(relRoot, "Delivery_V3.39.0", "ACAD2016-2024", "卸载.bat"), gbk);
+            string un8 = File.ReadAllText(Path.Combine(relRoot, "Delivery_V3.39.0", "ACAD2025-2026", "卸载.bat"), gbk);
+            Check("V3.56.0 A4 两份卸载.bat 仅枚举 Startup 末级键+双路径命中+NumStartup 同步",
+                new[] { un48, un8 }.All(t =>
+                    t.Contains("findstr /i /e \"\\\\Dialogs\\\\Appload\\\\Startup\"") &&
+                    t.Contains("/c:\"Applications\\CadSectionTool\" /c:\"ApplicationPlugins\\CadSectionTool\"") &&
+                    t.Contains("reg add \"%SKEY%\" /v \"NumStartup\"")));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.57.0 · 「剖面数据编辑」双击表头列排序（视图排序，不改物理数据）。
+        // ------------------------------------------------------------------
+        private static void TestV357HeaderSort()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+            string editor = Rd("UI/ProfileDataEditorForm.cs");
+            string core = Rd("Core/SectionPointViewSort.cs");
+
+            // S1 · 三态循环 + NaN/Infinity 恒末尾 + 同值按原始下标稳定 + 入参不变
+            var src = new List<CadSectionTool.Core.SectionPoint>
+            {
+                new CadSectionTool.Core.SectionPoint { Index = 1, Distance = 0, Elevation = 10.0,
+                    PointLabel = "b", ContourLayer = "等高线", HasElevationValue = true, IsKeyPoint = false },
+                new CadSectionTool.Core.SectionPoint { Index = 2, Distance = 15, Elevation = double.NaN,
+                    PointLabel = "", ContourLayer = "", HasElevationValue = false, IsKeyPoint = true },
+                new CadSectionTool.Core.SectionPoint { Index = 3, Distance = 30, Elevation = 5.0,
+                    PointLabel = "A", ContourLayer = "—", HasElevationValue = true, IsKeyPoint = false },
+                new CadSectionTool.Core.SectionPoint { Index = 4, Distance = 45, Elevation = 5.0,
+                    PointLabel = "a", ContourLayer = "计曲线", HasElevationValue = false, IsKeyPoint = true },
+                new CadSectionTool.Core.SectionPoint { Index = 5, Distance = 60, Elevation = double.PositiveInfinity,
+                    PointLabel = null, ContourLayer = null, HasElevationValue = true, IsKeyPoint = false }
+            };
+            var snapshot = new List<CadSectionTool.Core.SectionPoint>(src);
+            int col = -1;
+            var dir = CadSectionTool.Core.PointViewSortDirection.None;
+            CadSectionTool.Core.SectionPointViewSort.NextState(ref col, ref dir, 2);
+            var vAsc = CadSectionTool.Core.SectionPointViewSort.BuildViewOrder(src, col, dir);
+            bool asc = col == 2 && dir == CadSectionTool.Core.PointViewSortDirection.Ascending &&
+                       vAsc.Count == 5 &&
+                       ReferenceEquals(vAsc[0], src[2]) && ReferenceEquals(vAsc[1], src[3]) &&
+                       ReferenceEquals(vAsc[2], src[0]) && ReferenceEquals(vAsc[3], src[1]) &&
+                       ReferenceEquals(vAsc[4], src[4]);
+            CadSectionTool.Core.SectionPointViewSort.NextState(ref col, ref dir, 2);
+            var vDesc = CadSectionTool.Core.SectionPointViewSort.BuildViewOrder(src, col, dir);
+            bool desc = dir == CadSectionTool.Core.PointViewSortDirection.Descending &&
+                        ReferenceEquals(vDesc[0], src[0]) && ReferenceEquals(vDesc[1], src[2]) &&
+                        ReferenceEquals(vDesc[2], src[3]) && ReferenceEquals(vDesc[3], src[1]) &&
+                        ReferenceEquals(vDesc[4], src[4]);
+            CadSectionTool.Core.SectionPointViewSort.NextState(ref col, ref dir, 2);
+            var vNone = CadSectionTool.Core.SectionPointViewSort.BuildViewOrder(src, col, dir);
+            bool none = col == -1 && dir == CadSectionTool.Core.PointViewSortDirection.None &&
+                        vNone.Count == snapshot.Count;
+            for (int i = 0; i < snapshot.Count; i++)
+                none = none && ReferenceEquals(vNone[i], snapshot[i]) && ReferenceEquals(src[i], snapshot[i]);
+            CadSectionTool.Core.SectionPointViewSort.NextState(ref col, ref dir, 7);
+            bool switchCol = col == 7 && dir == CadSectionTool.Core.PointViewSortDirection.Ascending;
+            Check("V3.57.0 S1 三态循环/NaN∞恒末尾/同值稳定/入参物理顺序不变",
+                asc && desc && none && switchCol);
+
+            // S2 · 文本空值末尾、布尔排序与 CAD-free 架构
+            var vFlag = CadSectionTool.Core.SectionPointViewSort.BuildViewOrder(
+                src, 9, CadSectionTool.Core.PointViewSortDirection.Ascending);
+            bool flagOk = ReferenceEquals(vFlag[0], src[1]) && ReferenceEquals(vFlag[1], src[3]) &&
+                          ReferenceEquals(vFlag[2], src[0]) && ReferenceEquals(vFlag[3], src[2]) &&
+                          ReferenceEquals(vFlag[4], src[4]);
+            var vLayer = CadSectionTool.Core.SectionPointViewSort.BuildViewOrder(
+                src, 5, CadSectionTool.Core.PointViewSortDirection.Ascending);
+            bool layerOk = ReferenceEquals(vLayer[0], src[0]) && ReferenceEquals(vLayer[1], src[3]) &&
+                           ReferenceEquals(vLayer[2], src[1]) && ReferenceEquals(vLayer[3], src[2]) &&
+                           ReferenceEquals(vLayer[4], src[4]);
+            Check("V3.57.0 S2 文本/布尔列确定性排序且排序核心 CAD-free",
+                flagOk && layerOk &&
+                !core.Contains("Autodesk.AutoCAD") && !core.Contains("System.Windows.Forms") &&
+                core.Contains("ColumnCount = 12"));
+
+            // S3 · 视图与物理数据解耦，排序状态跨 RefreshGrid 持久化
+            Check("V3.57.0 S3 视图列表经 BuildViewOrder 生成且不动 _currentData.Points",
+                editor.Contains("private List<SectionPoint> _viewPoints;") &&
+                editor.Contains("private int _sortColumnIndex = -1;") &&
+                editor.Contains("private PointViewSortDirection _sortDirection = PointViewSortDirection.None;") &&
+                editor.Contains("SectionPointViewSort.BuildViewOrder(_currentData.Points, _sortColumnIndex, _sortDirection)") &&
+                editor.Contains("new BindingList<SectionPoint>(_viewPoints)") &&
+                !editor.Contains("new BindingList<SectionPoint>(_currentData.Points)"));
+
+            // S4 · 列头双击接线、Programmatic 模式与列头箭头
+            Check("V3.57.0 S4 列头双击三态接线、全列 Programmatic 与箭头同步",
+                editor.Contains("dgvPoints.ColumnHeaderMouseDoubleClick -= DgvPoints_ColumnHeaderMouseDoubleClick;") &&
+                editor.Contains("dgvPoints.ColumnHeaderMouseDoubleClick += DgvPoints_ColumnHeaderMouseDoubleClick;") &&
+                editor.Contains("col.SortMode = DataGridViewColumnSortMode.Programmatic;") &&
+                editor.Contains("HeaderCell.SortGlyphDirection") &&
+                editor.Contains("SectionPointViewSort.NextState(ref _sortColumnIndex, ref _sortDirection, e.ColumnIndex);") &&
+                editor.Contains("ApplySortGlyphs();"));
+
+            // S5 · 视图排序下物理增删改不按显示行索引错位，文案进单一真源
+            Check("V3.57.0 S5 增删改按数据层对象落点且排序提示进 UiNoticeText",
+                editor.Contains("_currentData.Points.IndexOf(selected)") &&
+                editor.Contains("_currentData.Points.Insert(") &&
+                editor.Contains("_currentData.Points.Remove(pt)") &&
+                editor.Contains("for (int i = 0; i < _currentData.Points.Count; i++)") &&
+                Rd("Core/UiNoticeText.cs").Contains("public const string SortHeaderHint") &&
+                editor.Contains("UiNoticeText.SortHeaderHint"));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.58.0 · 全 UI 文本布局体检 5 类缺陷防回归门禁（L1–L5）
+        // ------------------------------------------------------------------
+        private static void TestV358LayoutFix()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+
+            // L1 · 设置窗页签标题总宽：V3.60.0 移除界面布局页后剩 7 页签，沿用下限 670 保证不裁切/无滚动箭头
+            int minTab = CadSectionTool.Core.SettingsWindowPolicy.MinTabWidth;
+            var smallTab = CadSectionTool.Core.SettingsWindowPolicy.PreferredTabSize(250, 190, false);
+            Check("V3.58.0 L1 设置窗页签栏下限覆盖全部页签标题",
+                minTab >= 670 && smallTab.Width == minTab &&
+                smallTab.Width <= CadSectionTool.Core.SettingsWindowPolicy.MaxTabWidth);
+
+            // L2 · 批量切剖面：图层标签固定 18px 高、与文本框留净距
+            string batch = Rd("UI/BatchForm.cs");
+            Check("V3.58.0 L2 批量切剖面标签不压盖图层输入框",
+                batch.Contains("Label lbl = new Label { Text = \"输入图层名（从该图层读取剖面线）:\", Left = 10, Top = 12, Width = 260, Height = 18, AutoSize = false }") &&
+                batch.Contains("txtLayer = new TextBox { Left = 10, Top = 35"));
+
+            // L3 · 主面板窄宽 0 高程说明：36px 净高容纳 3 行且不越出分组 56px
+            int[] zeroH = CadSectionTool.Core.PanelLayoutEngine.FixedHeights();
+            var z = CadSectionTool.Core.PanelLayoutEngine.ZeroLayout(
+                CadSectionTool.Core.UiLayoutPolicy.GroupWidth(400) - 20);
+            Check("V3.58.0 L3 窄面板 0 高程说明 3 行不裁切且不越出分组",
+                z[2].H >= 36 && z[2].Y + z[2].H <= zeroH[2] && zeroH[2] == 56);
+
+            // L4 · 主面板窄宽「点类」列头保底 42px，七列合计不溢出且末列 ≥110
+            int[] cw = CadSectionTool.Core.PaletteHostPolicy.ColumnWidths(350);
+            int sum = 0; foreach (int v in cw) sum += v;
+            Check("V3.58.0 L4 窄面板「点类」列头与高程状态列均完整",
+                cw[5] >= 42 && cw[6] >= 110 && sum <= 350 &&
+                CadSectionTool.Core.PaletteHostPolicy.GridHeaders()[5] == "点类");
+
+            // L5 · 钻孔表长列头 FillWeight + MinimumWidth 防裁切
+            string geo = Rd("UI/GeologyManagerForm.cs");
+            Check("V3.58.0 L5 钻孔表三个长列头在 Fill 模式下完整可读",
+                geo.Contains("_gridCollar.DataBindingComplete") &&
+                geo.Contains("c.MinimumWidth = 126; c.FillWeight = 150;") &&
+                geo.Contains("c.MinimumWidth = 102; c.FillWeight = 120;"));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.59.0 · 容器级压盖补盲（L6）
+        // ------------------------------------------------------------------
+        private static void TestV359LayoutFix()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+
+            string ann = Rd("UI/SettingsForm.Annotation.cs");
+            Check("V3.59.0 L6 图名与比例尺页三个 GroupBox 容器互不压盖且留净距",
+                ann.Contains("Size = new System.Drawing.Size(720, 76)") &&
+                ann.Contains("Location = new System.Drawing.Point(10, 88), Size = new System.Drawing.Size(350, 198)") &&
+                ann.Contains("Location = new System.Drawing.Point(370, 88), Size = new System.Drawing.Size(350, 198)") &&
+                ann.Contains("Location = new System.Drawing.Point(10, 292)"));
+
+            string stress = Rd("Tests/FullUiProbe/LayoutStress.cs");
+            Check("V3.59.0 L6 压力体检补同级容器矩形压盖检测（4px 整条边框不被面积比例过滤）",
+                stress.Contains("CONTAINER_OVERLAP") &&
+                stress.Contains("if (inter.Width < 30 || inter.Height <= 2) continue;"));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.60.0 · 离屏渲染与 CAD 宿主同条件对账（H7）
+        // ------------------------------------------------------------------
+        private static void TestV360CadHostParity()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+
+            string probe = Rd("Tests/FullUiProbe/Program.cs");
+            Check("V3.60.0 H7 离屏探针提供 --cad-host 真实宿主链渲染入口",
+                probe.Contains("\"--cad-host\"") &&
+                probe.Contains("private static int CadHostMode()") &&
+                probe.Contains("view.PrepareForPaletteHost()") &&
+                probe.Contains("view.FitToHostClientSize(host.ClientSize)") &&
+                probe.Contains("host.Resize += (s, e) => view.FitToHostClientSize(host.ClientSize);") &&
+                probe.Contains("shell.DrawToBitmap"));
+
+            Check("V3.60.0 H7 宿主条件对账与空白图防假阴性断言",
+                probe.Contains("private static string HostParityLine(") &&
+                probe.Contains("HOST_PARITY tag=") &&
+                probe.Contains("HOST_INK tag=") &&
+                probe.Contains("if (ink < 200)") &&
+                probe.Contains("Rep.AppendLine(HostParityLine(f, tag, \"StandaloneForm\"));"));
+
+            string host = Rd("UI/MainPaletteHost.cs");
+            Check("V3.60.0 H7 探针宿主链与产品 MainPaletteHost 一致",
+                host.Contains("_view.PrepareForPaletteHost();") &&
+                host.Contains("_host.Resize += (s, e) => _view.FitToHostClientSize(_host.ClientSize);"));
+        }
+
+        // ------------------------------------------------------------------
+        // V3.61.0 · 说明书用户流程反推代码 14 项 BUG / 口径偏差回归门禁（F01–F14）
+        // ------------------------------------------------------------------
+        private static void TestV361ManualFlowAudit()
+        {
+            string root = FindProjectRoot() ?? ".";
+            string Rd(string rel) { return File.ReadAllText(Path.Combine(root, rel)); }
+
+            // F01 · 体检单按钮为唯一决策，不再二次弹 Confirm，且以活动工作窗为 owner 不锁绘图区
+            string gate = Rd("Core/QpPreflightGate.cs");
+            string helper = Rd("UI/AcadDialogHelper.cs");
+            string reportForm = Rd("UI/PreflightReportForm.cs");
+            int tryStart = gate.IndexOf("PreflightReportForm form = new PreflightReportForm(report);");
+            int catchStart = gate.IndexOf("catch (System.Exception ex)", tryStart);
+            string tryBlock = gate.Substring(tryStart, catchStart - tryStart);
+            Check("V3.61.0 F01 体检单按钮唯一决策（无二次 Confirm / 不锁绘图区）",
+                tryBlock.Contains("AcadDialogHelper.ShowWorkingDialog(form)") &&
+                tryBlock.Contains("r == DialogResult.OK") &&
+                !tryBlock.Contains("AcadDialogHelper.Confirm(") &&
+                !tryBlock.Contains("ShowModeless(form)") &&
+                helper.Contains("public static DialogResult ShowWorkingDialog(Form form)") &&
+                helper.Contains("IWin32Window owner = Form.ActiveForm as IWin32Window") &&
+                reportForm.Contains("DialogResult = DialogResult.Cancel") &&
+                reportForm.Contains("DialogResult = DialogResult.OK") &&
+                reportForm.Contains("public DialogResult Decision"));
+
+            // F02 · 0 高程模式切换后已采 0 值点语义与 pmN/dzN 实跑重算（含幂等与取证标记保护）
+            SectionData sd = new SectionData();
+            sd.UcsOriginZ = 0.0;
+            SectionPoint a = new SectionPoint { Distance = 10, Elevation = 0, PointClass = PointClassType.Geology,
+                HasElevationValue = false, LabelSource = "ZERO_GEOLOGY", PointLabel = "dz1" };
+            SectionPoint b = new SectionPoint { Distance = 20, Elevation = 0, PointClass = PointClassType.Geology,
+                HasElevationValue = false, LabelSource = "ZERO_GEOLOGY", PointLabel = "dz2" };
+            SectionPoint c = new SectionPoint { Distance = 30, Elevation = 0, PointClass = PointClassType.Adit,
+                HasElevationValue = false, LabelSource = "PM_LAYER", PointLabel = "pm1" };
+            SectionPoint d = new SectionPoint { Distance = 40, Elevation = 0, PointClass = PointClassType.Terrain,
+                HasElevationValue = true, MeasuredElevation = true, LabelSource = "DXD", PointLabel = "" };
+            SectionPoint e = new SectionPoint { Distance = 50, Elevation = 12.5, PointClass = PointClassType.Terrain,
+                HasElevationValue = true, LabelSource = "DXD", PointLabel = "" };
+            sd.Points.AddRange(new[] { a, b, c, d, e });
+
+            int chAdit = CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                sd, CadSectionTool.Core.ZeroElevationChoice.AllAdit, 0.0);
+            bool f02Adit = chAdit == 2 &&
+                a.PointClass == PointClassType.Adit && a.LabelSource == "ZERO_ADIT" &&
+                a.PointLabel == "pm2" && b.PointLabel == "pm3" &&
+                c.PointLabel == "pm1" && c.LabelSource == "PM_LAYER" &&
+                d.HasElevationValue && d.LabelSource == "DXD" && e.Elevation == 12.5 &&
+                CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                    sd, CadSectionTool.Core.ZeroElevationChoice.AllAdit, 0.0) == 0;
+            int chGeo = CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                sd, CadSectionTool.Core.ZeroElevationChoice.AllGeology, 0.0);
+            bool f02Geology = chGeo == 2 && a.PointLabel == "dz1" && b.PointLabel == "dz2" &&
+                a.LabelSource == "ZERO_GEOLOGY" && a.PointClass == PointClassType.Geology &&
+                c.PointLabel == "pm1";
+            int chTerrain = CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                sd, CadSectionTool.Core.ZeroElevationChoice.AllTerrain, 0.0);
+            bool f02Terrain = chTerrain == 2 && a.PointLabel == "" && b.PointLabel == "" &&
+                a.LabelSource == "ZERO_TERRAIN" && a.PointClass == PointClassType.Terrain;
+            int chIgnore = CadSectionTool.Core.ZeroElevationModeReevaluation.Reevaluate(
+                sd, CadSectionTool.Core.ZeroElevationChoice.Ignore, 0.0);
+            bool f02Ignore = chIgnore == 2 && a.LabelSource == "ZERO_IGNORED" &&
+                a.PointClass == PointClassType.Invalid;
+            Check("V3.61.0 F02 切 0 高程模式实跑重算 pmN/dzN/来源/点类且幂等、不碰取证标记",
+                f02Adit && f02Geology && f02Terrain && f02Ignore &&
+                Rd("Commands/SectionToolCommand.cs").Contains("ReevaluateZeroElevationForAllDocuments") &&
+                Rd("UI/MainPaletteForm.cs").Contains("ReevaluateZeroElevationForAllDocuments") &&
+                Rd("UI/PreviewForm.cs").Contains("ZeroElevationModeReevaluation.Reevaluate"));
+
+            // F03 · 地质 CSV 含错误行整批拒绝前不得提交表格草稿
+            string geoMgr = Rd("UI/GeologyManagerForm.cs");
+            int commitAt = geoMgr.IndexOf("CommitTables();", geoMgr.IndexOf("private void ImportCsv("));
+            int rejectAt = geoMgr.IndexOf("bool rejected =", geoMgr.IndexOf("private void ImportCsv("));
+            Check("V3.61.0 F03 地质 CSV 拒绝路径先判错误、杜绝草稿落全局账",
+                commitAt > rejectAt &&
+                geoMgr.Contains("AcadDialogHelper.Info(UiNoticeText.ImportRejected(report.Summary()));"));
+
+            // F04 · 批量期间回显锁定启动快照，与执行快照同源
+            string batchForm = Rd("UI/BatchForm.cs");
+            Check("V3.61.0 F04 批量运行期间采集参数回显锁定为启动快照",
+                batchForm.Contains("private string _lockedChoiceText;") &&
+                batchForm.Contains("_lockedChoiceText = CadSectionTool.Core.CollectionChoiceSnapshot.Describe(") &&
+                batchForm.Contains("（本批已锁定）") &&
+                batchForm.Contains("if (_busy)") &&
+                Rd("Services/BatchProcessor.cs").Contains("CollectionChoiceSnapshot.Header(snapshot)"));
+
+            // F05 · 按里程排序重复点显式三选一，取消可恢复原顺序
+            string editor = Rd("UI/ProfileDataEditorForm.cs");
+            int confirmAt = editor.IndexOf("AcadDialogHelper.ConfirmYesNoCancel(", editor.IndexOf("private void btnSort_Click"));
+            int removeAt = editor.IndexOf("RemovePointsFromBinding(duplicates);", editor.IndexOf("private void btnSort_Click"));
+            Check("V3.61.0 F05 按里程排序去重需用户确认且取消恢复原顺序",
+                confirmAt > 0 && removeAt > confirmAt &&
+                editor.Contains("_currentData.Points.AddRange(original);") &&
+                !editor.Contains("RemovePointsFromBinding(duplicates);\n                AcadDialogHelper.Info($\"已删除"));
+
+            // F06 · 主面板【预览】按钮 F1 不再跳到 QPREV（反转剖面方向）
+            Check("V3.61.0 F06 预览控件帮助主题回落到主面板而非反转命令",
+                CadSectionTool.Core.HelpTopics.TopicForControl("btnPreview") ==
+                    CadSectionTool.Core.HelpTopics.FallbackTopic &&
+                CadSectionTool.Core.HelpTopics.TopicForControl("btnPreview") !=
+                    CadSectionTool.Core.HelpTopics.Anchor("QPREV") &&
+                CadSectionTool.Core.HelpTopics.TopicForControl("btnExport") ==
+                    CadSectionTool.Core.HelpTopics.Anchor("QPEXPORT"));
+
+            // F07 · 手动间距派生回显钳制 [0.5, 500] m，与执行值同源
+            bool f07Clamp =
+                CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(1000,
+                    CadSectionTool.Core.CassDensityPreset.Manual, "10000") == 500.0 &&
+                CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(1000,
+                    CadSectionTool.Core.CassDensityPreset.Manual, "0.0001") == 0.5 &&
+                CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions(1000,
+                    CadSectionTool.Core.CassDensityPreset.Manual, "20") == 20.0;
+            Check("V3.61.0 F07 派生 Δ 回显与执行同源钳制 [0.5,500] m",
+                f07Clamp && Rd("UI/SettingsForm.V32.cs").Contains(
+                    "CadSectionTool.Core.CassStationPolicy.ResolveDeltaForOptions("));
+
+            // F08–F14 · 说明书口径与代码实况一致（Markdown 便携版 + HTML 图文版构建源）
+            string manual = File.ReadAllText(Path.Combine(root, "..", "用户手册.md"));
+            string htmlSrc = File.ReadAllText(Path.Combine(root, "..", "build_manual.py"));
+            Check("V3.61.0 F08 手册区分轻量体检与采集体检单且按钮唯一决策",
+                manual.Contains("轻量体检") && manual.Contains("仅阻断项") &&
+                manual.Contains("是**唯一决策**") &&
+                htmlSrc.Contains("轻量体检") && htmlSrc.Contains("按钮即唯一决策"));
+            Check("V3.61.0 F09 手册状态栏与代码一致为四步",
+                manual.Contains("①选线 ②编辑 ③预览 ④出图") &&
+                !manual.Contains("①选线 ②采集 ③预览 ④出图 ⑤后处理") &&
+                htmlSrc.Contains("①选线 ②编辑 ③预览 ④出图 提示当前位置（四步）"));
+            Check("V3.61.0 F10 手册 0 高程下拉原文与 CASS 禁用口径一致",
+                manual.Contains("全部作为地形点（保留高程值）") &&
+                manual.Contains("0 高程点处理（CASS 模式不适用）") &&
+                !manual.Contains("按 0.00 作为地形点（保留原值 0）") &&
+                htmlSrc.Contains("CASS 模式不适用"));
+            Check("V3.61.0 F11 手册外部配置热重载口径与主入口命令一致",
+                manual.Contains("重跑一次 `QPPAL` / `QPDIAG` 等主入口命令即按签名检测并热重载") &&
+                htmlSrc.Contains("重跑一次 <code>QPPAL</code> / <code>QPDIAG</code>"));
+            Check("V3.61.0 F12 手册批量报告采集源回显在次行",
+                manual.Contains("紧随完成摘要的次行回显本次采集源") &&
+                htmlSrc.Contains("紧随完成摘要的次行回显本次采集源"));
+            Check("V3.61.0 F13 手册说明更多设置默认落在第 6 页",
+                manual.Contains("直接落在第 6 页「CASS 采集源与取点」") &&
+                htmlSrc.Contains("默认落在第 6 页「CASS 采集源与取点」"));
+            Check("V3.61.0 F14 手册导出全部成果表为六张表",
+                manual.Contains("一次导出六张表") && htmlSrc.Contains("一次导出六张表") &&
+                !manual.Contains("一次导出五张表") && !htmlSrc.Contains("一次导出五张表"));
+        }
+
+        /// <summary>
+        /// V362 / 阶段 1–3：按不变量组织的行为级测试套件（6 组）。
+        /// 全部调用真实业务实现并断言数值/对象状态，不使用源码文本护栏断言。
+        /// </summary>
+        private static void TestV362InvariantSuites()
+        {
+            // ① 决策回流 / 阻断不变量：高程 NaN 必须触发阻断（B-V362-04）
+            {
+                double[] d = { 0, 10, 20, 30 };
+                double[] h = { 10, 20, 30, 40 };
+                bool[] has = { true, true, true, true };
+                LightPreflightResult ok = LightPreflight.Run(d, h, has);
+                Check("V362 INV-1 正常数据零阻断零提示",
+                    !ok.NeedsConfirm && ok.Findings.Length == 0 && ok.Warnings.Length == 0 &&
+                    ok.ValidPointCount == 4 && ok.TotalPointCount == 4);
+
+                double[] hNan = { 10, 20, double.NaN, 40 };
+                LightPreflightResult nan = LightPreflight.Run(d, hNan, has);
+                Check("V362 INV-2 高程 NaN 触发非有限阻断（B-V362-04）",
+                    nan.NeedsConfirm && nan.Findings.Length == 1 &&
+                    nan.ValidPointCount == 3 && nan.TotalPointCount == 4);
+
+                double[] hInf = { 10, double.PositiveInfinity, 30, 40 };
+                LightPreflightResult inf = LightPreflight.Run(d, hInf, has);
+                Check("V362 INV-3 高程 Infinity 触发非有限阻断",
+                    inf.NeedsConfirm && inf.Findings.Length == 1 && inf.ValidPointCount == 3);
+
+                double[] dNan = { 0, 10, double.NaN, 30 };
+                LightPreflightResult dn = LightPreflight.Run(dNan, h, has);
+                Check("V362 INV-4 里程 NaN 仍触发非有限阻断",
+                    dn.NeedsConfirm && dn.Findings.Length == 1 && dn.ValidPointCount == 3);
+
+                double[] dz = { 0, 10, 20, 30, 40 };
+                double[] hZero = { 10, 0, 0, 0, 40 };
+                bool[] hasZero = { true, false, false, false, true };
+                LightPreflightResult z = LightPreflight.Run(dz, hZero, hasZero);
+                Check("V362 INV-5 合法 0 值点只提示不阻断",
+                    !z.NeedsConfirm && z.Findings.Length == 0 && z.Warnings.Length == 1 &&
+                    z.ValidPointCount == 2 && z.TotalPointCount == 5);
+            }
+
+            // ② 0 高程语义一致性：四档 × 取证标记 × 幂等 × 实测 0.00 m 保护 × 阈值同源
+            {
+                Check("V362 INV-6 三处零阈值常量物理同源（B-V362-05）",
+                    CassElevationResolver.ZeroTolerance == ZeroElevationPolicy.MissingValueTolerance &&
+                    new CassProfileSampler.Options().ZeroTolerance == ZeroElevationPolicy.MissingValueTolerance &&
+                    ElevationSourceResolver.ZeroTolerance == ZeroElevationPolicy.SampleZeroTolerance);
+
+                for (int mode = ZeroElevationChoice.Ignore; mode <= ZeroElevationChoice.AllAdit; mode++)
+                {
+                    SectionData sd = new SectionData();
+                    sd.AddPoint(new SectionPoint { Distance = 0, Elevation = 100,
+                        HasElevationValue = true, PointClass = PointClassType.Terrain, LabelSource = "DXD" });
+                    sd.AddPoint(new SectionPoint { Distance = 10, Elevation = 0, HasElevationValue = false,
+                        PointClass = PointClassType.Terrain, LabelSource = "ZERO_TERRAIN" });
+                    sd.AddPoint(new SectionPoint { Distance = 20, Elevation = 0, HasElevationValue = false,
+                        PointClass = PointClassType.Adit, PointLabel = "pm7", LabelSource = "PM_LAYER" });
+                    sd.AddPoint(new SectionPoint { Distance = 30, Elevation = 0, HasElevationValue = true,
+                        MeasuredElevation = true, PointClass = PointClassType.Terrain, LabelSource = "DXD" });
+
+                    int changed1 = ZeroElevationModeReevaluation.Reevaluate(sd, mode, 0.0);
+                    int changed2 = ZeroElevationModeReevaluation.Reevaluate(sd, mode, 0.0);
+                    SectionPoint zero = sd.Points[1];
+                    SectionPoint explicitPm = sd.Points[2];
+                    SectionPoint measured = sd.Points[3];
+                    bool semanticOk = changed2 == 0 &&
+                        explicitPm.PointLabel == "pm7" && explicitPm.LabelSource == "PM_LAYER" &&
+                        measured.MeasuredElevation && measured.LabelSource == "DXD" &&
+                        zero.HasElevationValue == false &&
+                        zero.LabelSource == ZeroElevationChoice.SourceTag(mode);
+                    if (mode == ZeroElevationChoice.AllAdit)
+                        semanticOk = semanticOk && zero.PointLabel == "pm8" &&
+                                     zero.PointClass == PointClassType.Adit;
+                    else if (mode == ZeroElevationChoice.AllGeology)
+                        semanticOk = semanticOk && zero.PointLabel == "dz1" &&
+                                     zero.PointClass == PointClassType.Geology;
+                    else
+                        semanticOk = semanticOk && zero.PointLabel == "" &&
+                                     zero.PointClass == (mode == ZeroElevationChoice.Ignore
+                                         ? PointClassType.Invalid : PointClassType.Terrain);
+                    Check("V362 INV-7 模式 " + ZeroElevationChoice.ShortName(mode) +
+                          " 语义/续号/取证保护/幂等一致", semanticOk && changed1 >= 0);
+
+                    bool has;
+                    string src;
+                    PointSemanticReevaluation.Reevaluate(0.0, mode, out has, out src);
+                    Check("V362 INV-8 编辑重算与模式来源同源 " + ZeroElevationChoice.ShortName(mode),
+                        !has && src == ZeroElevationChoice.SourceTag(mode) &&
+                        PointSemanticReevaluation.CanWritePm(has) &&
+                        ZeroElevationChoice.ProducesPmLabel(mode) ==
+                        (mode == ZeroElevationChoice.AllAdit));
+                }
+            }
+
+            // ③ 拒绝路径零副作用：错误行 CSV 整批拒绝
+            {
+                GeologyStore.Clear();
+                int beforeAtt = GeologyStore.Attitudes.Count;
+                int beforeHole = GeologyStore.Boreholes.Count;
+                GeologyCsvReport bad = new GeologyCsvReport();
+                bad.Errors.Add("模拟错误行");
+                bad.Attitudes.Add(new AttitudeRecord { Mileage = 10, DipAzimuth = 30, TrueDip = 40 });
+                bad.Collars.Add(new Borehole { HoleId = "ZK1" });
+                int appliedBad = GeologyCsvService.Apply(bad);
+                Check("V362 INV-9 含错误行 CSV 整批拒绝且零副作用",
+                    appliedBad == 0 && GeologyStore.Attitudes.Count == beforeAtt &&
+                    GeologyStore.Boreholes.Count == beforeHole);
+
+                GeologyCsvReport good = new GeologyCsvReport();
+                good.Attitudes.Add(new AttitudeRecord { Mileage = 10, DipAzimuth = 30, TrueDip = 40 });
+                good.Collars.Add(new Borehole { HoleId = "ZK1" });
+                int applied = GeologyCsvService.Apply(good);
+                int appliedAgain = GeologyCsvService.Apply(good);
+                Check("V362 INV-10 合法 CSV 落账且重复导入幂等",
+                    applied == 1 && appliedAgain == 1 && GeologyStore.Attitudes.Count == 1 &&
+                    GeologyStore.Boreholes.Count == 1);
+                GeologyStore.Clear();
+            }
+
+            // ④ 跨窗体回显 = 执行快照：CASS 间距钳制与快照键一致
+            {
+                Check("V362 INV-11 手动间距上下界钳制",
+                    CassStationPolicy.ClampManualDelta(0.1) == 0.5 &&
+                    CassStationPolicy.ClampManualDelta(9999) == 500.0);
+                Utils.QpProfileOptions a = Utils.QpProfileOptions.Final();
+                Utils.QpProfileOptions b = Utils.QpProfileOptions.Final();
+                a.ZeroElevationMode = ZeroElevationChoice.AllAdit;
+                Check("V362 INV-12 快照描述与执行快照键随模式同源变化",
+                    !CollectionChoiceSnapshot.Same(a, b) &&
+                    CollectionChoiceSnapshot.Key(a) != CollectionChoiceSnapshot.Key(b) &&
+                    CollectionChoiceSnapshot.Describe(a) != CollectionChoiceSnapshot.Describe(b));
+            }
+
+            // ⑤ 文档/会话隔离与隐藏状态矩阵 + 启动指纹
+            {
+                GeologyDocumentScope.ClearAll();
+                GeologyScopeState sA = new GeologyScopeState();
+                sA.Attitudes.Add(new AttitudeRecord { Mileage = 10 });
+                GeologyScopeState sB = new GeologyScopeState();
+                sB.Attitudes.Add(new AttitudeRecord { Mileage = 20 });
+                GeologyDocumentScope.Save("doc_A.dwg", sA);
+                GeologyDocumentScope.Save("doc_B.dwg", sB);
+                Check("V362 INV-13 文档作用域按文档隔离",
+                    GeologyDocumentScope.ScopeCount == 2 &&
+                    GeologyDocumentScope.Load("doc_A.dwg").Attitudes[0].Mileage == 10 &&
+                    GeologyDocumentScope.Load("doc_B.dwg").Attitudes[0].Mileage == 20 &&
+                    GeologyDocumentScope.ShouldSwitch("doc_A.dwg", "doc_B.dwg", true) &&
+                    !GeologyDocumentScope.ShouldSwitch("doc_A.dwg", "doc_A.dwg", true));
+                GeologyDocumentScope.Drop("doc_A.dwg");
+                Check("V362 INV-14 文档销毁后清空该作用域",
+                    GeologyDocumentScope.ScopeCount == 1 && !GeologyDocumentScope.Contains("doc_A.dwg"));
+                GeologyDocumentScope.ClearAll();
+
+                string tmp = Path.Combine(Path.GetTempPath(), "cad_section_boot_probe.bin");
+                File.WriteAllText(tmp, "boot-fingerprint-probe");
+                string md5 = RuntimeBootFingerprint.ComputeMd5(tmp);
+                string line = RuntimeBootFingerprint.Format(
+                    RuntimeBootFingerprint.ExternalVersion, RuntimeBootFingerprint.DisplayMarker,
+                    RuntimeBootFingerprint.Iteration, md5, tmp, "24.0s");
+                string[] parts = line.Split('|');
+                string missing = RuntimeBootFingerprint.Format(null, null, null, null, null, null);
+                Check("V362 INV-15 启动指纹 MD5 运行时计算且格式确定",
+                    md5.Length == 32 && md5 != RuntimeBootFingerprint.Unavailable &&
+                    parts.Length == 4 &&
+                    parts[0].Trim() == "[BOOT] version=external:3.39.0,marker:V3.45.0,iteration:V362" &&
+                    parts[1].Trim() == "dll_md5=" + md5 &&
+                    parts[3].Trim() == "cad=24.0s" &&
+                    missing.Split('|')[3].Trim() == "cad=UNAVAILABLE");
+                File.Delete(tmp);
+            }
+
+            // ⑥ 宿主尺寸 / 布局不变量：弹性区随高度吃满净高、底部空白归零、两块各 ≥3 行
+            {
+                bool ok = true;
+                PanelLayoutEngine.ElasticLayout probe = PanelLayoutEngine.ResolveElastic(
+                    900, 28, CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight,
+                    CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight,
+                    CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare);
+                for (int h = probe.RequiredClientHeight; h <= 900; h += 20)
+                {
+                    PanelLayoutEngine.ElasticLayout e = PanelLayoutEngine.ResolveElastic(
+                        h, 28, CadSectionTool.Core.UiLayoutPolicy.DefaultGridHeight,
+                        CadSectionTool.Core.UiLayoutPolicy.DefaultLogHeight,
+                        CadSectionTool.Core.UiLayoutPolicy.DefaultGridShare);
+                    int used = e.Tops[5] + e.LogGroupHeight;
+                    if (e.BottomGap != 0 || used + 28 != h ||
+                        e.VisibleDataRows < 3 || e.VisibleLogRows < 3 ||
+                        e.GridHeight <= 0 || e.LogGroupHeight <= 0) ok = false;
+                }
+                Check("V362 INV-16 宿主高度达合理下限后弹性区吃满净高且各保 3 行", ok);
+
+                Check("V362 INV-17 预览控件 F1 回落主面板而非反转命令（F06）",
+                    HelpTopics.TopicForControl("btnPreview") == HelpTopics.FallbackTopic &&
+                    HelpTopics.TopicForControl("btnPreview") != HelpTopics.Anchor("QPREV"));
+            }
         }
     }
 }

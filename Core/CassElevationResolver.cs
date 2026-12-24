@@ -34,7 +34,8 @@ namespace CadSectionTool.Core
     {
         public const double ConsistentTol = 0.01;
         public const double MinorTol = 0.05;
-        public const double ZeroTolerance = 0.01;
+        // B-V362-05：与「有没有高程值」的唯一真源同源，消除物理独立的 0.01 常量。
+        public const double ZeroTolerance = ZeroElevationPolicy.MissingValueTolerance;
 
         /// <summary>
         /// 结合模式默认裁决。hasText/hasZ 表示该来源是否"存在且被解析成功"；

@@ -27,7 +27,8 @@ namespace CadSectionTool.Core
             public CassArbitration Arbitration = CassArbitration.UseText; // 硬冲突批量默认：采用注记
             public bool ForceVertices = true;
             public double OnLineTolMeters = 0.05;
-            public double ZeroTolerance = 0.01;
+            // B-V362-05：与「有没有高程值」的唯一真源同源。
+            public double ZeroTolerance = ZeroElevationPolicy.MissingValueTolerance;
             public double ConsistentTol = 0.01;
             public double MinorTol = 0.05;
             public bool UseMerge = false;

@@ -511,7 +511,7 @@ namespace CadSectionTool.Core
         public const int MaxLogHeight = 400;
         public const int StatusStripHeight = 22;
 
-        /// <summary>界面布局可调项的出厂默认，与 ProfileStyleSettings 构造函数同源。</summary>
+        /// <summary>V3.60.0 · 主工作台弹性区固定基准（原「界面布局」页三项已移除）。</summary>
         public const int DefaultGridHeight = 70;
         public const int DefaultLogHeight = 56;
         public const int DefaultGridShare = 20;
@@ -553,7 +553,9 @@ namespace CadSectionTool.Core
     /// </summary>
     public static class SettingsWindowPolicy
     {
-        public const int MinTabWidth = 560;
+        // V3.58.0 起下限 670；V3.60.0 移除「界面布局」页后剩 7 个页签，
+        // 沿用 670 保证任意页签下 7 个标题完整可读、无滚动箭头，仍小于原固定 760 宽。
+        public const int MinTabWidth = 670;
         public const int MinTabHeight = 210;
         // V3.28.1 全界面真实窗体渲染实测：AutoScaleMode.Font 之后控件按字体放大约 1.166 倍，
         // 设计时 700px 宽的多行说明会变成 817px、设计时 400px 高的说明会落到 567px。

@@ -137,6 +137,15 @@ namespace FullUiProbe
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // --layout-stress：全 UI 文本布局压力体检（默认态 + 长文本态 + 各页签 + 启用态）。
+            if (args.Length > 1 && args[1] == "--layout-stress")
+                return LayoutStressMode();
+
+            // --cad-host：按 MainPaletteHost 的真实 PaletteSet→UserControl→Form 承载链离屏渲染，
+            // 与真机 CAD 内主工作台同条件（96 DPI 字体锁定 / AutoScaleMode=None / 客户区取景）。
+            if (args.Length > 1 && args[1] == "--cad-host")
+                return CadHostMode();
+
             // --tutorial：只渲染「图文操作手册」用的实例窗口。与审计模式分开，
             // 避免教学态注入的示例数据影响 35 张审计图的口径与门禁结论。
             if (args.Length > 1 && args[1] == "--tutorial")
@@ -216,7 +225,7 @@ namespace FullUiProbe
             Handle("geology", () => new GeologyManagerForm(), TabVariants);
 
             // ---- 5 交点数据编辑 ----
-            Handle("profile_editor", () => new ProfileDataEditorForm(data), null);
+            Handle("profile_editor", () => new ProfileDataEditorForm(data), ProfileEditorSortVariants);
 
             // ---- 6 添加点 / 批量调整（剖面数据编辑器的子窗体）----
             Handle("add_point", () => new AddPointForm(), null);
@@ -1014,6 +1023,7 @@ namespace FullUiProbe
                 Rep.AppendLine("");
                 Rep.AppendLine("FORM tag=" + tag + " type=" + f.GetType().FullName +
                                " text=" + f.Text + " size=" + f.Width + "x" + f.Height);
+                Rep.AppendLine(HostParityLine(f, tag, "StandaloneForm"));
                 Shot(f, tag);
                 Audit(f, tag);
                 if (variants != null) variants(f, tag);
@@ -1027,6 +1037,107 @@ namespace FullUiProbe
             finally
             {
                 try { if (f != null) { f.Hide(); f.Dispose(); } } catch { }
+            }
+        }
+
+        /// <summary>
+        /// V3.57.0 · 双击表头列排序离屏实测：真实调用 ProfileDataEditorForm 的列头双击处理器，
+        /// 验证三态循环、SortGlyphDirection、视图排序不改物理数据、0 高程过滤叠加。
+        /// </summary>
+        private static void ProfileEditorSortVariants(Form f, string tag)
+        {
+            const string p = "SORT_V357";
+            try
+            {
+                Type t = f.GetType();
+                FieldInfo gridField = t.GetField("dgvPoints", BindingFlags.Instance | BindingFlags.NonPublic);
+                MethodInfo handler = t.GetMethod("DgvPoints_ColumnHeaderMouseDoubleClick",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                PropertyInfo resultProp = t.GetProperty("ResultData");
+                FieldInfo chkField = t.GetField("chkHideZeroElevation", BindingFlags.Instance | BindingFlags.NonPublic);
+                FieldInfo statsField = t.GetField("lblStats", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (gridField == null || handler == null || resultProp == null || chkField == null || statsField == null)
+                    throw new InvalidOperationException("排序接线字段或方法缺失");
+
+                var grid = (DataGridView)gridField.GetValue(f);
+                var result = (SectionData)resultProp.GetValue(f);
+                var chk = (CheckBox)chkField.GetValue(f);
+                var stats = (Label)statsField.GetValue(f);
+                var physical = new List<SectionPoint>(result.Points);
+
+                bool allProgrammatic = grid.Columns.Count == 12 &&
+                    grid.Columns.Cast<DataGridViewColumn>().All(c => c.SortMode == DataGridViewColumnSortMode.Programmatic);
+                if (!allProgrammatic) throw new InvalidOperationException("列 SortMode 非 Programmatic");
+                if (!stats.Text.Contains("双击表头")) throw new InvalidOperationException("统计栏缺排序提示");
+
+                Action<int> dbl = col =>
+                {
+                    var ev = new DataGridViewCellMouseEventArgs(col, -1, 10, 10,
+                        new MouseEventArgs(MouseButtons.Left, 2, 10, 10, 0));
+                    handler.Invoke(f, new object[] { grid, ev });
+                    Application.DoEvents();
+                };
+                Func<int, double> firstVal = col =>
+                {
+                    var pt = grid.Rows[0].DataBoundItem as SectionPoint;
+                    if (pt == null) throw new InvalidOperationException("首行未绑定 SectionPoint");
+                    switch (col)
+                    {
+                        case 1: return pt.Distance;
+                        case 2: return pt.Elevation;
+                        default: throw new InvalidOperationException("未覆盖列 " + col);
+                    }
+                };
+
+                double minElev = physical.Min(x => x.Elevation);
+                double maxElev = physical.Max(x => x.Elevation);
+
+                dbl(2);
+                if (grid.Columns[2].HeaderCell.SortGlyphDirection != SortOrder.Ascending ||
+                    Math.Abs(firstVal(2) - minElev) > 1e-9)
+                    throw new InvalidOperationException("高程升序失败");
+
+                dbl(2);
+                if (grid.Columns[2].HeaderCell.SortGlyphDirection != SortOrder.Descending ||
+                    Math.Abs(firstVal(2) - maxElev) > 1e-9)
+                    throw new InvalidOperationException("高程降序失败");
+
+                dbl(2);
+                if (grid.Columns[2].HeaderCell.SortGlyphDirection != SortOrder.None ||
+                    grid.Columns.Cast<DataGridViewColumn>().Any(c => c.HeaderCell.SortGlyphDirection != SortOrder.None) ||
+                    Math.Abs(firstVal(1) - physical[0].Distance) > 1e-9)
+                    throw new InvalidOperationException("三态恢复默认失败");
+
+                dbl(7);
+                if (grid.Columns[7].HeaderCell.SortGlyphDirection != SortOrder.Ascending ||
+                    grid.Columns[2].HeaderCell.SortGlyphDirection != SortOrder.None)
+                    throw new InvalidOperationException("换列箭头切换失败");
+
+                chk.Checked = true;
+                Application.DoEvents();
+                dbl(2);
+                var visible = grid.Rows.Cast<DataGridViewRow>()
+                    .Where(r => r.Visible && r.DataBoundItem is SectionPoint)
+                    .Select(r => (SectionPoint)r.DataBoundItem).ToList();
+                for (int i = 1; i < visible.Count; i++)
+                    if (visible[i].Elevation < visible[i - 1].Elevation - 1e-9)
+                        throw new InvalidOperationException("0高程过滤叠加排序后行序异常");
+
+                if (result.Points.Count != physical.Count)
+                    throw new InvalidOperationException("物理点数变化");
+                for (int i = 0; i < physical.Count; i++)
+                    if (!ReferenceEquals(result.Points[i], physical[i]))
+                        throw new InvalidOperationException("物理点序被改动 index=" + i);
+
+                Rep.AppendLine(p + " PASS cols=" + grid.Columns.Count +
+                               " visible=" + visible.Count + " physical=" + physical.Count);
+            }
+            catch (Exception ex)
+            {
+                _auditFail++;
+                string msg = ex.GetType().Name + ": " + ex.Message;
+                Rep.AppendLine(p + " FAIL " + msg);
+                Problems.Add(tag + " 双击表头排序实测失败 " + msg);
             }
         }
 
@@ -1288,6 +1399,342 @@ namespace FullUiProbe
             string t = (c.Text ?? "").Replace("\n", " ").Replace("\r", " ");
             if (t.Length > 18) t = t.Substring(0, 18);
             return n + "[" + t + "]";
+        }
+
+        /// <summary>
+        /// V3.60.0 · 渲染条件对账行：把离屏窗体的实际缩放/字体/底色策略写入报告，
+        /// 便于与 CAD 内同窗体逐项核对，避免把环境差异误判为源码坐标缺陷。
+        /// </summary>
+        private static string HostParityLine(Form f, string tag, string hostMode)
+        {
+            System.Drawing.Font sample = null;
+            Action<Control> walk = null;
+            walk = c =>
+            {
+                if (sample == null && c.Font != null && c.Controls.Count == 0) sample = c.Font;
+                foreach (Control ch in c.Controls) walk(ch);
+            };
+            walk(f);
+            string fontUnit = sample == null ? "?" : sample.Unit.ToString();
+            string fontSpec = sample == null ? "?" : sample.Name + "/" + sample.SizeInPoints.ToString("0.##") + "pt";
+            bool pixelLocked = sample != null && sample.Unit == GraphicsUnit.Pixel;
+            return "HOST_PARITY tag=" + tag + " mode=" + hostMode +
+                   " autoScale=" + f.AutoScaleMode +
+                   " autoScaleDim=" + f.AutoScaleDimensions.Width.ToString("0.##") + "x" +
+                   f.AutoScaleDimensions.Height.ToString("0.##") +
+                   " fontUnit=" + fontUnit + " font=" + fontSpec +
+                   " pixelLocked=" + pixelLocked +
+                   " backColor=" + f.BackColor.ToArgb().ToString("X8") +
+                   " min=" + f.MinimumSize.Width + "x" + f.MinimumSize.Height +
+                   " size=" + f.Width + "x" + f.Height;
+        }
+
+        /// <summary>
+        /// V3.60.0 · CAD 宿主同条件离屏渲染入口。
+        /// 完全复刻 MainPaletteHost.cs:140-162 的承载链：
+        /// PaletteSet 客户区 → UserControl(AutoScaleMode=None, Surface 底色, MinimumSize=Empty)
+        /// → MainPaletteForm(TopLevel=false, Border=None, Dock=Fill, PrepareForPaletteHost)
+        /// → _host.Resize 驱动 FitToHostClientSize；按客户区无标题栏取景，与 CAD 内逐像素同条件。
+        /// </summary>
+        private static int CadHostMode()
+        {
+            string dir = Path.Combine(_out, "cad_host");
+            Directory.CreateDirectory(dir);
+            Rep.AppendLine("=== V3.60.0 CAD 宿主同条件离屏渲染 ===");
+            Rep.AppendLine("生成时间=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            Rep.AppendLine("宿主链=MainPaletteHost.cs:140-162（PrepareForPaletteHost + LockFontsToBaselinePixels + FitToHostClientSize）");
+            Rep.AppendLine("取景=UserControl 客户区 DrawToBitmap（无标题栏 chrome，与 CAD PaletteSet 客户区同口径）");
+
+            try
+            {
+                var svcAudit = CadSectionTool.Services.SettingsService.Instance;
+                string userCfg = svcAudit.ConfigFilePath;
+                string auditCfg = Path.Combine(dir, "audit_settings.json");
+                if (!string.IsNullOrEmpty(userCfg) && File.Exists(userCfg))
+                    File.Copy(userCfg, auditCfg, true);
+                svcAudit.ConfigFilePath = auditCfg;
+                Rep.AppendLine("SETTINGS_ISOLATION=审计态写入 " + auditCfg + "（不改动本机个人设置）");
+            }
+            catch (Exception ex)
+            {
+                Rep.AppendLine("SETTINGS_ISOLATION_FAIL " + ex.GetType().Name + " " + ex.Message);
+                File.WriteAllText(Path.Combine(dir, "cad_host_report.txt"), Rep.ToString(), new UTF8Encoding(false));
+                Console.Error.WriteLine("FATAL: 配置隔离失败，拒绝继续渲染（避免污染用户设置）: " + ex);
+                Environment.Exit(3);
+            }
+
+            SeedGeology();
+            var sizes = new[]
+            {
+                Tuple.Create("w400_h814", 400, 814),
+                Tuple.Create("w420_h814", 420, 814),
+                Tuple.Create("w460_h814", 460, 814),
+                Tuple.Create("w490_h814", 490, 814),
+                Tuple.Create("w490_h906", 490, 906),
+                Tuple.Create("w490_h1040", 490, 1040),
+                Tuple.Create("w560_h814", 560, 814)
+            };
+
+            var hostRep = new StringBuilder();
+            int fail = 0, png = 0;
+            foreach (var sz in sizes)
+            {
+                Form shell = null;
+                try
+                {
+                    MainPaletteForm view = new MainPaletteForm();
+                    view.TopLevel = false;
+                    view.FormBorderStyle = FormBorderStyle.None;
+                    view.Dock = DockStyle.Fill;
+                    view.PrepareForPaletteHost();
+
+                    UserControl host = new UserControl
+                    {
+                        Dock = DockStyle.Fill,
+                        AutoScaleMode = AutoScaleMode.None,
+                        BackColor = UiDesignTokens.Surface,
+                        Margin = Padding.Empty,
+                        MinimumSize = Size.Empty
+                    };
+                    host.Controls.Add(view);
+
+                    shell = new Form
+                    {
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-3000, -3000),
+                        ShowInTaskbar = false,
+                        FormBorderStyle = FormBorderStyle.None,
+                        AutoScaleMode = AutoScaleMode.None,
+                        BackColor = UiDesignTokens.Surface,
+                        MinimumSize = Size.Empty
+                    };
+                    shell.Controls.Add(host);
+                    shell.ClientSize = new Size(sz.Item2, sz.Item3);
+                    host.Resize += (s, e) => view.FitToHostClientSize(host.ClientSize);
+                    view.Visible = true;
+                    shell.Show();
+                    Application.DoEvents();
+                    view.FitToHostClientSize(host.ClientSize);
+                    view.Invalidate(true);
+                    Application.DoEvents();
+                    view.PerformLayout();
+                    Application.DoEvents();
+
+                    bool hostOk = view.AutoScaleMode == AutoScaleMode.None &&
+                                  view.MinimumSize == Size.Empty &&
+                                  view.ClientSize == host.ClientSize &&
+                                  view.BackColor == UiDesignTokens.Surface &&
+                                  host.AutoScaleMode == AutoScaleMode.None;
+                    string parity = HostParityLine(view, "main_palette_host_" + sz.Item1, "PaletteSetHost");
+                    Rep.AppendLine(parity);
+                    Rep.AppendLine("HOST_FIT tag=" + sz.Item1 + " expected=" + sz.Item2 + "x" + sz.Item3 +
+                                   " host=" + host.ClientSize.Width + "x" + host.ClientSize.Height +
+                                   " view=" + view.ClientSize.Width + "x" + view.ClientSize.Height +
+                                   " ok=" + hostOk);
+                    if (!hostOk) { fail++; Problems.Add("CAD 宿主条件不一致 " + sz.Item1); }
+
+                    string pngPath = Path.Combine(dir, "main_palette_host_" + sz.Item1 + ".png");
+                    // 由顶层无边框 shell 取景：与原 Shot() 同路径递归绘制子控件树，
+                    // Border=None 下 shell 整窗即宿主客户区，无标题栏 chrome。
+                    using (var bmp = new Bitmap(shell.Width, shell.Height))
+                    {
+                        shell.DrawToBitmap(bmp, new Rectangle(0, 0, shell.Width, shell.Height));
+                        Color bg = UiDesignTokens.Surface;
+                        int ink = 0;
+                        for (int yy = 0; yy < bmp.Height; yy += 4)
+                            for (int xx = 0; xx < bmp.Width; xx += 4)
+                            {
+                                Color p = bmp.GetPixel(xx, yy);
+                                if (Math.Abs(p.R - bg.R) + Math.Abs(p.G - bg.G) + Math.Abs(p.B - bg.B) > 24)
+                                    ink++;
+                            }
+                        Rep.AppendLine("HOST_INK tag=" + sz.Item1 + " pixels=" + ink);
+                        if (ink < 200) { fail++; Problems.Add("CAD 宿主渲染疑似空白 " + sz.Item1); }
+                        bmp.Save(pngPath, ImageFormat.Png);
+                    }
+                    png++;
+                    LayoutStress.Check(view, "main_palette_host", sz.Item1, hostRep);
+                }
+                catch (Exception ex)
+                {
+                    fail++;
+                    Rep.AppendLine("CAD_HOST_FAIL tag=" + sz.Item1 + " " + ex.GetType().Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    try { if (shell != null) { shell.Hide(); shell.Dispose(); } } catch { }
+                }
+            }
+
+            string stressText = hostRep.ToString();
+            int issue = 0;
+            foreach (string line in stressText.Split('\n'))
+                if (line.Contains("ISSUE")) issue++;
+            File.WriteAllText(Path.Combine(dir, "cad_host_layout_stress.txt"), stressText, new UTF8Encoding(false));
+            Rep.AppendLine("CAD_HOST_PNG=" + png + " FAIL=" + fail + " STRESS_ISSUE=" + issue);
+            File.WriteAllText(Path.Combine(dir, "cad_host_report.txt"), Rep.ToString(), new UTF8Encoding(false));
+            Console.WriteLine("CAD_HOST_DONE PNG=" + png + " FAIL=" + fail + " STRESS_ISSUE=" + issue);
+            return (fail == 0 && issue == 0 && png == sizes.Length) ? 0 : 1;
+        }
+
+        /// <summary>全 UI 文本布局压力体检入口：真实 Form 逐页签、默认态与长文本态测量。</summary>
+        private static int LayoutStressMode()
+        {
+            var rep = new StringBuilder();
+            rep.AppendLine("=== 全 UI 文本布局压力体检 ===");
+            rep.AppendLine("生成时间=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            rep.AppendLine("口径=产品真实 Form 源码 + 真实 GDI+ TextRenderer 测量；离屏、不抢键鼠");
+            try
+            {
+                var svc = CadSectionTool.Services.SettingsService.Instance;
+                string auditCfg = Path.Combine(_out, "stress_settings.json");
+                if (!string.IsNullOrEmpty(svc.ConfigFilePath) && File.Exists(svc.ConfigFilePath))
+                    File.Copy(svc.ConfigFilePath, auditCfg, true);
+                svc.ConfigFilePath = auditCfg;
+            }
+            catch (Exception ex)
+            {
+                rep.AppendLine("SETTINGS_ISOLATION_FAIL " + ex.Message);
+                File.WriteAllText(Path.Combine(_out, "layout_stress_report.txt"), rep.ToString(), new UTF8Encoding(false));
+                return 3;
+            }
+
+            SeedGeology();
+            SectionData data = MakeData();
+            PreflightReport preflight = MakePreflight();
+
+            var cases = new List<Tuple<string, Func<Form>>>
+            {
+                Tuple.Create<string, Func<Form>>("main_palette", () => new MainPaletteForm()),
+                Tuple.Create<string, Func<Form>>("settings", () => new SettingsForm(null)),
+                Tuple.Create<string, Func<Form>>("preview", () => new PreviewForm(data)),
+                Tuple.Create<string, Func<Form>>("geology", () => new GeologyManagerForm()),
+                Tuple.Create<string, Func<Form>>("profile_editor", () => new ProfileDataEditorForm(data)),
+                Tuple.Create<string, Func<Form>>("add_point", () => new AddPointForm()),
+                Tuple.Create<string, Func<Form>>("batch_adjust", () => new BatchAdjustForm()),
+                Tuple.Create<string, Func<Form>>("edit_data", () => new EditDataForm(data, ObjectId.Null)),
+                Tuple.Create<string, Func<Form>>("batch", () => new BatchForm()),
+                Tuple.Create<string, Func<Form>>("batch_progress", () => new BatchProgressForm()),
+                Tuple.Create<string, Func<Form>>("collection_options", () => new CollectionOptionsForm()),
+                Tuple.Create<string, Func<Form>>("preflight_report", () => new PreflightReportForm(preflight)),
+            };
+
+            // 常见状态：比例合理性命中全部 6 类提示时，检查提示区是否垂直截断
+            try
+            {
+                var svcExt = CadSectionTool.Services.SettingsService.Instance;
+                int oldX = svcExt.Current.HorizontalScale, oldY = svcExt.Current.VerticalScale;
+                svcExt.Current.HorizontalScale = 1333;
+                svcExt.Current.VerticalScale = 117;
+                using (Form sf = new SettingsForm(null))
+                {
+                    sf.StartPosition = FormStartPosition.Manual;
+                    sf.Location = new Point(-3000, -3000);
+                    sf.ShowInTaskbar = false;
+                    sf.Show();
+                    Application.DoEvents();
+                    var cbs = new List<CheckBox>();
+                    Action<Control> walk = null;
+                    walk = c => { if (c is CheckBox cb) cbs.Add(cb); foreach (Control ch in c.Controls) walk(ch); };
+                    walk(sf);
+                    foreach (CheckBox cb in cbs)
+                        if (cb.Text != null && cb.Text.Contains("边坡 / 滑坡稳定性剖面")) cb.Checked = true;
+                    foreach (TabControl tc in sf.Controls.OfType<TabControl>())
+                        foreach (TabPage tp in tc.TabPages)
+                            if (tp.Text == "图名与比例尺") tc.SelectedTab = tp;
+                    Application.DoEvents();
+                    LayoutStress.Check(sf, "settings", "advisory6", rep);
+                }
+                svcExt.Current.HorizontalScale = oldX;
+                svcExt.Current.VerticalScale = oldY;
+            }
+            catch (Exception ex)
+            {
+                rep.AppendLine("STRESS_EXCEPTION tag=settings phase=advisory6 " + ex.Message);
+            }
+
+            int fail = 0;
+            foreach (var item in cases)
+            {
+                Form f = null;
+                try
+                {
+                    f = item.Item2();
+                    f.StartPosition = FormStartPosition.Manual;
+                    f.Location = new Point(-3000, -3000);
+                    f.ShowInTaskbar = false;
+                    f.Show();
+                    Application.DoEvents();
+                    f.PerformLayout();
+                    Application.DoEvents();
+
+                    rep.AppendLine("");
+                    rep.AppendLine("FORM tag=" + item.Item1 + " size=" + f.Width + "x" + f.Height);
+                    LayoutStress.Check(f, item.Item1, "default", rep);
+
+                    if (item.Item1 == "main_palette")
+                    {
+                        foreach (int w in new[] { 400, 420, 460, 560 })
+                        {
+                            ResizePalette(f, w, 814);
+                            LayoutStress.Check(f, item.Item1, "w" + w, rep);
+                        }
+                        foreach (int h in new[] { 814, 906, 1040 })
+                        {
+                            ResizePalette(f, 490, h);
+                            LayoutStress.Check(f, item.Item1, "h" + h, rep);
+                        }
+                        ResizePalette(f, 490, 814);
+                    }
+
+                    var tabs = new List<TabControl>();
+                    Action<Control> collectTabs = null;
+                    collectTabs = c =>
+                    {
+                        if (c is TabControl tc) tabs.Add(tc);
+                        foreach (Control ch in c.Controls) collectTabs(ch);
+                    };
+                    collectTabs(f);
+                    foreach (TabControl tc in tabs)
+                    {
+                        foreach (TabPage tp in tc.TabPages)
+                        {
+                            tc.SelectedTab = tp;
+                            Application.DoEvents();
+                            LayoutStress.Check(f, item.Item1, "tab:" + tp.Text, rep);
+                        }
+                    }
+
+                    var restore = LayoutStress.InjectLongText(f);
+                    Application.DoEvents();
+                    LayoutStress.Check(f, item.Item1, "longtext", rep);
+                    foreach (TabControl tc in tabs)
+                    {
+                        foreach (TabPage tp in tc.TabPages)
+                        {
+                            tc.SelectedTab = tp;
+                            Application.DoEvents();
+                            LayoutStress.Check(f, item.Item1, "longtext-tab:" + tp.Text, rep);
+                        }
+                    }
+                    restore();
+                }
+                catch (Exception ex)
+                {
+                    fail++;
+                    rep.AppendLine("STRESS_EXCEPTION tag=" + item.Item1 + " " + ex.GetType().Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    try { if (f != null) { f.Hide(); f.Dispose(); } } catch { }
+                }
+            }
+
+            rep.AppendLine("");
+            rep.AppendLine("STRESS_FORMS=" + cases.Count + " EXCEPTIONS=" + fail);
+            File.WriteAllText(Path.Combine(_out, "layout_stress_report.txt"), rep.ToString(), new UTF8Encoding(false));
+            Console.WriteLine("LAYOUT_STRESS_DONE FORMS=" + cases.Count + " EXCEPTIONS=" + fail);
+            return fail == 0 ? 0 : 1;
         }
     }
 }

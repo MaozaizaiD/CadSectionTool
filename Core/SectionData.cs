@@ -784,11 +784,16 @@ namespace CadSectionTool.Core
             if (double.IsNaN(span) || double.IsInfinity(span) || span <= 0)
                 span = MinAbsHeight / FocusMinRatio;
 
-            // 没有世界坐标的老数据：剖面图按里程当 X 画，双击就定位到里程处。
-            bool noWorldXY = Math.Abs(point.Position.X) < 1e-9 &&
-                             Math.Abs(point.Position.Y) < 1e-9;
-            double centerX = noWorldXY ? point.Distance : point.Position.X;
-            double centerY = noWorldXY ? 0.0 : point.Position.Y;
+            // V3.56.0 · 没有世界坐标（或坐标非有限）的数据：剖面图按里程当 X 画，双击定位到里程处。
+            // 非有限坐标必须在此拦截，否则 NaN 会通过 Math.Max(NaN, focusMin) 污染整个视窗。
+            double rawX = point.Position.X;
+            double rawY = point.Position.Y;
+            bool xyFinite = IsFinite(rawX) && IsFinite(rawY);
+            bool noWorldXY = !xyFinite ||
+                             (Math.Abs(rawX) < 1e-9 && Math.Abs(rawY) < 1e-9);
+            double centerX = noWorldXY ? point.Distance : rawX;
+            double centerY = noWorldXY ? 0.0 : rawY;
+            if (!IsFinite(centerX) || !IsFinite(centerY)) return null;
 
             // 1) 局部邻域包围盒（与中心同口径：老数据用里程当 X）
             double minX = centerX, maxX = centerX, minY = centerY, maxY = centerY;
@@ -803,6 +808,7 @@ namespace CadSectionTool.Core
                     if (q == null) continue;
                     double qx = noWorldXY ? q.Distance : q.Position.X;
                     double qy = noWorldXY ? 0.0 : q.Position.Y;
+                    if (!IsFinite(qx) || !IsFinite(qy)) continue;
                     if (qx < minX) minX = qx;
                     if (qx > maxX) maxX = qx;
                     if (qy < minY) minY = qy;
@@ -836,13 +842,21 @@ namespace CadSectionTool.Core
                 height = Math.Min(maxH, Math.Max(minH, currentHeight));
             }
 
+            double width = height * aspect;
+            if (!IsPositiveFinite(height) || !IsPositiveFinite(width)) return null;
+
             return new PlanZoomView
             {
                 CenterX = centerX,
                 CenterY = centerY,
                 Height = height,
-                Width = height * aspect
+                Width = width
             };
+        }
+
+        private static bool IsFinite(double v)
+        {
+            return !double.IsNaN(v) && !double.IsInfinity(v);
         }
 
         private static bool IsPositiveFinite(double v)

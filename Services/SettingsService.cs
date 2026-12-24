@@ -23,6 +23,8 @@ namespace CadSectionTool.Services
         // 会话把「最后一次出图时的版本」记下来，之后只要版本变了，
         // 状态栏就明确提示图面仍是旧设置，而不是悄悄沿用旧图。
         private int _settingsVersion;
+        // V3.56.0 · 坏文件告警去重（不更新有效配置签名，用户修复文件后仍能自动重载）。
+        private string _lastBadFileSignature;
 
         public int Version { get { lock (_lockObj) { return _settingsVersion; } } }
 
@@ -237,7 +239,12 @@ namespace CadSectionTool.Services
                 ProfileStyleSettings draft;
                 if (!TryLoadDraft(_configFilePath, out draft) || draft == null)
                 {
-                    Utils.Logger.Warning("外部配置变更未能解析，保留当前内存设置：" + _configFilePath);
+                    string badSig = ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + length;
+                    if (_lastBadFileSignature != badSig)
+                    {
+                        _lastBadFileSignature = badSig;
+                        Utils.Logger.Warning("外部配置变更未能解析，保留当前内存设置：" + _configFilePath);
+                    }
                     return false;
                 }
 
@@ -245,6 +252,7 @@ namespace CadSectionTool.Services
                 _signatureTicks = ticks;
                 _signatureLength = length;
                 _signatureValid = true;
+                _lastBadFileSignature = null;
                 Utils.Logger.Info("检测到外部配置变更，已就地重载设置。");
                 OnSettingsChanged();
                 return true;
@@ -563,10 +571,8 @@ namespace CadSectionTool.Services
                 sw.WriteLine($"  \"ProfileNumber\": \"{EscapeJson(s.ProfileNumber)}\",");
                 sw.WriteLine($"  \"ElevationDatum\": \"{EscapeJson(s.ElevationDatum)}\",");
                 sw.WriteLine($"  \"ElevationDatumEnabled\": {s.ElevationDatumEnabled.ToString().ToLower()},");
-                // V3.20.6：界面布局三项逐项落盘，缺一都会导致用户调过的尺寸重开后静默回落。
-                sw.WriteLine($"  \"DataGridHeight\": {s.DataGridHeight.ToString(CultureInfo.InvariantCulture)},");
-                sw.WriteLine($"  \"LogPanelHeight\": {s.LogPanelHeight.ToString(CultureInfo.InvariantCulture)},");
-                sw.WriteLine($"  \"GridSharePercent\": {s.GridSharePercent.ToString(CultureInfo.InvariantCulture)},");
+                // V3.60.0 · 补齐 UseLegacySegmentScan 持久化（CFG-002 往返保真暴露的旧缺口）。
+                sw.WriteLine($"  \"UseLegacySegmentScan\": {s.UseLegacySegmentScan.ToString().ToLower()},");
                 sw.WriteLine($"  \"ChartTitlePosition\": {s.ChartTitlePosition.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"ScaleSpecPosition\": {s.ScaleSpecPosition.ToString(CultureInfo.InvariantCulture)},");
                 sw.WriteLine($"  \"ScaleSpecStyle\": {s.ScaleSpecStyle.ToString(CultureInfo.InvariantCulture)},");
@@ -602,9 +608,55 @@ namespace CadSectionTool.Services
         /// 简单的JSON反序列化
         /// 容错性较差，仅用于简单配置
         /// </summary>
+        /// <summary>
+        /// V3.56.0 · 手写 JSON 结构完整性校验（括号配平 + 字符串引号闭合）。
+        /// 逐字段容错的前提是文件结构合法：截断文件不得被当作有效配置解析。
+        /// </summary>
+        private static bool IsWellFormedJson(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return false;
+            var stack = new System.Collections.Generic.Stack<char>();
+            bool inString = false, escaped = false, started = false, closedRoot = false;
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (inString)
+                {
+                    if (escaped) { escaped = false; continue; }
+                    if (c == '\\') { escaped = true; continue; }
+                    if (c == '"') inString = false;
+                    continue;
+                }
+                if (char.IsWhiteSpace(c)) continue;
+                if (!started)
+                {
+                    if (c != '{') return false;
+                    started = true;
+                }
+                if (c == '"') { inString = true; continue; }
+                if (c == '{' || c == '[') { stack.Push(c); continue; }
+                if (c == '}' || c == ']')
+                {
+                    char want = c == '}' ? '{' : '[';
+                    if (stack.Count == 0 || stack.Peek() != want) return false;
+                    stack.Pop();
+                    if (stack.Count == 0) closedRoot = true;
+                    continue;
+                }
+                if (closedRoot) return false;
+            }
+            return started && closedRoot && !inString && !escaped && stack.Count == 0;
+        }
+
         private ProfileStyleSettings DeserializeFromJson(string json)
         {
-            // 逐字段容错：某个字段坏了只保留该项默认值，不再让整份配置回退，
+            // V3.56.0 · 先做结构校验，截断/未闭合 JSON 一律拒绝，绝不让半截值覆盖用户设置。
+            if (!IsWellFormedJson(json))
+            {
+                Utils.Logger.Error("配置文件 JSON 结构不完整或引号未闭合，已拒绝解析（保留当前内存设置）。");
+                return null;
+            }
+            // 逐字段容错：某个字段坏了只保留该项默认值，不再让整份配置回退、
             // 也不会因一个手改过的数字把用户全部设置丢掉。
             ProfileStyleSettings s = new ProfileStyleSettings();
             try
@@ -713,6 +765,7 @@ namespace CadSectionTool.Services
                         case "ProfileNumber": s.ProfileNumber = ParseString(val, s.ProfileNumber); break;
                         case "ElevationDatum": s.ElevationDatum = ParseString(val, s.ElevationDatum); break;
                         case "ElevationDatumEnabled": s.ElevationDatumEnabled = ParseBool(val, s.ElevationDatumEnabled); break;
+                        case "UseLegacySegmentScan": s.UseLegacySegmentScan = ParseBool(val, s.UseLegacySegmentScan); break;
                         case "ChartTitlePosition": s.ChartTitlePosition = ParseInt(val, s.ChartTitlePosition); break;
                         case "ScaleSpecPosition": s.ScaleSpecPosition = ParseInt(val, s.ScaleSpecPosition); break;
                         case "ScaleSpecStyle": s.ScaleSpecStyle = ParseInt(val, s.ScaleSpecStyle); break;
@@ -723,9 +776,6 @@ namespace CadSectionTool.Services
                         case "ScaleSpecLayer": s.ScaleSpecLayer = ParseString(val, s.ScaleSpecLayer); break;
                         case "RulerRangeAuto": s.RulerRangeAuto = ParseBool(val, s.RulerRangeAuto); break;
                         case "RulerAutoMigrated": s.RulerAutoMigrated = ParseBool(val, s.RulerAutoMigrated); break;
-                        case "DataGridHeight": s.DataGridHeight = ParseInt(val, s.DataGridHeight); break;
-                        case "LogPanelHeight": s.LogPanelHeight = ParseInt(val, s.LogPanelHeight); break;
-                        case "GridSharePercent": s.GridSharePercent = ParseInt(val, s.GridSharePercent); break;
                         case "RulerMinElevationText": s.RulerMinElevationText = ParseString(val, s.RulerMinElevationText); break;
                         case "RulerMaxElevationText": s.RulerMaxElevationText = ParseString(val, s.RulerMaxElevationText); break;
                         // V3.21.0：标尺精度三项容错读取，缺字段时回落出厂 10 / 整数。
@@ -758,7 +808,8 @@ namespace CadSectionTool.Services
             catch (Exception ex)
             {
                 Utils.Logger.Error($"反序列化配置失败：{ex.Message}", ex);
-                return s;
+                // V3.56.0 · 异常时返回 null，不把部分填充对象冒充有效配置。
+                return null;
             }
         }
 
