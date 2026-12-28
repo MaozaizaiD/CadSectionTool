@@ -2145,11 +2145,14 @@ namespace CadSectionTool.Commands
                 (ZeroElevationMode)options.ZeroElevationMode);
             progress.Finish();
             // V3.41.0 / G-15：异常/取消/嵌套截断统一走完整性决策，不再一律称"采集完成"。
+            // V366 / P0-1：Complete=false 必须硬阻断（返回 null），交给出图闸门与调用方拒绝落账。
             bool nestedTruncated = QpRuntime.LastScan != null && QpRuntime.LastScan.NestedTruncated;
             CadSectionTool.Core.CollectionCompletenessDecision completeness =
                 CadSectionTool.Core.CollectionCompleteness.Decide(
-                    points.Count, progress.Cancelled, interpreter.LastHadError, nestedTruncated);
+                    points == null ? 0 : points.Count, progress.Cancelled, interpreter.LastHadError, nestedTruncated);
+            if (QpRuntime.LastScan != null) QpRuntime.LastScan.Completeness = completeness;
             message = "QP 链" + completeness.Message;
+            if (!completeness.Complete) return null;
             return points;
         }
 

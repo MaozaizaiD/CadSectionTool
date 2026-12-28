@@ -99,7 +99,8 @@ namespace CadSectionTool.Core
             QpRuntime.LastScan = new ScanStats
             {
                 UcsOriginZ = ucsFrame.Origin[2],
-                UcsRotated = !ucsFrame.IsWorld()
+                UcsRotated = !ucsFrame.IsWorld(),
+                DocId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId()
             };
 
             // Legacy / 单位未识别时与定稿版 planScale/1000.0 逐位相等。
@@ -901,7 +902,19 @@ namespace CadSectionTool.Core
                 {
                     curve.IntersectWith(sl, (Intersect)extOption, eplPt, IntPtr.Zero, IntPtr.Zero);
                 }
-                catch { continue; }
+                catch (Autodesk.AutoCAD.Runtime.Exception ex)
+                {
+                    // V366 / C-P1-4 · 实体级求交异常不再空吞：记录 Handle/ErrorStatus 并纳入完整性决策。
+                    string handle = "<unknown>";
+                    try { handle = ent.Handle.ToString(); }
+                    catch (System.Exception ignoredEx)
+                    { Utils.Logger.Debug(Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
+                    if (QpRuntime.LastScan != null) QpRuntime.LastScan.GeometryErrorCount++;
+                    LastHadError = true;
+                    Utils.Logger.Warning("等高线求交异常已跳过 Handle=" + handle +
+                        " ErrorStatus=" + ex.ErrorStatus + "：" + ex.Message);
+                    continue;
+                }
 
                 for (int fi = 0; fi < eplPt.Count; fi++)
                 {

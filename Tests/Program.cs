@@ -11516,6 +11516,66 @@ namespace CadSectionTool.UnitTests
                     !edit365.Contains("_profileLineId = profileLineId;") &&
                     edit365.Contains("EnsureCadContext()"));
             }
+
+            // ⑩ V366 · 几何真源与采集完整性决策（R2 / P0）
+            {
+                double from, to;
+                Check("V366 INV-1 弧长区间拒绝 NaN/Inf/零长与倒序",
+                    CadSectionTool.Core.CurveArcLengthPolicy.TryRange(5.0, 15.0, out from, out to) &&
+                    from == 5.0 && to == 15.0 &&
+                    !CadSectionTool.Core.CurveArcLengthPolicy.TryRange(double.NaN, 10.0, out from, out to) &&
+                    !CadSectionTool.Core.CurveArcLengthPolicy.TryRange(0.0, double.PositiveInfinity, out from, out to) &&
+                    !CadSectionTool.Core.CurveArcLengthPolicy.TryRange(10.0, 10.0, out from, out to) &&
+                    !CadSectionTool.Core.CurveArcLengthPolicy.TryRange(15.0, 5.0, out from, out to));
+                Check("V366 INV-2 弧长采样按 [StartParam 距离, EndParam 距离] 偏移",
+                    CadSectionTool.Core.CurveArcLengthPolicy.DistanceAt(5.0, 15.0, 0, 4) == 5.0 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.DistanceAt(5.0, 15.0, 2, 4) == 10.0 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.DistanceAt(5.0, 15.0, 4, 4) == 15.0 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.DistanceAt(5.0, 15.0, 0, 0) == 5.0);
+                Check("V366 INV-3 弧长采样步数保持上限 5000 与下限 2",
+                    CadSectionTool.Core.CurveArcLengthPolicy.StepCount(0) == 2 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.StepCount(50.0) == 200 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.StepCount(1e9) == 1000 &&
+                    CadSectionTool.Core.CurveArcLengthPolicy.StepCount(double.NaN) == 2);
+                var dErr = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, true, false);
+                var dCan = CadSectionTool.Core.CollectionCompleteness.Decide(12, true, false, false);
+                var dTru = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, true);
+                var dOk = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, false);
+                Check("V366 INV-4 完整性决策异常/取消/截断全部 Complete=false",
+                    !dErr.Complete && dErr.Severity == 2 &&
+                    !dCan.Complete && dCan.Severity == 1 &&
+                    !dTru.Complete && dTru.Severity == 1 &&
+                    dOk.Complete && dOk.Severity == 0);
+
+                string root366 = FindProjectRoot();
+                Func<string, string> Rd366 = rel => File.ReadAllText(Path.Combine(root366, rel));
+                string cmd366 = Rd366("Commands/SectionToolCommand.cs");
+                string gate366 = Rd366("Core/QpPreflightGate.cs");
+                string interp366 = Rd366("Core/VbaInterpreter.cs");
+                string mgr366 = Rd366("Core/ProfileLineManager.cs");
+                string scan366 = Rd366("Core/QpCollectionScanner.cs");
+                Check("V366 INV-5 CollectVbaPoints 消费 Complete=false 硬阻断并返回 null",
+                    cmd366.Contains("if (!completeness.Complete) return null;") &&
+                    cmd366.Contains("QpRuntime.LastScan.Completeness = completeness;") &&
+                    cmd366.Contains("points == null ? 0 : points.Count"));
+                Check("V366 INV-6 出图闸门无条件阻断不完整采集且 UCS 旋转不漏报",
+                    gate366.Contains("if (scanForActiveDoc && scan.Completeness != null && !scan.Completeness.Complete)") &&
+                    gate366.Contains("input.UcsRotated = stats.UcsRotated;") &&
+                    gate366.Contains("stats.DocId, CadSectionTool.Commands.SectionToolCommand.ActiveDocId()") &&
+                    scan366.Contains("public string DocId = \"\";"));
+                Check("V366 INV-7 实体级求交异常记录 Handle/ErrorStatus 并进入 LastHadError",
+                    interp366.Contains("catch (Autodesk.AutoCAD.Runtime.Exception ex)") &&
+                    interp366.Contains("QpRuntime.LastScan.GeometryErrorCount++") &&
+                    interp366.Contains("LastHadError = true;") &&
+                    interp366.Contains("ErrorStatus=") &&
+                    interp366.Contains("DocId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId()"));
+                Check("V366 INV-8 弧长采样按真实区间且失败显式告警/计数",
+                    mgr366.Contains("SampleCurveStrict(") &&
+                    mgr366.Contains("CurveArcLengthPolicy.TryRange(fromDist, toDist") &&
+                    mgr366.Contains("CurveArcLengthPolicy.DistanceAt(from, to, i, n)") &&
+                    mgr366.Contains("Utils.Logger.Warning(\"剖面线弧长采样失败") &&
+                    mgr366.Contains("QpRuntime.LastScan.SampleFailureCount++"));
+            }
         }
     }
 }

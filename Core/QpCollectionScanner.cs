@@ -17,6 +17,14 @@ namespace CadSectionTool.Core
         /// <summary>V3.41.0 / G-08 · 嵌套扫描是否因超限截断（部分结果，不得当完整结果保存）。</summary>
         public bool NestedTruncated;
         public int NestedVisitedCount;
+        /// <summary>V366 / P0-2 · 本次扫描所属稳定 DocId，防止跨文档残留统计污染体检单。</summary>
+        public string DocId = "";
+        /// <summary>V366 / C-P1-4 · 实体级几何求交异常计数，纳入采集完整性决策。</summary>
+        public int GeometryErrorCount;
+        /// <summary>V366 / C-P2-3 · 弧长采样失败次数，失败不再静默退化。</summary>
+        public int SampleFailureCount;
+        /// <summary>V366 / P0-1 · 本次采集完整性决策，出图闸门据此硬阻断。</summary>
+        public CollectionCompletenessDecision Completeness;
     }
 
     /// <summary>AutoCAD 运行时相关的统一入口：单位识别、扫描策略、提示回显。</summary>

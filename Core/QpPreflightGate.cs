@@ -39,15 +39,16 @@ namespace CadSectionTool.Core
             }
 
             ScanStats stats = QpRuntime.LastScan;
-            if (stats != null)
+            bool statsForActiveDoc = stats != null &&
+                string.Equals(stats.DocId, CadSectionTool.Commands.SectionToolCommand.ActiveDocId(),
+                    StringComparison.OrdinalIgnoreCase);
+            if (statsForActiveDoc)
             {
-                // B-V362-02：LastScan 是全局静态，跨文档或 CASS 采集源可能残留旧扫描统计；
-                // data 自带本文档口径时绝不覆盖，仅在 data 未提供时回退到 LastScan。
-                if (data == null)
-                {
-                    input.UcsOriginZ = stats.UcsOriginZ;
-                    input.UcsRotated = stats.UcsRotated;
-                }
+                // V366 / P0-2 · UcsRotated 无条件注入体检单（不再只在 data==null 分支赋值），
+                // 纯旋转 UCS（Z=0）也必须出非世界坐标系 Finding。
+                input.UcsRotated = stats.UcsRotated;
+                // B-V362-02：data 自带本文档口径时绝不覆盖，仅在 data 未提供时回退到 LastScan。
+                if (data == null) input.UcsOriginZ = stats.UcsOriginZ;
                 if (input.SkippedLayers.Count == 0)
                     input.SkippedLayers = new List<string>(stats.SkippedLayers);
             }
@@ -80,6 +81,17 @@ namespace CadSectionTool.Core
         {
             message = "";
             Utils.QpProfileOptions o = options ?? Utils.QpProfileOptions.Final();
+            // V366 / P0-1 · 采集完整性是出图硬前置：异常/取消/嵌套截断/几何求交失败
+            // 一律阻断出图，无论体检弹窗开关是否打开，绝不把部分结果当完整成果绘制。
+            ScanStats scan = QpRuntime.LastScan;
+            bool scanForActiveDoc = scan != null &&
+                string.Equals(scan.DocId, CadSectionTool.Commands.SectionToolCommand.ActiveDocId(),
+                    StringComparison.OrdinalIgnoreCase);
+            if (scanForActiveDoc && scan.Completeness != null && !scan.Completeness.Complete)
+            {
+                message = "QP 链" + scan.Completeness.Message;
+                return false;
+            }
             if (!o.UsePreflight) return true;
 
             PreflightReport report = Build(data, o);

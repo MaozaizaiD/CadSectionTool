@@ -531,49 +531,78 @@ namespace CadSectionTool.Core
         /// </summary>
         public static List<Point3d> SampleCurve(Curve c)
         {
+            bool sampled;
+            string reason;
+            List<Point3d> pts = SampleCurveStrict(c, out sampled, out reason);
+            if (!sampled)
+            {
+                // V366 / C-P2-3 · 采样失败不再静默退化为首尾弦，显式告警并计数。
+                Utils.Logger.Warning("剖面线弧长采样失败，已退化为首尾直线（" + reason +
+                    "）；建议改用分段直线或圆弧后重新选择。");
+                if (QpRuntime.LastScan != null) QpRuntime.LastScan.SampleFailureCount++;
+            }
+            return pts;
+        }
+
+        /// <summary>
+        /// V366 / C-P0-3 + C-P2-3 · 按 [StartParam, EndParam] 真实弧长区间采样，
+        /// 显式回传 sampled 与失败原因，供调用方拒绝把退化弦当完整脊线。
+        /// </summary>
+        public static List<Point3d> SampleCurveStrict(Curve c, out bool sampled, out string reason)
+        {
+            sampled = false;
+            reason = "";
             List<Point3d> pts = new List<Point3d>();
+            if (c == null)
+            {
+                reason = "曲线为空";
+                return pts;
+            }
             try
             {
                 double start = c.StartParam;
                 double end = c.EndParam;
-                double len = c.GetDistanceAtParameter(end); // 曲线总长（含弧段）
-                if (len <= 0 || double.IsInfinity(len) || double.IsNaN(len))
+                // V366 / C-P0-3 · 裁剪曲线 StartParam 可能不为 0；弧长必须按区间 [from, to] 取点。
+                double fromDist = c.GetDistanceAtParameter(start);
+                double toDist = c.GetDistanceAtParameter(end);
+                double from, to;
+                if (!CurveArcLengthPolicy.TryRange(fromDist, toDist, out from, out to))
                 {
-                    pts.Add(c.GetPointAtParameter(start));
-                    pts.Add(c.GetPointAtParameter(end));
-                    return pts;
+                    reason = "弧长区间无效（from=" +
+                        fromDist.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                        ", to=" + toDist.ToString(System.Globalization.CultureInfo.InvariantCulture) + "）";
+                    return FallbackEndpoints(c, pts);
                 }
-
-                double step = Math.Max(0.25, len / 1000.0);
-                int n = (int)Math.Ceiling(len / step);
-                n = Math.Max(2, Math.Min(n, 5000));
+                double len = to - from;
+                int n = CurveArcLengthPolicy.StepCount(len);
 
                 // V3.41.0 / G-07 · 按真实弧长取点，不用参数均分。
-                // AutoCAD 多段线参数在每段递增 1，长短段混合时参数均分会跳过整个
-                // bulge 大弧内部，导致里程系统性少算（999 短段+1 大弧场景少约 36%）。
                 for (int i = 0; i <= n; i++)
-                {
-                    double dist = len * ((double)i / n);
-                    pts.Add(c.GetPointAtDist(dist));
-                }
+                    pts.Add(c.GetPointAtDist(CurveArcLengthPolicy.DistanceAt(from, to, i, n)));
+
+                sampled = pts.Count >= 2;
+                if (!sampled) reason = "采样点不足 2 个";
+                return pts;
             }
             catch (System.Exception ex)
             {
-                // 采样异常（极少见，如曲线不支持按弧长取点）：退回首尾顶点，保证调用方拿到一条退化脊线。
-                Utils.Logger.Debug($"剖面线弧长采样异常，退回首尾顶点：{ex.Message}");
-                if (pts.Count < 2)
-                {
-                    try
-                    {
-                        pts.Clear();
-                        pts.Add(c.StartPoint);
-                        pts.Add(c.EndPoint);
-                    }
-                    catch (System.Exception ex2)
-                    {
-                        Utils.Logger.Debug($"首尾顶点读取亦失败：{ex2.Message}");
-                    }
-                }
+                reason = ex.Message;
+                Utils.Logger.Debug($"剖面线弧长采样异常：{ex.Message}");
+                return FallbackEndpoints(c, pts);
+            }
+        }
+
+        private static List<Point3d> FallbackEndpoints(Curve c, List<Point3d> pts)
+        {
+            try
+            {
+                pts.Clear();
+                pts.Add(c.StartPoint);
+                pts.Add(c.EndPoint);
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug($"首尾顶点读取亦失败：{ex.Message}");
             }
             return pts;
         }
