@@ -342,5 +342,78 @@ namespace FullUiProbe
                 }
             };
         }
+
+        /// <summary>
+        /// V3.64.0 · 交互态列宽下限体检：模拟用户把每列拖到 1px，再应用列宽下限策略，
+        /// 以与 GRID_HEADER_CLIP 同口径的 TextRenderer 测量验证列头不裁字；
+        /// 同时做负向对照，证明「拖窄即报警」检查器有效（非假绿）。
+        /// </summary>
+        public static void ColumnWidthFloorCheck(Form f, string tag, StringBuilder rep,
+                                                 string phase = "default")
+        {
+            var all = new List<Control>();
+            Collect(f, all.Add);
+            int grids = 0, cols = 0, violations = 0, negativeTrips = 0;
+            foreach (DataGridView dg in all.OfType<DataGridView>())
+            {
+                if (!VisibleInTree(dg)) continue;
+                grids++;
+                Font hf = dg.ColumnHeadersDefaultCellStyle.Font ?? dg.Font;
+                var origMode = dg.AutoSizeColumnsMode;
+                var saved = new List<Tuple<DataGridViewColumn, int, int>>();
+                foreach (DataGridViewColumn col in dg.Columns)
+                {
+                    if (!col.Visible || string.IsNullOrEmpty(col.HeaderText)) continue;
+                    cols++;
+                    saved.Add(Tuple.Create(col, col.Width, col.MinimumWidth));
+                    int need = TextRenderer.MeasureText(col.HeaderText, hf).Width + 10;
+                    // 负向对照：判据在 WinForms 最窄列宽（2px）下必须报警，证明检查器非假绿
+                    if (need > 2 + 2) negativeTrips++;
+                }
+                // Fill 模式自动填充期间禁止改列宽，临时切 None 模拟用户拖窄。
+                if (origMode == DataGridViewAutoSizeColumnsMode.Fill)
+                    dg.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+                foreach (var s in saved)
+                {
+                    s.Item1.MinimumWidth = 2;
+                    s.Item1.Width = 2;
+                }
+                CadSectionTool.UI.GridColumnPolicyWinForms.ApplyMinimumWidths(dg);
+                foreach (var s in saved)
+                {
+                    DataGridViewColumn col = s.Item1;
+                    int need = TextRenderer.MeasureText(col.HeaderText, hf).Width + 10;
+                    int floor = CadSectionTool.UI.GridColumnPolicyWinForms.RequiredMinimumWidth(dg, col);
+                    if (need > col.Width + 2 || col.MinimumWidth < floor || col.Width < floor)
+                    {
+                        violations++;
+                        rep.AppendLine("  ISSUE GRID_FLOOR_FAIL " + tag + " " + Name(dg) +
+                            " col=" + col.Name + " need=" + need + " width=" + col.Width +
+                            " min=" + col.MinimumWidth + " floor=" + floor);
+                    }
+                }
+                foreach (var s in saved)
+                {
+                    try
+                    {
+                        s.Item1.MinimumWidth = 2;
+                        s.Item1.Width = s.Item2;
+                        s.Item1.MinimumWidth = s.Item3;
+                    }
+                    catch { }
+                }
+                if (dg.AutoSizeColumnsMode != origMode)
+                    dg.AutoSizeColumnsMode = origMode;
+            }
+            if (negativeTrips < cols)
+            {
+                violations++;
+                rep.AppendLine("  ISSUE GRID_FLOOR_NEGATIVE " + tag +
+                    " tripped=" + negativeTrips + " cols=" + cols);
+            }
+            rep.AppendLine("FLOOR tag=" + tag + " phase=" + phase +
+                           " grids=" + grids + " cols=" + cols +
+                           " violations=" + violations + " negativeTrips=" + negativeTrips);
+        }
     }
 }

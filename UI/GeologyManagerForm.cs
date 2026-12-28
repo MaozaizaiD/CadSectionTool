@@ -167,6 +167,8 @@ namespace CadSectionTool.UI
                     else if (c.Name == "投影方式(选填)" || c.Name == "分层续接(选填)")
                     { c.MinimumWidth = 102; c.FillWeight = 120; }
                 }
+                // V3.64.0 · 加权后统一抬到列头实测下限（幂等，只增不减）。
+                GridColumnPolicyWinForms.ApplyMinimumWidths(_gridCollar);
             };
             tabBh.Controls.Add(_gridCollar);
 
@@ -393,6 +395,10 @@ namespace CadSectionTool.UI
                 // 「像没画完」的灰块；与主工作台表格统一为窗口底色。
                 BackgroundColor = System.Drawing.SystemColors.Window
             };
+            // V3.64.0 · 地质工具箱 4 张表统一列宽下限：绑定完成后按实际字体测量抬升
+            // MinimumWidth，并挂 ColumnWidthChanged 兜底，防止拖窄或 Fill 重算裁掉列头。
+            grid.DataBindingComplete += (s, e) => GridColumnPolicyWinForms.ApplyMinimumWidths(grid);
+            GridColumnPolicyWinForms.ApplyMinimumWidths(grid);
             // M-3 · 空态占位：数据行为 0 时在表格区居中绘制指引，替代整片留白。
             // 只在 Paint 阶段绘制，不改列集合/绑定/布局，探针审计不受影响。
             grid.Paint += (s, e) =>

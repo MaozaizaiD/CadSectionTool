@@ -78,6 +78,8 @@ namespace CadSectionTool.UI
             _grid.Columns["Message"].FillWeight = 34;
             _grid.Columns["Suggestion"].FillWeight = 30;
             _grid.CellDoubleClick += Grid_CellDoubleClick;
+            // V3.64.0 · 体检单列宽下限：Fill 权重只决定比例，下限保证列头与内容不被拖窄裁切。
+            GridColumnPolicyWinForms.ApplyMinimumWidths(_grid);
 
             Panel buttons = new Panel { Dock = DockStyle.Bottom, Height = 52 };
             _btnExport = new Button { Text = "导出 CSV", Width = 110, Height = 30, Left = 12, Top = 11 };

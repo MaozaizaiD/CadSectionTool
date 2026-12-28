@@ -180,6 +180,8 @@
     <Compile Include="Core\ZeroElevationProfile.cs" />
     <Compile Include="Core\ZeroElevationPreview.cs" />
     <Compile Include="Core\PaletteHostPolicy.cs" />
+    <Compile Include="Core\GridColumnPolicy.cs" />
+    <Compile Include="UI\GridColumnPolicyWinForms.cs" />
     <Compile Include="Core\WindowModalPolicy.cs" />
     <Compile Include="Core\PanelLayoutEngine.cs" />
     <Compile Include="Core\QuickTuningPolicy.cs" />

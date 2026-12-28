@@ -285,6 +285,9 @@ namespace CadSectionTool.UI
             // V3.57.0 · 双击列头切换视图排序（升序 → 降序 → 恢复默认里程升序）。
             dgvPoints.ColumnHeaderMouseDoubleClick -= DgvPoints_ColumnHeaderMouseDoubleClick;
             dgvPoints.ColumnHeaderMouseDoubleClick += DgvPoints_ColumnHeaderMouseDoubleClick;
+            // V3.64.0 · 列宽下限约束：保留用户拖宽自由，拖窄时按列头实测宽 + 内容下限挡住，
+            // 避免列头文字被裁切或与相邻列遮盖。SetupGridColumns 可反复调用，策略幂等。
+            GridColumnPolicyWinForms.ApplyMinimumWidths(dgvPoints);
             ApplySortGlyphs();
         }
 

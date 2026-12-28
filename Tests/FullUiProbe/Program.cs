@@ -1671,6 +1671,9 @@ namespace FullUiProbe
                     rep.AppendLine("");
                     rep.AppendLine("FORM tag=" + item.Item1 + " size=" + f.Width + "x" + f.Height);
                     LayoutStress.Check(f, item.Item1, "default", rep);
+                    // V3.64.0 · 交互态列宽下限体检（模拟拖窄至 1px + 负向对照），
+                    // 静态默认态检出不到用户拖动列分隔线造成的裁字。
+                    LayoutStress.ColumnWidthFloorCheck(f, item.Item1, rep);
 
                     if (item.Item1 == "main_palette")
                     {
@@ -1702,6 +1705,10 @@ namespace FullUiProbe
                             tc.SelectedTab = tp;
                             Application.DoEvents();
                             LayoutStress.Check(f, item.Item1, "tab:" + tp.Text, rep);
+                            // V3.64.0 · 地质工具箱 4 页签逐页做交互态拖窄体检（覆盖 4 张表）
+                            if (item.Item1 == "geology")
+                                LayoutStress.ColumnWidthFloorCheck(
+                                    f, item.Item1, rep, "tab:" + tp.Text);
                         }
                     }
 
@@ -1730,11 +1737,14 @@ namespace FullUiProbe
                 }
             }
 
+            int issue = 0;
+            foreach (string line in rep.ToString().Split('\n'))
+                if (line.Contains("  ISSUE ")) issue++;
             rep.AppendLine("");
-            rep.AppendLine("STRESS_FORMS=" + cases.Count + " EXCEPTIONS=" + fail);
+            rep.AppendLine("STRESS_FORMS=" + cases.Count + " EXCEPTIONS=" + fail + " STRESS_ISSUE=" + issue);
             File.WriteAllText(Path.Combine(_out, "layout_stress_report.txt"), rep.ToString(), new UTF8Encoding(false));
-            Console.WriteLine("LAYOUT_STRESS_DONE FORMS=" + cases.Count + " EXCEPTIONS=" + fail);
-            return fail == 0 ? 0 : 1;
+            Console.WriteLine("LAYOUT_STRESS_DONE FORMS=" + cases.Count + " EXCEPTIONS=" + fail + " STRESS_ISSUE=" + issue);
+            return (fail == 0 && issue == 0) ? 0 : 1;
         }
     }
 }

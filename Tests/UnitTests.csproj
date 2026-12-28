@@ -42,6 +42,7 @@
     <Compile Include="..\Core\ZeroElevationProfile.cs" Link="Src\ZeroElevationProfile.cs" />
     <Compile Include="..\Core\ZeroElevationPreview.cs" Link="Src\ZeroElevationPreview.cs" />
     <Compile Include="..\Core\PaletteHostPolicy.cs" Link="Src\PaletteHostPolicy.cs" />
+    <Compile Include="..\Core\GridColumnPolicy.cs" Link="Src\GridColumnPolicy.cs" />
     <Compile Include="..\Core\WindowModalPolicy.cs" Link="Src\WindowModalPolicy.cs" />
     <Compile Include="..\Core\CurveElevationPolicy.cs" Link="Src\CurveElevationPolicy.cs" />
     <Compile Include="..\Core\ZeroElevationPolicy.cs" Link="Src\ZeroElevationPolicy.cs" />

@@ -3714,7 +3714,7 @@ namespace CadSectionTool.UnitTests
             // ---- D. 全库窗口核查（V3.26.0：样品并入地质工具箱，独立样品窗已下线） ----
             string uiDir = Path.Combine(root, "UI");
             string[] uiFiles = Directory.GetFiles(uiDir, "*.cs");
-            Check("D1 UI 目录为 14 个文件（含 GeologyManagerForm.cs；独立样品窗与界面布局页已移除）", uiFiles.Length == 14 &&
+            Check("D1 UI 目录为 15 个文件（含 GeologyManagerForm.cs 与 GridColumnPolicyWinForms.cs；独立样品窗与界面布局页已移除）", uiFiles.Length == 15 &&
                 !File.Exists(Path.Combine(uiDir, "SettingsForm.Layout.cs")) &&
                 !File.Exists(Path.Combine(uiDir, "SampleManagerForm.cs")) &&
                 File.Exists(Path.Combine(uiDir, "GeologyManagerForm.cs")));
@@ -11362,6 +11362,69 @@ namespace CadSectionTool.UnitTests
                 Check("V363 INV-21 拾取端翻转使剖线方位角相差 180°（与回显同源）",
                     Math.Abs(azForward - 90.0) < 1e-9 && Math.Abs(azReverse - 270.0) < 1e-9 &&
                     Math.Abs(ApparentDip.AngleBetween(azForward, azReverse) - 180.0) < 1e-9);
+            }
+
+            // ⑧ V364 · 全表列宽下限（Core 纯函数 + 6 张可拖表接线 + 主面板受控 + 交互态门禁）
+            {
+                Check("V364 INV-1 列头下限与裁切探针同口径（+10 且绝对下限 46）",
+                    CadSectionTool.Core.GridColumnPolicy.HeaderPadding == 10 &&
+                    CadSectionTool.Core.GridColumnPolicy.AbsoluteFloor == 46 &&
+                    CadSectionTool.Core.GridColumnPolicy.MinHeaderWidth(60) == 70 &&
+                    CadSectionTool.Core.GridColumnPolicy.MinHeaderWidth(0) == 46);
+                Check("V364 INV-2 内容下限覆盖长列头与坐标/语义列",
+                    CadSectionTool.Core.GridColumnPolicy.ContentMinimumWidth("孔口高程(留空吸附)") == 126 &&
+                    CadSectionTool.Core.GridColumnPolicy.ContentMinimumWidth("X坐标") >= 96 &&
+                    CadSectionTool.Core.GridColumnPolicy.ContentMinimumWidth("高程来源") >= 112 &&
+                    CadSectionTool.Core.GridColumnPolicy.ContentMinimumWidth("高程状态") >= 110 &&
+                    CadSectionTool.Core.GridColumnPolicy.ContentMinimumWidth("点类") == 42);
+                Check("V364 INV-3 有效下限取列头/内容/绝对下限最大值",
+                    CadSectionTool.Core.GridColumnPolicy.EffectiveMinimumWidth(10, "高程状态") == 110 &&
+                    CadSectionTool.Core.GridColumnPolicy.EffectiveMinimumWidth(200, "高程状态") == 210 &&
+                    CadSectionTool.Core.GridColumnPolicy.EffectiveMinimumWidth(0, "#") == 46);
+                bool clampOk = true;
+                for (int w = 0; w <= 140; w += 7)
+                    if (CadSectionTool.Core.GridColumnPolicy.ClampWidth(w, 96) != (w < 96 ? 96 : w))
+                        clampOk = false;
+                Check("V364 INV-4 拖窄钳制单调且幂等",
+                    clampOk &&
+                    CadSectionTool.Core.GridColumnPolicy.ClampWidth(
+                        CadSectionTool.Core.GridColumnPolicy.ClampWidth(1, 96), 96) == 96 &&
+                    CadSectionTool.Core.GridColumnPolicy.Satisfies(96, 40, "X坐标") &&
+                    !CadSectionTool.Core.GridColumnPolicy.Satisfies(90, 40, "X坐标"));
+                string root = FindProjectRoot();
+                Func<string, string> Rd = rel => File.ReadAllText(Path.Combine(root, rel));
+                string editor = Rd("UI/ProfileDataEditorForm.cs");
+                string geology = Rd("UI/GeologyManagerForm.cs");
+                string preflight = Rd("UI/PreflightReportForm.cs");
+                string palette = Rd("UI/MainPaletteForm.cs");
+                string core = Rd("Core/GridColumnPolicy.cs");
+                string stress = Rd("Tests/FullUiProbe/LayoutStress.cs");
+                string probeMain = Rd("Tests/FullUiProbe/Program.cs");
+                Check("V364 INV-5 剖面数据编辑表接线列宽下限（截图列所在）",
+                    editor.Contains("GridColumnPolicyWinForms.ApplyMinimumWidths(dgvPoints)") &&
+                    editor.Contains("HeaderText = \"Y坐标\"") &&
+                    editor.Contains("HeaderText = \"采集图层\""));
+                Check("V364 INV-6 地质工具箱 4 张表统一下限且保留钻孔表加权",
+                    geology.Contains("grid.DataBindingComplete += (s, e) => GridColumnPolicyWinForms.ApplyMinimumWidths(grid);") &&
+                    geology.Contains("GridColumnPolicyWinForms.ApplyMinimumWidths(_gridCollar);") &&
+                    geology.Contains("_gridAttitude = MakeGrid(") &&
+                    geology.Contains("_gridInterval = MakeGrid(") &&
+                    geology.Contains("_gridSample = MakeGrid("));
+                Check("V364 INV-7 采集体检单接线列宽下限",
+                    preflight.Contains("GridColumnPolicyWinForms.ApplyMinimumWidths(_grid)") &&
+                    preflight.Contains("AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill"));
+                Check("V364 INV-8 主面板预览表保持禁止拖列与纯函数分配",
+                    palette.Contains("dataGridView.AllowUserToResizeColumns = false;") &&
+                    palette.Contains("dataGridView.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;") &&
+                    palette.Contains("ApplyGridColumnWidths();"));
+                Check("V364 INV-9 GridColumnPolicy 保持 CAD-free 纯逻辑",
+                    !core.Contains("Autodesk.AutoCAD") && !core.Contains("System.Windows.Forms") &&
+                    core.Contains("HeaderPadding = 10"));
+                Check("V364 INV-10 交互态拖窄与 ISSUE 计数门禁接线",
+                    stress.Contains("ColumnWidthFloorCheck(") &&
+                    stress.Contains("GRID_HEADER_CLIP") &&
+                    probeMain.Contains("LayoutStress.ColumnWidthFloorCheck(") &&
+                    probeMain.Contains("STRESS_ISSUE="));
             }
         }
     }

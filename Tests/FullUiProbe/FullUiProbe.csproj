@@ -54,6 +54,7 @@
     <Compile Include="..\..\Services\SampleCsvService.cs" Link="Src\Services\SampleCsvService.cs" />
     <Compile Include="..\..\Services\GeologyCsvService.cs" Link="Src\Services\GeologyCsvService.cs" />
     <Compile Include="..\..\UI\AcadDialogHelper.cs" Link="Src\UI\AcadDialogHelper.cs" />
+    <Compile Include="..\..\UI\GridColumnPolicyWinForms.cs" Link="Src\UI\GridColumnPolicyWinForms.cs" />
     <Compile Include="Src\MainPaletteForm.probe.cs" />
     <Compile Include="..\..\UI\GeologyManagerForm.cs" Link="Src\UI\GeologyManagerForm.cs" />
     <Compile Include="..\..\UI\MainPaletteHost.cs" Link="Src\UI\MainPaletteHost.cs" />
@@ -113,6 +114,7 @@
     <Compile Include="..\..\Core\ZeroElevationProfile.cs" Link="Src\Core\ZeroElevationProfile.cs" />
     <Compile Include="..\..\Core\ZeroElevationPreview.cs" Link="Src\Core\ZeroElevationPreview.cs" />
     <Compile Include="..\..\Core\PaletteHostPolicy.cs" Link="Src\Core\PaletteHostPolicy.cs" />
+    <Compile Include="..\..\Core\GridColumnPolicy.cs" Link="Src\Core\GridColumnPolicy.cs" />
     <Compile Include="..\..\Core\PanelLayoutEngine.cs" Link="Src\Core\PanelLayoutEngine.cs" />
     <Compile Include="..\..\Core\QuickTuningPolicy.cs" Link="Src\Core\QuickTuningPolicy.cs" />
     <Compile Include="..\..\Core\PreviewScalePolicy.cs" Link="Src\Core\PreviewScalePolicy.cs" />
