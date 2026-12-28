@@ -50,14 +50,25 @@ SPECS = [
     ]),
     ("UI/EditDataForm.cs", "EditDataForm.probe.cs", [
         (
-            """            _doc = AcadApp.DocumentManager.MdiActiveDocument;
-            _db = _doc.Database;
-            _ed = _doc.Editor;
+            """        private bool EnsureCadContext()
+        {
+            if (_doc != null && !_doc.IsDisposed && _db != null && _ed != null) return true;
+            Document doc;
+            if (!AcadDialogHelper.TryGetActiveDocument(out doc)) return false;
+            _doc = doc;
+            _db = doc.Database;
+            _ed = doc.Editor;
+            return true;
+        }
 """,
-            """            // [FullUiProbe] 探针进程没有图形数据库：保留空引用，渲染路径不访问它们。
+            """        private bool EnsureCadContext()
+        {
+            // [FullUiProbe] 探针进程没有图形数据库：保留空引用，渲染路径不访问它们。
             _doc = null;
             _db = null;
             _ed = null;
+            return false;
+        }
 """,
         ),
     ]),

@@ -115,6 +115,12 @@
     <Compile Include="..\..\Core\ZeroElevationPreview.cs" Link="Src\Core\ZeroElevationPreview.cs" />
     <Compile Include="..\..\Core\PaletteHostPolicy.cs" Link="Src\Core\PaletteHostPolicy.cs" />
     <Compile Include="..\..\Core\GridColumnPolicy.cs" Link="Src\Core\GridColumnPolicy.cs" />
+    <Compile Include="..\..\Core\BatchAdjustPolicy.cs" Link="Src\Core\BatchAdjustPolicy.cs" />
+    <Compile Include="..\..\Core\ChildFormReentryGuard.cs" Link="Src\Core\ChildFormReentryGuard.cs" />
+    <Compile Include="..\..\Core\ModelessKeyPolicy.cs" Link="Src\Core\ModelessKeyPolicy.cs" />
+    <Compile Include="..\..\Core\PlanNavigationGuard.cs" Link="Src\Core\PlanNavigationGuard.cs" />
+    <Compile Include="..\..\Core\BatchSelectionPolicy.cs" Link="Src\Core\BatchSelectionPolicy.cs" />
+    <Compile Include="..\..\Core\CurveArcLengthPolicy.cs" Link="Src\Core\CurveArcLengthPolicy.cs" />
     <Compile Include="..\..\Core\PanelLayoutEngine.cs" Link="Src\Core\PanelLayoutEngine.cs" />
     <Compile Include="..\..\Core\QuickTuningPolicy.cs" Link="Src\Core\QuickTuningPolicy.cs" />
     <Compile Include="..\..\Core\PreviewScalePolicy.cs" Link="Src\Core\PreviewScalePolicy.cs" />
