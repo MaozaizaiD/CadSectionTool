@@ -501,7 +501,19 @@ namespace CadSectionTool.UI
             if (control.IsDisposed || !control.IsHandleCreated) return;
             try
             {
-                if (control.InvokeRequired) control.BeginInvoke(action);
+                // V368 / U-X2 · BeginInvoke 委托体自身要防异常并复查 IsDisposed，
+                // 外层 try 无法捕获异步回调中的异常。
+                if (control.InvokeRequired)
+                {
+                    Control target = control;
+                    control.BeginInvoke(new Action(() =>
+                    {
+                        if (target == null || target.IsDisposed || !target.IsHandleCreated) return;
+                        try { action(); }
+                        catch (System.Exception ex)
+                        { Utils.Logger.Debug("UI 异步回调异常：" + ex.Message); }
+                    }));
+                }
                 else action();
             }
             catch (ObjectDisposedException) { /* 该异常为预期状态，忽略 */ }

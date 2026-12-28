@@ -27,6 +27,9 @@ namespace CadSectionTool.UI
         private readonly HashSet<SectionPoint> _elevationEdited = new HashSet<SectionPoint>();
 
         private const int ElevationColumnIndex = 2;
+        // V368 / U-L1 · 与 SetupGridColumns() 列序同源，取代裸索引 3/4。
+        private const int XColumnIndex = 3;
+        private const int YColumnIndex = 4;
         private const int ContourLayerColumnIndex = 5;
         private const int LabelSourceColumnIndex = 8;
         private const int HasValueColumnIndex = 9;
@@ -594,13 +597,13 @@ namespace CadSectionTool.UI
             if (e.RowIndex < 0) return;
             SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
             if (pt == null) return;
-            // X坐标列（索引3）与 Y坐标列（索引4）都是嵌套属性，统一在这里格式化。
-            if (e.ColumnIndex == 3)
+            // X坐标列与 Y坐标列都是嵌套属性，统一在这里格式化（V368 改用命名常量）。
+            if (e.ColumnIndex == XColumnIndex)
             {
                 e.Value = pt.Position.X.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                 e.FormattingApplied = true;
             }
-            else if (e.ColumnIndex == 4)
+            else if (e.ColumnIndex == YColumnIndex)
             {
                 e.Value = pt.Position.Y.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                 e.FormattingApplied = true;
@@ -758,8 +761,27 @@ namespace CadSectionTool.UI
             }
         }
 
+        // V368 / U-S3 · 编辑类子窗防重入闸门，避免同类窗重复打开与回调互相覆盖。
+        private readonly ChildFormReentryGuard _childFormGuard = new ChildFormReentryGuard();
+
+        private bool TryBeginChildForm()
+        {
+            if (!_childFormGuard.TryBegin())
+            {
+                AcadDialogHelper.Info("编辑子窗已打开，请先完成或关闭后再操作。");
+                return false;
+            }
+            return true;
+        }
+
+        private void EndChildForm()
+        {
+            _childFormGuard.End();
+        }
+
         private void btnAdd_Click(object sender, EventArgs e)
         {
+            if (!TryBeginChildForm()) return;
             // 在选中行上方插入剖面点（V3.57.0：按 DataBoundItem 取数据层下标，避免视图排序后错位）
             int insertIndex = _currentData.Points.Count;
             if (dgvPoints.SelectedRows.Count > 0)
@@ -779,6 +801,7 @@ namespace CadSectionTool.UI
             }
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                EndChildForm();
                 // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
                 if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
@@ -801,6 +824,7 @@ namespace CadSectionTool.UI
 
         private void btnAppend_Click(object sender, EventArgs e)
         {
+            if (!TryBeginChildForm()) return;
             // 在末尾添加剖面点
             AddPointForm dlg = new AddPointForm();
             if (_currentData.Points.Count > 0)
@@ -811,6 +835,7 @@ namespace CadSectionTool.UI
             }
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                EndChildForm();
                 // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
                 if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
@@ -1000,19 +1025,25 @@ namespace CadSectionTool.UI
                 AcadDialogHelper.Info(UiNoticeText.SelectPointFirst("批量调整"));
                 return;
             }
+            if (!TryBeginChildForm()) return;
+            // V368 / U-F1 · 点击瞬间快照选中点，回调只操作快照，避免打开子窗后改选行改错对象。
+            List<SectionPoint> batchTargets = new List<SectionPoint>();
+            foreach (DataGridViewRow row in dgvPoints.SelectedRows)
+            {
+                SectionPoint pt = row.DataBoundItem as SectionPoint;
+                if (pt != null) batchTargets.Add(pt);
+            }
 
             BatchAdjustForm dlg = new BatchAdjustForm();
             AcadDialogHelper.ShowModeless(dlg, () =>
             {
+                EndChildForm();
                 // V3.40.0 / S-07 · 父编辑窗已关闭时，子窗确认不得再回调已释放的父窗。
                 if (IsDisposed) { dlg.Dispose(); return; }
                 if (dlg.DialogResult == DialogResult.OK)
                 {
-                    foreach (DataGridViewRow row in dgvPoints.SelectedRows)
+                    foreach (SectionPoint pt in batchTargets)
                     {
-                        SectionPoint pt = row.DataBoundItem as SectionPoint;
-                        if (pt == null) continue;
-
                         switch (dlg.Operation)
                         {
                             case BatchOperation.Add:

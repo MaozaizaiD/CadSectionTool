@@ -11635,6 +11635,53 @@ namespace CadSectionTool.UnitTests
                     editor367.Contains("除数不能为 0 或接近 0") &&
                     !editor367.Contains("if (Math.Abs(dlg.Value) > 0.0001)"));
             }
+
+            // ⑫ V368 · UI 状态与交互一致性（R4 / P2 + UI）
+            {
+                var guard = new CadSectionTool.Core.ChildFormReentryGuard();
+                bool first = guard.TryBegin();
+                bool second = guard.TryBegin();
+                bool openAfterSecond = guard.IsOpen;
+                guard.End();
+                bool third = guard.TryBegin();
+                bool openAfterThird = guard.IsOpen;
+                guard.End();
+                Check("V368 INV-1 子窗防重入闸门首次放行、重入拒绝、释放后恢复",
+                    first && !second && openAfterSecond && third && openAfterThird && !guard.IsOpen);
+
+                string root368 = FindProjectRoot();
+                Func<string, string> Rd368 = rel => File.ReadAllText(Path.Combine(root368, rel));
+                string editor368 = Rd368("UI/ProfileDataEditorForm.cs");
+                string palette368 = Rd368("UI/MainPaletteForm.cs");
+                string dlg368 = Rd368("UI/AcadDialogHelper.cs");
+                Check("V368 INV-2 X/Y 列格式改用命名常量，消除裸索引",
+                    editor368.Contains("private const int XColumnIndex = 3;") &&
+                    editor368.Contains("private const int YColumnIndex = 4;") &&
+                    editor368.Contains("e.ColumnIndex == XColumnIndex") &&
+                    editor368.Contains("e.ColumnIndex == YColumnIndex") &&
+                    !editor368.Contains("e.ColumnIndex == 3") &&
+                    !editor368.Contains("e.ColumnIndex == 4"));
+                Check("V368 INV-3 忙态统一锁定参数区与采集选项入口",
+                    palette368.Contains("SetParameterControlsLocked(busy);") &&
+                    palette368.Contains("txtMapScale, txtHScale, txtVScale, cmbZeroMode, cmbSourceMode, btnCollectOptions") &&
+                    palette368.Contains("if (c != null && !c.IsDisposed) c.Enabled = !locked;"));
+                Check("V368 INV-4 保存提示定时器释放且异步回调防异常",
+                    palette368.Contains("_saveToastTimer.Stop();") &&
+                    palette368.Contains("_saveToastTimer.Dispose();") &&
+                    palette368.Contains("if (IsDisposed || _saveToastTimer == null) return;") &&
+                    dlg368.Contains("if (target == null || target.IsDisposed || !target.IsHandleCreated) return;") &&
+                    dlg368.Contains("UI 异步回调异常："));
+                Check("V368 INV-5 编辑类子窗入口防重入并释放闸门",
+                    editor368.Contains("ChildFormReentryGuard") &&
+                    editor368.Contains("if (!TryBeginChildForm()) return;") &&
+                    Regex.Matches(editor368, "EndChildForm\\(\\);").Count == 3);
+                Check("V368 INV-6 批量调整在点击瞬间快照选中点",
+                    editor368.Contains("List<SectionPoint> batchTargets = new List<SectionPoint>();") &&
+                    editor368.Contains("if (pt != null) batchTargets.Add(pt);") &&
+                    editor368.Contains("foreach (SectionPoint pt in batchTargets)") &&
+                    Regex.Matches(editor368.Substring(editor368.IndexOf("private void btnBatch_Click")),
+                        @"foreach \(DataGridViewRow").Count == 1);
+            }
         }
     }
 }

@@ -1150,7 +1150,22 @@ namespace CadSectionTool.UI
             // 避免两个来源互相覆盖（旧实现漏掉了导出 / 统计在忙时仍可点）。
             CadSectionTool.Core.SectionSession.SetBusy(CurrentSessionKey(), busy);
             lblEngine.Text = busy ? "QP 定稿链 | 正在处理…" : BuildStatusText();
+            // V368 / U-S1 · 忙态统一锁定参数区与采集选项入口，避免"改了参数却没生效"。
+            SetParameterControlsLocked(busy);
             RefreshStepState();
+        }
+
+        private void SetParameterControlsLocked(bool locked)
+        {
+            Control[] inputs =
+            {
+                txtMapScale, txtHScale, txtVScale, cmbZeroMode, cmbSourceMode, btnCollectOptions
+            };
+            for (int i = 0; i < inputs.Length; i++)
+            {
+                Control c = inputs[i];
+                if (c != null && !c.IsDisposed) c.Enabled = !locked;
+            }
         }
 
         private string BuildStatusText()
@@ -1365,6 +1380,8 @@ namespace CadSectionTool.UI
                     _saveToastTimer.Interval = 2200;
                     _saveToastTimer.Tick += (s, e) =>
                     {
+                        // V368 / U-X2 · 关闭面板瞬间回调可能排队，执行前复查状态。
+                        if (IsDisposed || _saveToastTimer == null) return;
                         _saveToastTimer.Stop();
                         RefreshStepState();
                     };
@@ -1509,6 +1526,13 @@ namespace CadSectionTool.UI
             if (disposing)
             {
                 ReleaseCaptureSubscription();
+                // V368 / U-X2 · 释放保存提示定时器，避免关闭瞬间回调访问已释放状态栏。
+                if (_saveToastTimer != null)
+                {
+                    _saveToastTimer.Stop();
+                    _saveToastTimer.Dispose();
+                    _saveToastTimer = null;
+                }
                 // 静态单例事件持有窗体引用；不反订阅会泄漏并回调已 Dispose 的窗体。
                 if (_settingsChangedHandler != null)
                 {

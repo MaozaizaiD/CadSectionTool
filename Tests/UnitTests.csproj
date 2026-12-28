@@ -48,6 +48,7 @@
     <Compile Include="..\Core\BatchSelectionPolicy.cs" Link="Src\BatchSelectionPolicy.cs" />
     <Compile Include="..\Core\CurveArcLengthPolicy.cs" Link="Src\CurveArcLengthPolicy.cs" />
     <Compile Include="..\Core\BatchAdjustPolicy.cs" Link="Src\BatchAdjustPolicy.cs" />
+    <Compile Include="..\Core\ChildFormReentryGuard.cs" Link="Src\ChildFormReentryGuard.cs" />
     <Compile Include="..\Core\WindowModalPolicy.cs" Link="Src\WindowModalPolicy.cs" />
     <Compile Include="..\Core\CurveElevationPolicy.cs" Link="Src\CurveElevationPolicy.cs" />
     <Compile Include="..\Core\ZeroElevationPolicy.cs" Link="Src\ZeroElevationPolicy.cs" />
