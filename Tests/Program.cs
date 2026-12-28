@@ -11308,7 +11308,8 @@ namespace CadSectionTool.UnitTests
                 Check("V362 INV-15 启动指纹 MD5 运行时计算且格式确定",
                     md5.Length == 32 && md5 != RuntimeBootFingerprint.Unavailable &&
                     parts.Length == 4 &&
-                    parts[0].Trim() == "[BOOT] version=external:3.39.0,marker:V3.45.0,iteration:V362" &&
+                    parts[0].Trim() == "[BOOT] version=external:3.39.0,marker:V3.45.0,iteration:" +
+                        RuntimeBootFingerprint.Iteration &&
                     parts[1].Trim() == "dll_md5=" + md5 &&
                     parts[3].Trim() == "cad=24.0s" &&
                     missing.Split('|')[3].Trim() == "cad=UNAVAILABLE");
@@ -11338,6 +11339,29 @@ namespace CadSectionTool.UnitTests
                 Check("V362 INV-17 预览控件 F1 回落主面板而非反转命令（F06）",
                     HelpTopics.TopicForControl("btnPreview") == HelpTopics.FallbackTopic &&
                     HelpTopics.TopicForControl("btnPreview") != HelpTopics.Anchor("QPREV"));
+            }
+
+            // ⑦ V363 · 选线左右端口径（方案 A：事前提示 + 悬停 ToolTip + 事后方向回显）
+            {
+                string prompt = UiNoticeText.SelectProfileLinePrompt;
+                string tip = UiNoticeText.SelectProfileLineToolTip;
+                string chosen = UiNoticeText.ProfileDirectionChosen(0, 0, 100, 0, 90);
+                Check("V363 INV-18 选线事前提示明确拾取端决定起点/剖面左端",
+                    prompt.StartsWith("\n请选择作为剖面线的直线、折线或曲线") &&
+                    prompt.Contains("点靠近哪端，哪端为起点/剖面左端"));
+                Check("V363 INV-19 选线按钮 ToolTip 完整覆盖左右端、偏距与纠错口径",
+                    tip.Contains("里程 0") && tip.Contains("里程 L") &&
+                    tip.Contains("左正右负") && tip.Contains("QPREV") && tip.Contains("【反向】"));
+                Check("V363 INV-20 方向回显含起终点坐标、方位角、左正右负与纠错口径",
+                    chosen.Contains("起点(0.00,0.00)") && chosen.Contains("终点(100.00,0.00)") &&
+                    chosen.Contains("方位角 90.0°") && chosen.Contains("左端=起点/里程 0") &&
+                    chosen.Contains("右端=终点/里程 L") && chosen.Contains("左侧偏距为正、右侧为负") &&
+                    chosen.Contains("QPREV"));
+                double azForward = ApparentDip.AzimuthFromPoints(0, 0, 100, 0);
+                double azReverse = ApparentDip.AzimuthFromPoints(100, 0, 0, 0);
+                Check("V363 INV-21 拾取端翻转使剖线方位角相差 180°（与回显同源）",
+                    Math.Abs(azForward - 90.0) < 1e-9 && Math.Abs(azReverse - 270.0) < 1e-9 &&
+                    Math.Abs(ApparentDip.AngleBetween(azForward, azReverse) - 180.0) < 1e-9);
             }
         }
     }

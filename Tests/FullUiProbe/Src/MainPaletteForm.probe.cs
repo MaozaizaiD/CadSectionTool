@@ -540,7 +540,7 @@ namespace CadSectionTool.UI
                 // N0 · 每次流程开始清空上一张图的分段数据，避免汇总串图。
                 CadSectionTool.Utils.Logger.ResetPhases();
 
-                PromptEntityOptions peo = new PromptEntityOptions("\n请选择作为剖面线的直线、折线或曲线:");
+                PromptEntityOptions peo = new PromptEntityOptions(UiNoticeText.SelectProfileLinePrompt);
                 peo.SetRejectMessage("只能选择直线、折线或曲线！");
                 peo.AddAllowedClass(typeof(Line), true);
                 peo.AddAllowedClass(typeof(Polyline), true);
@@ -579,6 +579,15 @@ namespace CadSectionTool.UI
                     Log(UiNoticeText.InsufficientVertices);
                     return;
                 }
+
+                // V363 · 方案 A：无论是否发生反转，都把已确定的起点/终点、方位角与左右侧口径回显到日志。
+                // 方位角与 ApparentDip 同源，起终点已由上面的拾取端定向决定，便于事后与 QPEXPORT 对账。
+                Point3d startPt = vertices[0];
+                Point3d endPt = vertices[vertices.Count - 1];
+                double startAz = CadSectionTool.Core.ApparentDip.AzimuthFromPoints(
+                    startPt.X, startPt.Y, endPt.X, endPt.Y);
+                Log(UiNoticeText.ProfileDirectionChosen(
+                    startPt.X, startPt.Y, endPt.X, endPt.Y, startAz));
 
                 SectionData lineInfo = new SectionData(vertices);
                 Log($"剖面线已读取：{vertices.Count} 个顶点，长度={lineInfo.TotalLength:F2}");
@@ -2291,6 +2300,8 @@ namespace CadSectionTool.UI
             _zeroHintTip.SetToolTip(lblScaleHint, CadSectionTool.Core.QuickTuningPolicy.ScaleHint);
             _zeroHintTip.SetToolTip(lblEffectiveRange, "有效高程范围：选线后自动带出当前坡面的高程上下界");
             _zeroHintTip.SetToolTip(chkAnnotationPalette, "启用图名与比例尺注记布局（默认关）：成图时额外生成图名与比例尺注记。");
+            // V363 · 方案 A：选线按钮悬停即给出拾取端决定剖面左右侧的完整口径，不新增可见控件。
+            _zeroHintTip.SetToolTip(btnSelectProfile, CadSectionTool.Core.UiNoticeText.SelectProfileLineToolTip);
 
             this.grpAction.ResumeLayout(false);
             this.grpScale.ResumeLayout(false);

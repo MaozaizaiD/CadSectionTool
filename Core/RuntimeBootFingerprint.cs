@@ -29,7 +29,7 @@ namespace CadSectionTool.Core
         public const string DisplayMarker = "V3.45.0";
 
         /// <summary>当前内部迭代标记。</summary>
-        public const string Iteration = "V362";
+        public const string Iteration = "V363";
 
         public const string Unavailable = "UNAVAILABLE";
 

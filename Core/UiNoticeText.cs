@@ -236,6 +236,25 @@ namespace CadSectionTool.Core
         {
             return "已显示剖面预览（" + pointCount + " 点）。确定按预览生成剖面图吗？";
         }
+
+        // V363 · 选线拾取端与剖面左右侧口径（方案 A，单一真源）
+        public const string SelectProfileLinePrompt =
+            "\n请选择作为剖面线的直线、折线或曲线（点靠近哪端，哪端为起点/剖面左端）：";
+
+        public const string SelectProfileLineToolTip =
+            "点靠近哪一端，哪一端即为起点（剖面左端、里程 0），另一端为终点（剖面右端、里程 L）。" +
+            "整条地形/地质折线、A→A′ 编号、起终点高程、剖线方位角，以及钻孔「面向里程增大方向左正右负」的偏距口径均随之确定。" +
+            "方向不符合预期时，执行 QPREV 或点击【反向】互换。";
+
+        public static string ProfileDirectionChosen(double startX, double startY,
+            double endX, double endY, double azimuthDeg)
+        {
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+            return "剖面方向已确定：起点(" + startX.ToString("F2", inv) + "," + startY.ToString("F2", inv) +
+                ") → 终点(" + endX.ToString("F2", inv) + "," + endY.ToString("F2", inv) +
+                ")，方位角 " + azimuthDeg.ToString("F1", inv) +
+                "°；左端=起点/里程 0，右端=终点/里程 L，左侧偏距为正、右侧为负；如需互换执行 QPREV。";
+        }
     }
 
     /// <summary>三类 CSV 导入服务共用的统计文案片段（CAD-free）。</summary>
