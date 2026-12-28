@@ -51,7 +51,15 @@ namespace CadSectionTool.Services
                     string cmd = $"-LINETYPE\nLOAD\n\"{filePath}\"\n\n";
                     // A1 · 与 Ribbon / 面板共用同一命令网关，避免 -LINETYPE 被用户别名劫持。
                     string send = CadSectionTool.Core.CommandDispatch.NormalizeForSend(cmd);
-                    Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument.SendStringToExecute(send, true, false, false);
+                    // V367 / P1-4 · 空文档守卫：无活动文档时不调用 SendStringToExecute，杜绝空引用。
+                    Autodesk.AutoCAD.ApplicationServices.Document doc =
+                        Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument;
+                    if (doc == null)
+                    {
+                        message = CadSectionTool.Core.UiNoticeText.NoDocument;
+                        return false;
+                    }
+                    doc.SendStringToExecute(send, true, false, false);
                     message = "已异步请求加载线型（路径已加引号），请检查线型表确认结果。";
                     return false;
                 }

@@ -802,7 +802,11 @@ namespace CadSectionTool.Core
             if (curve is Circle circle) return circle.Center.Z;
             if (curve is Ellipse ellipse) return ellipse.Center.Z;
             try { return curve.StartPoint.Z; }
-            catch { return 0; }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("求交基准 Z 退回 0：" + ex.Message);
+                return 0;
+            }
         }
 
         /// <summary>Z≈0 时按「注记 → 邻近高程点 → 相邻等高线内插」回退；解析不出来就保持原值交给 zeroMode。</summary>
@@ -952,7 +956,10 @@ namespace CadSectionTool.Core
                     curveZMid = (ext.MinPoint.Z + ext.MaxPoint.Z) / 2.0;
                 }
             }
-            catch { /* 包围盒不可用时保留保守默认值 */ }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("三维曲线包围盒不可用，保留保守 Z 范围：" + ex.Message);
+            }
 
             // V3.41.0 / G-04 · 在 XY 投影平面求交：把剖线临时抬到曲线 Z 范围中点，
             // 恒定 Z=500 的 3D 等高线/样条才会产生应有的 XY 穿越点；Z=0 固定剖线会整段漏采。

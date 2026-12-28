@@ -287,6 +287,8 @@ namespace CadSectionTool.Core
             if (vertices == null || vertices.Count < 2)
                 return entityIds;
 
+            // V367 / C-P1-3 · 非模态/PaletteSet 改库必须持 DocumentLock。
+            using (DocumentLock dl = _doc.LockDocument())
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try
@@ -362,19 +364,24 @@ namespace CadSectionTool.Core
             if (entityIds == null || entityIds.Count == 0)
                 return;
 
+            // V367 / C-P1-3 · 补 DocumentLock，并对单个已删除 id 逐条容错，避免中止整批擦除。
+            using (DocumentLock dl = _doc.LockDocument())
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try
                 {
                     foreach (ObjectId id in entityIds)
                     {
-                        if (!id.IsNull)
+                        if (id.IsNull) continue;
+                        try
                         {
                             Entity ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
-                            if (ent != null)
-                            {
-                                ent.Erase();
-                            }
+                            if (ent != null && !ent.IsErased) ent.Erase();
+                        }
+                        catch (Autodesk.AutoCAD.Runtime.Exception ex)
+                        {
+                            if (ex.ErrorStatus != Autodesk.AutoCAD.Runtime.ErrorStatus.WasErased)
+                                Utils.Logger.Warning($"删除临时实体跳过 Handle={id.Handle}: {ex.ErrorStatus}");
                         }
                     }
                     tr.Commit();
@@ -400,6 +407,8 @@ namespace CadSectionTool.Core
             if (vertices == null || vertices.Count < 2)
                 return entityIds;
 
+            // V367 / C-P1-3 · 与 DrawTempProfileLine / EraseTempEntities 统一补 DocumentLock。
+            using (DocumentLock dl = _doc.LockDocument())
             using (Transaction tr = _db.TransactionManager.StartTransaction())
             {
                 try

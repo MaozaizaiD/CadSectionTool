@@ -185,6 +185,7 @@
     <Compile Include="Core\PlanNavigationGuard.cs" />
     <Compile Include="Core\BatchSelectionPolicy.cs" />
     <Compile Include="Core\CurveArcLengthPolicy.cs" />
+    <Compile Include="Core\BatchAdjustPolicy.cs" />
     <Compile Include="UI\GridColumnPolicyWinForms.cs" />
     <Compile Include="Core\WindowModalPolicy.cs" />
     <Compile Include="Core\PanelLayoutEngine.cs" />

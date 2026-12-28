@@ -411,6 +411,27 @@ namespace CadSectionTool.UI
             Activate(form);
         }
 
+        // V367 / C-P1-2 · 焦点交接回落一次性命令行提示，避免用户只看到"点了没反应"。
+        private static bool _interactionFallbackNotified;
+
+        private static void NotifyInteractionFallback(string reason)
+        {
+            Utils.Logger.Warning("编辑器焦点交接回落：" + reason +
+                "；取点时请手动点击 CAD 命令行响应。");
+            if (_interactionFallbackNotified) return;
+            _interactionFallbackNotified = true;
+            try
+            {
+                Document doc = AcadApp.DocumentManager.MdiActiveDocument;
+                if (doc != null && doc.Editor != null)
+                    doc.Editor.WriteMessage("\n[剖面工具] 焦点交接不可用，请在 CAD 命令行手动响应拾取。");
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("焦点交接提示写入命令行失败：" + ex.Message);
+            }
+        }
+
         /// <summary>
         /// 开始一次编辑器交互。返回值必须用 using 释放，释放时焦点自动回到窗体。
         /// 找不到可用重载或无活动文档时返回空实现，调用方逻辑不受影响。
@@ -446,8 +467,17 @@ namespace CadSectionTool.UI
                     object result = noArgs.Invoke(ed, null);
                     if (result is IDisposable d3) return d3;
                 }
+                NotifyInteractionFallback("当前 CAD 版本未提供匹配的 StartUserInteraction 重载");
             }
-            catch (System.Exception ignoredEx) { CadSectionTool.Utils.Logger.Debug(CadSectionTool.Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
+            catch (TargetInvocationException tiex)
+            {
+                NotifyInteractionFallback("反射调用异常（Inner=" +
+                    (tiex.InnerException == null ? tiex.Message : tiex.InnerException.GetType().Name + ": " + tiex.InnerException.Message) + "）");
+            }
+            catch (System.Exception ex)
+            {
+                NotifyInteractionFallback("反射探测异常：" + ex.Message);
+            }
             return NullInteraction.Instance;
         }
 

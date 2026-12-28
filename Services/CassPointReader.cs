@@ -30,7 +30,7 @@ namespace CadSectionTool.Services
             public string AnnotationCode = "202111";
             public bool AllowUncoded = false;      // S3 默认拒绝
             public double AnnotationRadiusMeters = 2.0;
-            public double ZeroTolerance = 0.01;
+            public double ZeroTolerance = CadSectionTool.Core.ZeroElevationPolicy.MissingValueTolerance;
             public int MaxEntities = 200000;
             public int MaxTextLength = 256;
             public int MaxAnomalyCount = 200;      // 累计异常中止阈值
@@ -404,21 +404,52 @@ namespace CadSectionTool.Services
             return ContainsCode(codes, code);
         }
 
+        // V367 / C-P1-1 · XData 异常计数与用户可见告警，不再把损坏 XData 静默判为非 CASS 点。
+        private static int _xDataErrorCount;
+
+        public static int XDataErrorCount
+        {
+            get { return System.Threading.Volatile.Read(ref _xDataErrorCount); }
+        }
+
+        public static void ResetXDataErrorCount()
+        {
+            System.Threading.Interlocked.Exchange(ref _xDataErrorCount, 0);
+        }
+
         private static string ReadXDataCodes(Entity e, string appName)
         {
             try
             {
-                ResultBuffer rb = e.GetXDataForApplication(appName);
-                if (rb == null) return "";
-                StringBuilder sb = new StringBuilder();
-                foreach (TypedValue tv in rb)
+                using (ResultBuffer rb = e.GetXDataForApplication(appName))
                 {
-                    if (tv.TypeCode == 1000 && tv.Value != null)
-                        sb.Append(tv.Value.ToString()).Append('|');
+                    if (rb == null) return "";
+                    StringBuilder sb = new StringBuilder();
+                    foreach (TypedValue tv in rb)
+                    {
+                        if (tv.TypeCode == 1000 && tv.Value != null)
+                            sb.Append(tv.Value.ToString()).Append('|');
+                    }
+                    return sb.ToString();
                 }
-                return sb.ToString();
             }
-            catch { return ""; }
+            catch (Autodesk.AutoCAD.Runtime.Exception ex)
+            {
+                System.Threading.Interlocked.Increment(ref _xDataErrorCount);
+                string handle = "<unknown>";
+                try { handle = e.Handle.ToString(); }
+                catch (System.Exception ignoredEx)
+                { Utils.Logger.Debug(Utils.Logger.IgnoredExceptionPrefix + ignoredEx.Message); }
+                Utils.Logger.Warning("CASS XData 读取异常已跳过 Handle=" + handle +
+                    " App=" + appName + " ErrorStatus=" + ex.ErrorStatus + "：" + ex.Message);
+                return "";
+            }
+            catch (System.Exception ex)
+            {
+                System.Threading.Interlocked.Increment(ref _xDataErrorCount);
+                Utils.Logger.Warning("CASS XData 读取异常已跳过：" + ex.Message);
+                return "";
+            }
         }
 
         private static bool ContainsCode(string codesCsv, string code)

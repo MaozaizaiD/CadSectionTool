@@ -11576,6 +11576,65 @@ namespace CadSectionTool.UnitTests
                     mgr366.Contains("Utils.Logger.Warning(\"剖面线弧长采样失败") &&
                     mgr366.Contains("QpRuntime.LastScan.SampleFailureCount++"));
             }
+
+            // ⑪ V367 · CAD 资源释放、异常口径与静默降级（R3 / P1）
+            {
+                Check("V367 INV-1 批量调整近零除数纯函数拒绝非法值",
+                    CadSectionTool.Core.BatchAdjustPolicy.DivisorFloor == 0.0001 &&
+                    CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(2.0) &&
+                    CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(-0.001) &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(0.0) &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(0.0001) &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(-0.00005) &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(double.NaN) &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(double.PositiveInfinity));
+                Check("V367 INV-2 CASS 零阈值收敛到 ZeroElevationPolicy 单一真源",
+                    CadSectionTool.Core.CassElevationResolver.ZeroTolerance ==
+                        CadSectionTool.Core.ZeroElevationPolicy.MissingValueTolerance &&
+                    new CadSectionTool.Core.CassProfileSampler.Options().ZeroTolerance ==
+                        CadSectionTool.Core.ZeroElevationPolicy.MissingValueTolerance &&
+                    CadSectionTool.Core.CurveElevationPolicy.ZeroTolerance ==
+                        CadSectionTool.Core.ZeroElevationPolicy.SampleZeroTolerance &&
+                    CadSectionTool.Core.ZeroElevationProfile.ZeroTolerance ==
+                        CadSectionTool.Core.ZeroElevationPolicy.ZeroValueTolerance);
+
+                string root367 = FindProjectRoot();
+                Func<string, string> Rd367 = rel => File.ReadAllText(Path.Combine(root367, rel));
+                string cass367 = Rd367("Services/CassPointReader.cs");
+                string dlg367b = Rd367("UI/AcadDialogHelper.cs");
+                string mgr367 = Rd367("Core/ProfileLineManager.cs");
+                string interp367b = Rd367("Core/VbaInterpreter.cs");
+                string linetype367 = Rd367("Services/LinetypeService.cs");
+                string editor367 = Rd367("UI/ProfileDataEditorForm.cs");
+                Check("V367 INV-3 CASS ResultBuffer using 释放与 XData 异常计数/告警",
+                    cass367.Contains("using (ResultBuffer rb = e.GetXDataForApplication(appName))") &&
+                    cass367.Contains("Interlocked.Increment(ref _xDataErrorCount)") &&
+                    cass367.Contains("CASS XData 读取异常已跳过 Handle=") &&
+                    cass367.Contains("ZeroElevationPolicy.MissingValueTolerance"));
+                Check("V367 INV-4 编辑器焦点交接回落给出一次可见命令行提示",
+                    dlg367b.Contains("NotifyInteractionFallback(") &&
+                    dlg367b.Contains("_interactionFallbackNotified") &&
+                    dlg367b.Contains("Editor.WriteMessage") &&
+                    dlg367b.Contains("catch (TargetInvocationException tiex)"));
+                Check("V367 INV-5 ProfileLineManager 三处写事务补 DocumentLock 且逐 id 容错",
+                    Regex.Matches(mgr367, @"using \(DocumentLock dl = _doc\.LockDocument\(\)\)").Count == 3 &&
+                    mgr367.Contains("ex.ErrorStatus != Autodesk.AutoCAD.Runtime.ErrorStatus.WasErased") &&
+                    mgr367.Contains("if (ent != null && !ent.IsErased) ent.Erase();"));
+                Check("V367 INV-6 VbaInterpreter 三处空吞全部消除并留痕",
+                    !interp367b.Contains("catch { return 0; }") &&
+                    !interp367b.Contains("catch { /* 包围盒不可用") &&
+                    !interp367b.Contains("catch { continue; }") &&
+                    interp367b.Contains("求交基准 Z 退回 0：") &&
+                    interp367b.Contains("三维曲线包围盒不可用，保留保守 Z 范围："));
+                Check("V367 INV-7 命令下发补空文档守卫",
+                    linetype367.Contains("if (doc == null)") &&
+                    linetype367.Contains("message = CadSectionTool.Core.UiNoticeText.NoDocument;") &&
+                    linetype367.Contains("doc.SendStringToExecute(send, true, false, false);"));
+                Check("V367 INV-8 近零除数在子窗拦截且回调不再静默跳过",
+                    editor367.Contains("BatchAdjustPolicy.IsValidDivisor(val)") &&
+                    editor367.Contains("除数不能为 0 或接近 0") &&
+                    !editor367.Contains("if (Math.Abs(dlg.Value) > 0.0001)"));
+            }
         }
     }
 }

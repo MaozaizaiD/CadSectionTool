@@ -1025,8 +1025,8 @@ namespace CadSectionTool.UI
                                 pt.Elevation *= dlg.Value;
                                 break;
                             case BatchOperation.Divide:
-                                if (Math.Abs(dlg.Value) > 0.0001)
-                                    pt.Elevation /= dlg.Value;
+                                // V367 / C-P2-2 · 子窗确定前已拦截近零除数，此处不再静默跳过。
+                                pt.Elevation /= dlg.Value;
                                 break;
                             case BatchOperation.Set:
                                 pt.Elevation = dlg.Value;
@@ -1520,6 +1520,14 @@ namespace CadSectionTool.UI
                 if (!CadSectionTool.Utils.UiInteractionRules.TryParseFinite(txtValue.Text, out val))
                 {
                     AcadDialogHelper.Error(UiNoticeText.InvalidNumber);
+                    return;
+                }
+
+                // V367 / C-P2-2 + U-F2 · 近零除数在子窗校验阶段直接拦截并给出可见反馈。
+                if (cboOperation.SelectedIndex == 3 &&
+                    !CadSectionTool.Core.BatchAdjustPolicy.IsValidDivisor(val))
+                {
+                    AcadDialogHelper.Error("除数不能为 0 或接近 0（|值| <= 0.0001），已取消本次批量调整。");
                     return;
                 }
 
