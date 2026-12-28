@@ -4825,7 +4825,7 @@ namespace CadSectionTool.UnitTests
             // H5：ShowModeless 支持按类型单例去重，卸载清注册表，6 处高频窗口接入。
             Check("H5 ShowModelessSingleton 去重与注册表清理",
                 dlg2.Contains("public static void ShowModelessSingleton(Form form, Action onClosed = null)") &&
-                dlg2.Contains("_onceForms[form.GetType()] = form;") &&
+                dlg2.Contains("_onceForms[singletonKey] = form;") &&
                 dlg2.Contains("public static void ClearModelessRegistry()"));
             int singletonCalls = 0;
             foreach (Match m in Regex.Matches(cmd2, "ShowModelessSingleton\\(")) singletonCalls++;
@@ -11425,6 +11425,96 @@ namespace CadSectionTool.UnitTests
                     stress.Contains("GRID_HEADER_CLIP") &&
                     probeMain.Contains("LayoutStress.ColumnWidthFloorCheck(") &&
                     probeMain.Contains("STRESS_ISSUE="));
+            }
+
+            // ⑨ V365 · 宿主生命周期与跨文档隔离（R1 / P0）
+            {
+                Check("V365 INV-1 单例窗复合键按 DocId 分区且不碰撞",
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000001", "UI.BatchForm") !=
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000002", "UI.BatchForm") &&
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000001", "UI.BatchForm") !=
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000001", "UI.EditDataForm") &&
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000001", "UI.BatchForm") ==
+                    CadSectionTool.Core.ModelessKeyPolicy.Build("DOC-000001", "UI.BatchForm") &&
+                    CadSectionTool.Core.ModelessKeyPolicy.SameBucket(
+                        CadSectionTool.Core.ModelessKeyPolicy.Build("", "UI.BatchForm"),
+                        "", "UI.BatchForm") &&
+                    CadSectionTool.Core.ModelessKeyPolicy.Build(null, null) ==
+                    "<none>|");
+
+                var claimA = new CadSectionTool.Core.DocClaim("DOC-000001", 3, "A");
+                Check("V365 INV-2 平面图定位归属闸门仅放行 claim 文档",
+                    CadSectionTool.Core.PlanNavigationGuard.Allow(claimA, "DOC-000001") &&
+                    CadSectionTool.Core.PlanNavigationGuard.Allow(claimA, "doc-000001") &&
+                    !CadSectionTool.Core.PlanNavigationGuard.Allow(claimA, "DOC-000002") &&
+                    !CadSectionTool.Core.PlanNavigationGuard.Allow(claimA, "") &&
+                    !CadSectionTool.Core.PlanNavigationGuard.Allow(null, "DOC-000001") &&
+                    !CadSectionTool.Core.PlanNavigationGuard.Allow(
+                        new CadSectionTool.Core.DocClaim(
+                            CadSectionTool.Core.SectionSession.NoDocumentKey, 0, ""),
+                        "DOC-000001"));
+
+                var decOther = CadSectionTool.Core.DeferredCommit.Evaluate(claimA, "DOC-000002", 3, true);
+                var decClosed = CadSectionTool.Core.DeferredCommit.Evaluate(claimA, "DOC-000001", 3, false);
+                Check("V365 INV-3 定位闸门与延迟提交判定同源（切走拒绝定位且不刷新、关闭拒提交）",
+                    !CadSectionTool.Core.PlanNavigationGuard.Allow(claimA, "DOC-000002") &&
+                    decOther.AllowCommit && !decOther.RefreshActivePanel && decOther.Verdict == "ok" &&
+                    !decClosed.AllowCommit && decClosed.Verdict == "closed");
+
+                Check("V365 INV-4 批量选择 DocId 校验容忍大小写、拒绝跨图纸",
+                    CadSectionTool.Core.BatchSelectionPolicy.SameDocument("DOC-000001", "DOC-000001") &&
+                    CadSectionTool.Core.BatchSelectionPolicy.SameDocument("DOC-000001", "doc-000001") &&
+                    CadSectionTool.Core.BatchSelectionPolicy.SameDocument("", "DOC-000001") &&
+                    !CadSectionTool.Core.BatchSelectionPolicy.SameDocument("DOC-000001", "DOC-000002") &&
+                    !CadSectionTool.Core.BatchSelectionPolicy.SameDocument("DOC-000001", ""));
+
+                long h1, h2;
+                Check("V365 INV-5 批量句柄快照解析十六进制且拒绝非法值",
+                    CadSectionTool.Core.BatchSelectionPolicy.TryParseHandle("1F2A", out h1) &&
+                    h1 == 0x1F2AL &&
+                    CadSectionTool.Core.BatchSelectionPolicy.TryParseHandle("0", out h2) && h2 == 0 &&
+                    !CadSectionTool.Core.BatchSelectionPolicy.TryParseHandle("", out h1) &&
+                    !CadSectionTool.Core.BatchSelectionPolicy.TryParseHandle("ZZ-1", out h1) &&
+                    !CadSectionTool.Core.BatchSelectionPolicy.TryParseHandle(null, out h1));
+
+                Check("V365 INV-6 批量失效统计显式回显数量与原因",
+                    CadSectionTool.Core.BatchSelectionPolicy.InvalidSummary(0) ==
+                        "未找到有效的剖面线对象。" &&
+                    CadSectionTool.Core.BatchSelectionPolicy.InvalidSummary(3).Contains("失效 3 条") &&
+                    CadSectionTool.Core.BatchSelectionPolicy.InvalidSummary(3).Contains("跨图纸"));
+
+                string root365 = FindProjectRoot();
+                Func<string, string> Rd365 = rel => File.ReadAllText(Path.Combine(root365, rel));
+                string palette365 = Rd365("UI/MainPaletteForm.cs");
+                string batch365 = Rd365("UI/BatchForm.cs");
+                string proc365 = Rd365("Services/BatchProcessor.cs");
+                string dlg365 = Rd365("UI/AcadDialogHelper.cs");
+                string geo365 = Rd365("Core/GeologyStore.cs");
+                string geoMgr365 = Rd365("UI/GeologyManagerForm.cs");
+                string edit365 = Rd365("UI/EditDataForm.cs");
+                Check("V365 INV-7 PLINE CommandEnded 事件字段化并在 Dispose/切图成对退订",
+                    palette365.Contains("private CommandEventHandler _captureCommandEndedHandler;") &&
+                    palette365.Contains("doc.CommandEnded -= handler;") &&
+                    palette365.Contains("ReleaseCaptureSubscription();") &&
+                    palette365.Contains("_captureDoc != null && e != null && !ReferenceEquals(_captureDoc, e.Document)"));
+                Check("V365 INV-8 批量选择改 DocId+Handle 快照并按句柄重解析",
+                    batch365.Contains("private List<string> _selectedHandles") &&
+                    batch365.Contains("CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(doc)") &&
+                    proc365.Contains("PrepareSelectedHandles(") &&
+                    proc365.Contains("GetObjectId(false, new Handle(raw), 0)") &&
+                    !batch365.Contains("private ObjectIdCollection _selectedIds"));
+                Check("V365 INV-9 单例注册表按 DocId 分区且关闭回调捕获键",
+                    dlg365.Contains("Dictionary<string, Form> _onceForms") &&
+                    dlg365.Contains("string singletonKey = singleton ? SingletonKey(form.GetType()) : null;") &&
+                    dlg365.Contains("_onceForms.Remove(singletonKey);") &&
+                    dlg365.Contains("ModelessKeyPolicy.Build(docId, formType.FullName)"));
+                Check("V365 INV-10 地质撤销令牌变更通知与构造期零 CAD 访问",
+                    geo365.Contains("public static event EventHandler ClearUndoChanged;") &&
+                    geo365.Contains("RaiseClearUndoChanged();") &&
+                    geoMgr365.Contains("GeologyStore.ClearUndoChanged += OnClearUndoChanged;") &&
+                    geoMgr365.Contains("GeologyStore.ClearUndoChanged -= OnClearUndoChanged;") &&
+                    !edit365.Contains("_profileLineId = profileLineId;") &&
+                    edit365.Contains("EnsureCadContext()"));
             }
         }
     }

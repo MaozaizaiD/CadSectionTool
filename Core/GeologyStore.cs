@@ -78,6 +78,15 @@ namespace CadSectionTool.Core
 
         public static bool HasClearUndo { get { return _clearUndo != null; } }
 
+        /// <summary>V365 / U-S2 · 撤销清空令牌状态变化通知；已打开的地质窗据此即时刷新按钮。</summary>
+        public static event EventHandler ClearUndoChanged;
+
+        private static void RaiseClearUndoChanged()
+        {
+            EventHandler handler = ClearUndoChanged;
+            if (handler != null) handler(null, EventArgs.Empty);
+        }
+
         public static int ClearUndoCount
         {
             get
@@ -102,6 +111,7 @@ namespace CadSectionTool.Core
             _clearUndoAzimuth = SectionAzimuth;
             _clearUndoStrataDip = StrataDipAzimuth;
             _clearUndoStrataTrueDip = StrataTrueDip;
+            RaiseClearUndoChanged();
         }
 
         /// <summary>恢复上一次清空令牌；恢复后令牌立即失效，只能撤销一次。</summary>
@@ -121,6 +131,7 @@ namespace CadSectionTool.Core
             _clearUndoVertices = null;
             _clearUndoTerrain = null;
             _clearUndoAzimuth = null;
+            RaiseClearUndoChanged();
             return true;
         }
 
@@ -131,6 +142,7 @@ namespace CadSectionTool.Core
             _clearUndoVertices = null;
             _clearUndoTerrain = null;
             _clearUndoAzimuth = null;
+            RaiseClearUndoChanged();
         }
 
         /// <summary>当前剖线顶点（用于自动反算方位角）。不持久化，仅供预览/成图当次使用。</summary>

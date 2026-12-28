@@ -14,7 +14,7 @@ namespace CadSectionTool.UI
     public partial class EditDataForm : Form
     {
         private SectionData _sectionData;
-        private ObjectId _profileLineId;
+        // V365 / C-P2-1 · 构造期不访问 CAD；_doc/_db/_ed 在 OnLoad 或首次使用时安全获取。
         private Document _doc;
         private Database _db;
         private Editor _ed;
@@ -32,14 +32,28 @@ namespace CadSectionTool.UI
         {
             // 编辑副本：取消不会改动调用方的数据。
             _sectionData = data.Clone();
-            _profileLineId = profileLineId;
-            _doc = AcadApp.DocumentManager.MdiActiveDocument;
-            _db = _doc.Database;
-            _ed = _doc.Editor;
-
+            // V365 / C-P2-1 · profileLineId 为历史遗留参数，不再缓存跨命令 ObjectId。
             InitializeComponent();
             LoadPointList();
             AcadDialogHelper.ApplyUiTokens(this);
+        }
+
+        /// <summary>V365 / C-P2-1 · 无活动文档时安全返回 false，避免构造/使用期 NullReferenceException。</summary>
+        private bool EnsureCadContext()
+        {
+            if (_doc != null && !_doc.IsDisposed && _db != null && _ed != null) return true;
+            Document doc;
+            if (!AcadDialogHelper.TryGetActiveDocument(out doc)) return false;
+            _doc = doc;
+            _db = doc.Database;
+            _ed = doc.Editor;
+            return true;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            EnsureCadContext();
         }
 
         private System.ComponentModel.IContainer components = null;
@@ -301,6 +315,7 @@ namespace CadSectionTool.UI
         {
             try
             {
+                if (!EnsureCadContext()) return;
                 ClearHelpEntities();
 
                 if (_currentIndex < 0 || _currentIndex >= _sectionData.Points.Count) return;
@@ -406,6 +421,7 @@ namespace CadSectionTool.UI
         {
             try
             {
+                if (!EnsureCadContext()) return;
                 using (DocumentLock dl = _doc.LockDocument())
                 using (Transaction tr = _db.TransactionManager.StartTransaction())
                 {
@@ -462,7 +478,7 @@ namespace CadSectionTool.UI
         {
             try
             {
-                if (target == null) return;
+                if (target == null || !EnsureCadContext()) return;
                 using (DocumentLock dl = _doc.LockDocument())
                 {
                     // V3.51.0 · 沿用当前视图的 Target（不新建 ViewTableRecord 把 Target 清零），
@@ -488,6 +504,7 @@ namespace CadSectionTool.UI
         {
             try
             {
+                if (!EnsureCadContext()) return;
                 ViewTableRecord view = _ed.GetCurrentView();
                 view.Height = view.Height * 0.5;
                 view.Width = view.Width * 0.5;
@@ -501,6 +518,7 @@ namespace CadSectionTool.UI
         {
             try
             {
+                if (!EnsureCadContext()) return;
                 ViewTableRecord view = _ed.GetCurrentView();
                 view.Height = view.Height * 2;
                 view.Width = view.Width * 2;
@@ -514,6 +532,7 @@ namespace CadSectionTool.UI
         {
             try
             {
+                if (!EnsureCadContext()) return;
                 Point3d basePt, targetPt;
                 PromptPointResult ppr1 = AcadDialogHelper.RunEditorPrompt(this, () => _ed.GetPoint("基点："));
                 if (ppr1.Status != PromptStatus.OK) { AcadDialogHelper.RestoreAfterEditor(this); return; }

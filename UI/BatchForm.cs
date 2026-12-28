@@ -26,8 +26,9 @@ namespace CadSectionTool.UI
         private Label lblChoice;
         private Button btnCollectOptions;
         private List<List<Point3d>> _importedProfiles;
-        // 选择结果必须保存为字段：旧实现只在局部变量里统计数量，开始处理时又要求用户重选一次。
-        private ObjectIdCollection _selectedIds = new ObjectIdCollection();
+        // V365 / C-P0-2 · 选择结果以 DocId + Handle 快照保存，禁止跨命令缓存 ObjectId。
+        private string _selectedDocId = string.Empty;
+        private List<string> _selectedHandles = new List<string>();
         private bool _useSelected = false;
         private bool _busy = false;
 
@@ -162,30 +163,42 @@ namespace CadSectionTool.UI
                     return;
                 }
 
-                ObjectIdCollection ids = new ObjectIdCollection();
+                List<string> handles = new List<string>();
                 // 编辑器交互期间窗体保持可见，焦点由 AutoCAD 自动交还。
                 PromptSelectionResult result = AcadDialogHelper.RunEditorPrompt(
                     this, () => doc.Editor.GetSelection());
                 if (result.Status == PromptStatus.OK)
                 {
                     foreach (ObjectId id in result.Value.GetObjectIds())
-                        ids.Add(id);
+                    {
+                        try
+                        {
+                            string h = id.Handle.ToString();
+                            if (!string.IsNullOrEmpty(h)) handles.Add(h);
+                        }
+                        catch (System.Exception ex)
+                        {
+                            Utils.Logger.Debug("读取剖面线句柄失败：" + ex.Message);
+                        }
+                    }
                 }
 
                 AcadDialogHelper.RestoreAfterEditor(this);
 
-                if (ids.Count > 0)
+                if (handles.Count > 0)
                 {
-                    _selectedIds = ids;
+                    _selectedDocId = CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(doc);
+                    _selectedHandles = handles;
                     _useSelected = true;
                     _importedProfiles = null;
-                    lblCountPreview.Text = $"预览：已选择 {ids.Count} 条剖面线";
+                    lblCountPreview.Text = $"预览：已选择 {handles.Count} 条剖面线";
                     txtLayer.Enabled = false;
                     btnImportCsv.Enabled = false;
                 }
                 else
                 {
-                    _selectedIds = new ObjectIdCollection();
+                    _selectedDocId = string.Empty;
+                    _selectedHandles = new List<string>();
                     _useSelected = false;
                     lblCountPreview.Text = "预览：未选择任何剖面线";
                     txtLayer.Enabled = true;
@@ -283,10 +296,11 @@ namespace CadSectionTool.UI
                     CadSectionTool.Core.CollectionChoiceSnapshot.Describe(
                         CadSectionTool.Utils.QpProfileOptions.FromSettings(
                             SettingsService.Instance.Current)));
-                ObjectIdCollection selectedIds = _selectedIds;
+                string selectedDocId = _selectedDocId;
+                List<string> selectedHandles = _selectedHandles;
                 List<List<Point3d>> imported = _importedProfiles;
                 bool useSelected = _useSelected;
-                int totalHint = useSelected ? selectedIds.Count
+                int totalHint = useSelected ? selectedHandles.Count
                     : (imported != null ? imported.Count : 0);
 
                 BatchProgressForm progress = new BatchProgressForm();
@@ -305,7 +319,7 @@ namespace CadSectionTool.UI
                         BatchProcessor.BatchJob job;
                         bool prepared;
                         if (useSelected)
-                            prepared = BatchProcessor.PrepareSelectedProfiles(doc, selectedIds, offset, out report, out job);
+                            prepared = BatchProcessor.PrepareSelectedHandles(doc, selectedDocId, selectedHandles, offset, out report, out job);
                         else if (imported != null && imported.Count > 0)
                             prepared = BatchProcessor.PrepareImportedProfiles(doc, imported, offset, out report, out job);
                         else

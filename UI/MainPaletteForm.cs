@@ -156,6 +156,13 @@ namespace CadSectionTool.UI
             if (IsDisposed) return;
             string key = CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(GetDoc());
             _sessionKey = key;
+            // V365 / C-P0-1 · 等待 PLINE 期间切走文档时立即退订原文档事件，防止跨文档误捕获。
+            if (_captureDoc != null && e != null && !ReferenceEquals(_captureDoc, e.Document))
+            {
+                ReleaseCaptureSubscription();
+                SetBusy(false);
+                Log("已切换图纸，自动捕获等待已取消。");
+            }
             // 第1轮 S2：同上，不 purge；保留该文档既有的 Previewed/Generated 流程事实。
             // 只回收无数据的空壳会话，避免条目随打开过的文档累积。
             CadSectionTool.Core.SectionSession.PruneEmptyExcept(key);
@@ -1477,11 +1484,31 @@ namespace CadSectionTool.UI
         private System.Windows.Forms.Timer _saveToastTimer;
         private UI.PreviewForm _previewWindow;
         private EventHandler _settingsChangedHandler;
+        // V365 / C-P0-1 · PLINE 自动捕获的文档事件订阅保存为字段，Dispose/切图时成对退订。
+        private Document _captureDoc;
+        private CommandEventHandler _captureCommandEndedHandler;
+
+        /// <summary>V365 / C-P0-1 · 幂等释放 PLINE CommandEnded 订阅，避免已释放窗体被文档事件持有。</summary>
+        private void ReleaseCaptureSubscription()
+        {
+            CommandEventHandler handler = _captureCommandEndedHandler;
+            Document doc = _captureDoc;
+            _captureCommandEndedHandler = null;
+            _captureDoc = null;
+            _captureSubscribed = false;
+            if (handler == null || doc == null) return;
+            try { doc.CommandEnded -= handler; }
+            catch (System.Exception ex)
+            {
+                CadSectionTool.Utils.Logger.Debug("取消命令事件订阅失败：" + ex.Message);
+            }
+        }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                ReleaseCaptureSubscription();
                 // 静态单例事件持有窗体引用；不反订阅会泄漏并回调已 Dispose 的窗体。
                 if (_settingsChangedHandler != null)
                 {
@@ -2601,18 +2628,13 @@ namespace CadSectionTool.UI
 
                 Log("请在 CAD 中使用 PLINE 绘制剖面线，完成后按 Enter 结束命令。");
 
-                CommandEventHandler handler = null;
-                handler = (sender, args) =>
+                ReleaseCaptureSubscription();
+                _captureCommandEndedHandler = (sender, args) =>
                 {
                     string cmd = args.GlobalCommandName ?? string.Empty;
                     if (!string.Equals(cmd, "PLINE", System.StringComparison.OrdinalIgnoreCase)) return;
 
-                    try { doc.CommandEnded -= handler; }
-                    catch (System.Exception ex)
-                    {
-                        CadSectionTool.Utils.Logger.Debug("取消命令事件订阅失败：" + ex.Message);
-                    }
-                    _captureSubscribed = false;
+                    ReleaseCaptureSubscription();
                     AcadDialogHelper.SafeInvoke(this, () => SetBusy(true));
 
                     try
@@ -2733,14 +2755,15 @@ namespace CadSectionTool.UI
                     }
                 };
 
-                doc.CommandEnded += handler;
+                _captureDoc = doc;
+                doc.CommandEnded += _captureCommandEndedHandler;
                 _captureSubscribed = true;
                 // A1 · 内置命令同样走全局前缀，CommandEnded 的名称比对沿用原始 "PLINE"。
                 doc.SendStringToExecute(CommandDispatch.NormalizeForSend("PLINE") + " ", true, false, false);
             }
             catch (Exception ex)
             {
-                _captureSubscribed = false;
+                ReleaseCaptureSubscription();
                 Log(UiNoticeText.OperationFailed("启动绘制并捕获", ex.Message));
                 CadSectionTool.Utils.Logger.Error("启动绘制捕获异常", ex);
             }

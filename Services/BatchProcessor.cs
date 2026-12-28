@@ -96,6 +96,7 @@ namespace CadSectionTool.Services
             if (selectedIds == null || selectedIds.Count == 0) { report = "未选择任何对象"; return false; }
 
             List<List<Point3d>> profiles = new List<List<Point3d>>();
+            int invalid = 0;
             try
             {
                 // 读取同样在主线程执行；DocumentLock 保留以兼容从其它合法上下文调用。
@@ -106,14 +107,22 @@ namespace CadSectionTool.Services
                     {
                         try
                         {
+                            // V365 / C-P0-2 · 拒绝跨库 ObjectId，防止误读新文档同槽位实体。
+                            if (id.IsNull || !id.IsValid || id.Database != doc.Database)
+                            {
+                                invalid++;
+                                continue;
+                            }
                             Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
-                            if (ent == null) continue;
+                            if (ent == null) { invalid++; continue; }
 
                             List<Point3d> verts = ReadVertices(ent, tr);
                             if (verts != null && verts.Count >= 2) profiles.Add(verts);
+                            else invalid++;
                         }
                         catch (Exception ex)
                         {
+                            invalid++;
                             Utils.Logger.Warning($"处理实体失败: {ex.Message}");
                         }
                     }
@@ -126,7 +135,80 @@ namespace CadSectionTool.Services
                 return false;
             }
 
-            if (profiles.Count == 0) { report = "未找到有效的剖面线对象。"; return false; }
+            if (profiles.Count == 0)
+            {
+                report = CadSectionTool.Core.BatchSelectionPolicy.InvalidSummary(invalid);
+                return false;
+            }
+            return CreateJob(doc, profiles, horizontalOffset, out report, out job);
+        }
+
+        /// <summary>
+        /// V365 / C-P0-2 · 按选择时捕获的 DocId + Handle 快照重新解析实体。
+        /// 禁止跨命令缓存 ObjectId：切图或删实体后按句柄在当前库重解析，逐条失效计数并回显。
+        /// </summary>
+        public static bool PrepareSelectedHandles(
+            Document doc, string claimedDocId, IList<string> handles,
+            double horizontalOffset, out string report, out BatchJob job)
+        {
+            report = string.Empty;
+            job = null;
+            if (doc == null) { report = UiNoticeText.NoDocument; return false; }
+            if (handles == null || handles.Count == 0) { report = "未选择任何对象"; return false; }
+
+            string activeDocId = CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(doc);
+            if (!BatchSelectionPolicy.SameDocument(claimedDocId, activeDocId))
+            {
+                report = "所选剖面线来自其他图纸，请切回原图纸后重试。";
+                return false;
+            }
+
+            List<List<Point3d>> profiles = new List<List<Point3d>>();
+            int invalid = 0;
+            try
+            {
+                using (DocumentLock dl = doc.LockDocument())
+                using (Transaction tr = doc.Database.TransactionManager.StartTransaction())
+                {
+                    foreach (string h in handles)
+                    {
+                        ObjectId id = ObjectId.Null;
+                        try
+                        {
+                            long raw;
+                            if (!BatchSelectionPolicy.TryParseHandle(h, out raw))
+                            {
+                                invalid++;
+                                continue;
+                            }
+                            id = doc.Database.GetObjectId(false, new Handle(raw), 0);
+                            if (id.IsNull || !id.IsValid) { invalid++; continue; }
+                            Entity ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
+                            if (ent == null) { invalid++; continue; }
+                            List<Point3d> verts = ReadVertices(ent, tr);
+                            if (verts != null && verts.Count >= 2) profiles.Add(verts);
+                            else invalid++;
+                        }
+                        catch (Exception ex)
+                        {
+                            invalid++;
+                            Utils.Logger.Warning($"按句柄解析剖面线失败 Handle={h}: {ex.Message}");
+                        }
+                    }
+                    tr.Commit();
+                }
+            }
+            catch (Exception ex)
+            {
+                report = UiNoticeText.OperationFailed("批量处理", ex.Message);
+                return false;
+            }
+
+            if (profiles.Count == 0)
+            {
+                report = CadSectionTool.Core.BatchSelectionPolicy.InvalidSummary(invalid);
+                return false;
+            }
             return CreateJob(doc, profiles, horizontalOffset, out report, out job);
         }
 

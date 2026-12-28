@@ -174,8 +174,25 @@ namespace CadSectionTool.UI
         // H5 · 工作窗按类型缓存存活实例。ShowModeless 原有的 form.Visible 去重只对同一实例
         // 有效，各命令每次 new 会绕过它，导致 QPEDIT 等同类窗无限多开、关闭回调互相覆盖数据。
         private static readonly object _onceLock = new object();
-        private static readonly System.Collections.Generic.Dictionary<Type, Form> _onceForms =
-            new System.Collections.Generic.Dictionary<Type, Form>();
+        // V365 / P0-4 · 单例注册表按 (DocId, 窗体类型) 分区，消除跨文档激活旧文档实例。
+        private static readonly System.Collections.Generic.Dictionary<string, Form> _onceForms =
+            new System.Collections.Generic.Dictionary<string, Form>();
+
+        private static string SingletonKey(Type formType)
+        {
+            string docId = "<none>";
+            try
+            {
+                Document doc = AcadApp.DocumentManager.MdiActiveDocument;
+                if (doc != null && !doc.IsDisposed)
+                    docId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId();
+            }
+            catch (System.Exception ex)
+            {
+                CadSectionTool.Utils.Logger.Debug("读取单例窗体文档身份失败：" + ex.Message);
+            }
+            return CadSectionTool.Core.ModelessKeyPolicy.Build(docId, formType.FullName);
+        }
 
         /// <summary>
         /// 显示非模态自定义工作窗体（推荐入口）：打开期间 CAD 绘图区保持完全可操作。
@@ -198,21 +215,22 @@ namespace CadSectionTool.UI
         {
             if (form == null || form.IsDisposed) return;
 
+            string singletonKey = singleton ? SingletonKey(form.GetType()) : null;
             if (singleton)
             {
                 lock (_onceLock)
                 {
                     Form alive;
-                    if (_onceForms.TryGetValue(form.GetType(), out alive) &&
+                    if (_onceForms.TryGetValue(singletonKey, out alive) &&
                         alive != null && !alive.IsDisposed && !ReferenceEquals(alive, form))
                     {
-                        // 同类型已有存活实例：释放本次新建实例并激活旧实例；
+                        // 同一文档同类型已有存活实例：释放本次新建实例并激活旧实例；
                         // 不挂本次 onClosed（旧实例的回调仍在，读的是旧实例属性）。
                         form.Dispose();
                         Activate(alive);
                         return;
                     }
-                    _onceForms[form.GetType()] = form;
+                    _onceForms[singletonKey] = form;
                 }
             }
 
@@ -227,9 +245,9 @@ namespace CadSectionTool.UI
                         lock (_onceLock)
                         {
                             Form cur;
-                            if (_onceForms.TryGetValue(form.GetType(), out cur) &&
+                            if (_onceForms.TryGetValue(singletonKey, out cur) &&
                                 ReferenceEquals(cur, form))
-                                _onceForms.Remove(form.GetType());
+                                _onceForms.Remove(singletonKey);
                         }
                     }
                     onClosed();

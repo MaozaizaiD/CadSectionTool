@@ -379,6 +379,32 @@ namespace CadSectionTool.UI
 
             LoadFromStore();
             AcadDialogHelper.ApplyUiTokens(this);
+            // V365 / U-S2 · 外部命令捕获/撤销清空令牌时即时刷新按钮，无需关闭重开本窗。
+            GeologyStore.ClearUndoChanged += OnClearUndoChanged;
+        }
+
+        /// <summary>V365 / U-S2 · 地质清空撤销令牌状态变化回调。</summary>
+        private void OnClearUndoChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                if (InvokeRequired) { BeginInvoke(new Action(() => OnClearUndoChanged(sender, e))); return; }
+                RefreshUndoButton();
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("刷新地质撤销按钮失败：" + ex.Message);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                GeologyStore.ClearUndoChanged -= OnClearUndoChanged;
+            }
+            base.Dispose(disposing);
         }
 
         // ---------------- 控件工厂 ----------------

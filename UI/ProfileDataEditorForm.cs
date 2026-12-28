@@ -38,6 +38,9 @@ namespace CadSectionTool.UI
         private int _sortColumnIndex = -1;
         private PointViewSortDirection _sortDirection = PointViewSortDirection.None;
 
+        // V365 / P0-3 · 编辑窗打开时捕获的文档归属声明；双击定位/闪烁只允许作用于本窗文档。
+        private readonly DocClaim _claim;
+
         // V3.30.0 · 双击定位后的临时闪烁圆（内红外黄），约 1 秒后自动擦除。
         private System.Windows.Forms.Timer _flashTimer;
         private AcadDoc _flashDoc;
@@ -80,6 +83,20 @@ namespace CadSectionTool.UI
 
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
+
+            // V365 / P0-3 · 捕获打开时的文档归属；离屏探针/无活动文档时退化为无归属。
+            try
+            {
+                AcadDoc owner = null;
+                if (AcadDialogHelper.TryGetActiveDocument(out owner))
+                    _claim = CadSectionTool.Commands.SectionToolCommand.NewClaim(owner);
+                else
+                    _claim = new DocClaim(SectionSession.NoDocumentKey, 0, string.Empty);
+            }
+            catch (System.Exception)
+            {
+                _claim = new DocClaim(SectionSession.NoDocumentKey, 0, string.Empty);
+            }
 
             // 保存原始数据（深拷贝，用于重置）
             _originalData = data.Clone();
@@ -329,12 +346,39 @@ namespace CadSectionTool.UI
         /// V3.52.0 · 缩放依据改为局部邻域自适应 + 尊重当前视图缩放（见 PlanPointZoom.Compute），
         /// 不再是固定比例尺；宽高比跟随当前视窗，Target/DCS 换算沿用 V3.51.0。
         /// </summary>
+        /// <summary>V365 / P0-3 · 双击定位/闪烁只允许作用于打开本窗时的文档。</summary>
+        private bool IsOwnDocumentActive()
+        {
+            if (_claim == null || string.IsNullOrEmpty(_claim.DocId) ||
+                _claim.DocId == SectionSession.NoDocumentKey)
+                return false;
+            try
+            {
+                AcadDoc active = AcadApp.DocumentManager.MdiActiveDocument;
+                if (active == null) return false;
+                return PlanNavigationGuard.Allow(_claim,
+                    CadSectionTool.Commands.SectionToolCommand.SessionKeyOf(active));
+            }
+            catch (System.Exception ex)
+            {
+                Utils.Logger.Debug("校验编辑窗文档归属失败：" + ex.Message);
+                return false;
+            }
+        }
+
         private void DgvPoints_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0 ||
                 e.RowIndex >= dgvPoints.Rows.Count) return;
             SectionPoint pt = dgvPoints.Rows[e.RowIndex].DataBoundItem as SectionPoint;
             if (pt == null) return;
+
+            if (!IsOwnDocumentActive())
+            {
+                Utils.Logger.Warning("剖面点编辑双击定位已拒绝：当前活动文档与编辑窗归属文档不一致。");
+                AcadDialogHelper.Info("当前图纸与剖面数据编辑窗所属图纸不一致，已取消平面图定位。");
+                return;
+            }
 
             // V3.52.0 · 读取当前平面图视窗高度与宽高比传给缩放策略：
             // 局部邻域自适应 + 当前缩放已合适时只平移不 resize，宽高比跟随当前视图。
@@ -376,7 +420,7 @@ namespace CadSectionTool.UI
         private void StartPointFlash(PlanZoomView view)
         {
             StopPointFlash(true);
-            if (view == null) return;
+            if (view == null || !IsOwnDocumentActive()) return;
             AcadDoc doc = AcadApp.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
 
@@ -513,10 +557,11 @@ namespace CadSectionTool.UI
             base.OnFormClosed(e);
         }
 
-        private static bool ApplyPlanZoom(PlanZoomView view)
+        private bool ApplyPlanZoom(PlanZoomView view)
         {
             try
             {
+                if (!IsOwnDocumentActive()) return false;
                 var doc = AcadApp.DocumentManager.MdiActiveDocument;
                 if (doc == null) return false;
                 using (var dl = doc.LockDocument())
