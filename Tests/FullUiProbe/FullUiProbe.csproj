@@ -118,6 +118,10 @@
     <Compile Include="..\..\Core\BatchAdjustPolicy.cs" Link="Src\Core\BatchAdjustPolicy.cs" />
     <Compile Include="..\..\Core\ChildFormReentryGuard.cs" Link="Src\Core\ChildFormReentryGuard.cs" />
     <Compile Include="..\..\Core\ModelessKeyPolicy.cs" Link="Src\Core\ModelessKeyPolicy.cs" />
+    <Compile Include="..\..\Core\ModelessFormPolicy.cs" Link="Src\Core\ModelessFormPolicy.cs" />
+    <Compile Include="..\..\Core\ProfileZAxis.cs" Link="Src\Core\ProfileZAxis.cs" />
+    <Compile Include="..\..\Core\StaticStateRegistry.cs" Link="Src\Core\StaticStateRegistry.cs" />
+    <Compile Include="..\..\Core\UcsFrame.cs" Link="Src\Core\UcsFrame.cs" />
     <Compile Include="..\..\Core\PlanNavigationGuard.cs" Link="Src\Core\PlanNavigationGuard.cs" />
     <Compile Include="..\..\Core\BatchSelectionPolicy.cs" Link="Src\Core\BatchSelectionPolicy.cs" />
     <Compile Include="..\..\Core\CurveArcLengthPolicy.cs" Link="Src\Core\CurveArcLengthPolicy.cs" />

@@ -49,6 +49,9 @@ namespace CadSectionTool.Core
 
         /// <summary>V3.1 采集开关。null 等价于定稿版参数（所有新开关全关）。</summary>
         public Utils.QpProfileOptions Options { get; set; }
+        /// <summary>V369 / C-P0-3 · 剖面线顶点 x,y,z 交替数组，用于显式记录每段 Z。</summary>
+        public double[] ProfileVerticesXYZ { get; set; }
+        private double[] _profileXYZ;
         /// <summary>V3.3.0 进度 / 取消接收器；null 时行为与定稿版一致。</summary>
         internal QpRuntimeProgress Progress { get; set; }
         private Utils.QpProfileOptions _activeOptions;
@@ -93,6 +96,12 @@ namespace CadSectionTool.Core
             QpRuntime.ReportUnit(_unit);
             _addedSampleHandles.Clear();
             _intersectionDedup.Reset();  // V3.41.0 / G-09
+            // V369 / C-P0-3 · 显式记录剖面线每段 Z，替代"整条线同一 Elevation"的单值假设。
+            _profileXYZ = ProfileVerticesXYZ;
+            bool zVariable = ProfileZAxis.HasVariableZ(_profileXYZ);
+            if (zVariable)
+                Utils.Logger.Info("剖面线沿程 Z 变化：已按每段 (X,Y,Z) 记录脊线高程基准；" +
+                    "求交仍按 XY 投影，交点高程由 CurveElevationSampler 独立采样。");
 
             // V3.1.1：完整 UCS 帧（原点 + X/Y 方向），不再只读 UCSORG 的 Z 分量。
             UcsFrame ucsFrame = QpRuntime.ReadUcsFrame();
@@ -100,7 +109,8 @@ namespace CadSectionTool.Core
             {
                 UcsOriginZ = ucsFrame.Origin[2],
                 UcsRotated = !ucsFrame.IsWorld(),
-                DocId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId()
+                DocId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId(),
+                ProfileZVariable = zVariable
             };
 
             // Legacy / 单位未识别时与定稿版 planScale/1000.0 逐位相等。
@@ -157,7 +167,8 @@ namespace CadSectionTool.Core
                     // 否则（直线 / 嵌套扫描 / 开关打开）一律回落 legacy，保证 legacy 全路径零改动。
                     List<Point3d> spineSource = new List<Point3d>();
                     for (int vi = 0; vi + 1 < profileCoords.Length; vi += 2)
-                        spineSource.Add(new Point3d(profileCoords[vi], profileCoords[vi + 1], 0));
+                        spineSource.Add(new Point3d(profileCoords[vi], profileCoords[vi + 1],
+                            ProfileZAxis.SampleAt(_profileXYZ, profileCoords[vi], profileCoords[vi + 1], 0)));
                     bool legacyLayerFallback = _activeOptions != null && _activeOptions.UseLegacyLayerFallback;
                     LayerSelectionMode resolvedMode = LayerSelectionPolicy.Resolve(
                         byLayer, terrainLayers, geologyLayers, aditLayers);
@@ -219,6 +230,8 @@ namespace CadSectionTool.Core
                         {
                         sl.AddVertexAt(0, new Point2d(extSlsX, extSlsY), 0, 0, 0);
                         sl.AddVertexAt(1, new Point2d(extSleX, extSleY), 0, 0, 0);
+                        // V369 / C-P0-3 · 逐段探测线的初始 Z 取剖面线该段中点插值 Z（Z=0 时仍为 0）。
+                        sl.Elevation = ProfileZAxis.SampleMidZ(_profileXYZ, extSlsX, extSlsY, extSleX, extSleY, 0);
 
                         double[] sspTl = GenerateSelectionPolygon(extSlsX, extSlsY, extSleX, extSleY, angle, extendDistance);
 
@@ -258,7 +271,7 @@ namespace CadSectionTool.Core
                             ProcessNested(sl, extSlsX, extSlsY, extSleX, extSleY, ps, ipCol,
                                           zeroMode, ucsZ, xlh - startOffset);
 
-                        sl.Elevation = 0;
+                        sl.Elevation = ProfileZAxis.SampleMidZ(_profileXYZ, extSlsX, extSlsY, extSleX, extSleY, 0);
                         xlh = xlh + Math.Sqrt(Math.Pow(slsX - sleX, 2) + Math.Pow(slsY - sleY, 2)) * ps;
                         }
                     }
@@ -443,7 +456,7 @@ namespace CadSectionTool.Core
 
                 // V3.13.0：脊线只用于求交，不再 AppendEntity 到模型空间再 Erase。
                 // 写库/删除会污染 Undo 记录并触发图形重生成，属于纯多余操作。
-                using (Polyline spine = BuildSpinePolyline(spineVerts))
+                using (Polyline spine = BuildSpinePolyline(spineVerts, _profileXYZ))
                 {
                     double halfWidth = extendDistance > 0 ? extendDistance : 1.0;
                     List<Point3d> corridorPts = ProfileSpine.BuildCorridorPolygon(spineVerts, halfWidth);
@@ -502,8 +515,12 @@ namespace CadSectionTool.Core
             return result;
         }
 
-        /// <summary>N9：由脊线顶点构造一条（未加入数据库的）脊线 Polyline，供整条单趟 IntersectWith。</summary>
-        private static Polyline BuildSpinePolyline(List<Point3d> vertices)
+        /// <summary>
+        /// N9：由脊线顶点构造一条（未加入数据库的）脊线 Polyline，供整条单趟 IntersectWith。
+        /// V369 / C-P0-3 · 当剖面线沿程 Z 变化时，用显式记录的分段 Z 计算脊线高程基准；
+        /// 求交仍走 XY 投影 + 独立高程语义，不改变 Z=0 黄金路径的逐位结果。
+        /// </summary>
+        private static Polyline BuildSpinePolyline(List<Point3d> vertices, double[] profileXYZ)
         {
             Polyline pl = new Polyline();
             pl.SetDatabaseDefaults();
@@ -512,6 +529,11 @@ namespace CadSectionTool.Core
                 for (int i = 0; i < vertices.Count; i++)
                 {
                     pl.AddVertexAt(i, new Point2d(vertices[i].X, vertices[i].Y), 0, 0, 0);
+                }
+                if (vertices.Count >= 2 && ProfileZAxis.HasVariableZ(profileXYZ))
+                {
+                    Point3d a = vertices[0], b = vertices[vertices.Count - 1];
+                    pl.Elevation = ProfileZAxis.SampleMidZ(profileXYZ, a.X, a.Y, b.X, b.Y, 0);
                 }
             }
             return pl;

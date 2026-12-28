@@ -246,6 +246,13 @@ namespace CadSectionTool.Core
             "整条地形/地质折线、A→A′ 编号、起终点高程、剖线方位角，以及钻孔「面向里程增大方向左正右负」的偏距口径均随之确定。" +
             "方向不符合预期时，执行 QPREV 或点击【反向】互换。";
 
+        // V369 / C-P2-3 · 弧长采样失败不再静默压成首尾弦。
+        public static string ProfileSampleFailed(string reason)
+        {
+            return "剖面线弧长采样失败（" + (reason ?? "未知原因") +
+                "），已拒绝把首尾弦当真实脊线；请改用分段直线或圆弧后重新选择。";
+        }
+
         public static string ProfileDirectionChosen(double startX, double startY,
             double endX, double endY, double azimuthDeg)
         {

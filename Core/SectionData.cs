@@ -365,6 +365,9 @@ namespace CadSectionTool.Core
         /// <summary>采集时的 UCS 原点 Z，体检单据此判断高程基准是否偏移。</summary>
         public double UcsOriginZ { get; set; }
 
+        /// <summary>V369 / P2-1 · 采集时 UCS 是否非世界系（含纯旋转）；体检单只读此摘要。</summary>
+        public bool UcsRotated { get; set; }
+
         /// <summary>
         /// 交点数量
         /// </summary>
@@ -397,6 +400,7 @@ namespace CadSectionTool.Core
             TotalLength = 0;
             SkippedLayers = new List<string>();
             UcsOriginZ = 0;
+            UcsRotated = false;
         }
 
         /// <summary>
@@ -550,6 +554,7 @@ namespace CadSectionTool.Core
             clone.ProfileVertices = new List<Point3d>(this._profileVertices);
             clone.SkippedLayers = new List<string>(this.SkippedLayers ?? new List<string>());
             clone.UcsOriginZ = this.UcsOriginZ;
+            clone.UcsRotated = this.UcsRotated;
 
             foreach (var p in this._points)
             {

@@ -5260,7 +5260,7 @@ namespace CadSectionTool.UnitTests
             Check("V3.13.0 采集脊线抽稀、不写库、哈希去重",
                 interp.Contains("SimplifySpineVertices(spineVerts)") &&
                 interp.Contains("ProfileLineGeometry.CollinearKeepIndices") &&
-                interp.Contains("using (Polyline spine = BuildSpinePolyline(spineVerts))") &&
+                interp.Contains("using (Polyline spine = BuildSpinePolyline(spineVerts, _profileXYZ))") &&
                 !interp.Contains("spine.Erase()") &&
                 interp.Contains("using (Polyline sl = new Polyline())") &&
                 !interp.Contains("ms.AppendEntity(sl)") && !interp.Contains("sl.Erase()") &&
@@ -11573,8 +11573,8 @@ namespace CadSectionTool.UnitTests
                     mgr366.Contains("SampleCurveStrict(") &&
                     mgr366.Contains("CurveArcLengthPolicy.TryRange(fromDist, toDist") &&
                     mgr366.Contains("CurveArcLengthPolicy.DistanceAt(from, to, i, n)") &&
-                    mgr366.Contains("Utils.Logger.Warning(\"剖面线弧长采样失败") &&
-                    mgr366.Contains("QpRuntime.LastScan.SampleFailureCount++"));
+                    mgr366.Contains("Utils.Logger.Warning(msg);") &&
+                    mgr366.Contains("scan.SampleFailureCount++;"));
             }
 
             // ⑪ V367 · CAD 资源释放、异常口径与静默降级（R3 / P1）
@@ -11681,7 +11681,165 @@ namespace CadSectionTool.UnitTests
                     editor368.Contains("foreach (SectionPoint pt in batchTargets)") &&
                     Regex.Matches(editor368.Substring(editor368.IndexOf("private void btnBatch_Click")),
                         @"foreach \(DataGridViewRow").Count == 1);
+                // ---- V369 / R5 · 两份专项审查 5 项部分落地闭环 ----
+                string root369 = FindProjectRoot();
+                Func<string, string> Rd369 = rel => File.ReadAllText(Path.Combine(root369, rel));
+                var d369 = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, false, 0, 0);
+                var d369x = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, false, 3, 0);
+                var d369s = CadSectionTool.Core.CollectionCompleteness.Decide(12, false, false, false, 0, 2);
+                Check("V369 INV-1 XData 与采样失败进入完整性决策并硬阻断",
+                    d369.Complete && d369.Severity == 0 && d369.Message == "采集12 个点，采集完成" &&
+                    !d369x.Complete && d369x.Severity == 2 && d369x.Message.Contains("XData 读取异常 3 次") &&
+                    !d369s.Complete && d369s.Severity == 2 && d369s.Message.Contains("弧长采样失败 2 次"));
+
+                double[] flat369 = CadSectionTool.Core.ProfileZAxis.Flatten(new double[][] {
+                    new double[]{0,0,10}, new double[]{10,0,20}, new double[]{20,0,30} });
+                Check("V369 INV-2 剖面线沿程 Z 轴纯函数插值与判定",
+                    !CadSectionTool.Core.ProfileZAxis.HasVariableZ(new double[]{0,0,5, 10,0,5}) &&
+                    CadSectionTool.Core.ProfileZAxis.HasVariableZ(flat369) &&
+                    !CadSectionTool.Core.ProfileZAxis.HasVariableZ(new double[]{0,0,double.NaN, 10,0,20}) &&
+                    Math.Abs(CadSectionTool.Core.ProfileZAxis.SampleAt(flat369, 5, 0, 99) - 15.0) < 1e-9 &&
+                    Math.Abs(CadSectionTool.Core.ProfileZAxis.SampleMidZ(flat369, 4, 1, 6, -1, 99) - 15.0) < 1e-9 &&
+                    Math.Abs(CadSectionTool.Core.ProfileZAxis.SampleAt(flat369, -5, 0, 7) - 10.0) < 1e-9);
+
+                var pre369 = new CadSectionTool.Core.PreflightInput();
+                pre369.NestedTruncated = true;
+                pre369.GeometryErrorCount = 2;
+                pre369.SampleFailureCount = 1;
+                pre369.XDataErrorCount = 3;
+                var rep369 = CadSectionTool.Core.ProfilePreflight.Run(pre369);
+                Check("V369 INV-3 嵌套截断与采集异常在体检单输出警告且无点时仍可见",
+                    rep369.HasCode("NESTED_TRUNCATED") && rep369.HasCode("GEOMETRY_ERROR") &&
+                    rep369.HasCode("SAMPLE_FAILURE") && rep369.HasCode("XDATA_ERROR") &&
+                    rep369.HasCode("NO_POINTS") &&
+                    rep369.Count(CadSectionTool.Core.FindingLevel.Warning) == 4);
+                var repOk369 = CadSectionTool.Core.ProfilePreflight.Run(new CadSectionTool.Core.PreflightInput());
+                Check("V369 INV-4 体检单正常输入不产生完整性警告",
+                    !repOk369.HasCode("NESTED_TRUNCATED") && !repOk369.HasCode("GEOMETRY_ERROR") &&
+                    !repOk369.HasCode("SAMPLE_FAILURE") && !repOk369.HasCode("XDATA_ERROR"));
+
+                string reader369 = Rd369("Services/CassPointReader.cs");
+                string cass369 = Rd369("Services/CassProfileCollector.cs");
+                string cmd369 = Rd369("Commands/SectionToolCommand.cs");
+                string gate369 = Rd369("Core/QpPreflightGate.cs");
+                string sample369 = Rd369("Core/ProfileLineManager.cs");
+                string interp369 = Rd369("Core/VbaInterpreter.cs");
+                string dlg369 = Rd369("UI/AcadDialogHelper.cs");
+                Check("V369 INV-5 CASS XData 异常计数进入 Result 与完整性硬阻断",
+                    reader369.Contains("ResetXDataErrorCount()") &&
+                    cass369.Contains("result.XDataErrorCount = CassPointReader.XDataErrorCount;") &&
+                    cass369.Contains("public int XDataErrorCount;") &&
+                    cmd369.Contains("cassScan.XDataErrorCount = cr.XDataErrorCount;") &&
+                    cmd369.Contains("cr.Points.Count, false, !cr.Ok, false, cr.XDataErrorCount, 0)"));
+                Check("V369 INV-6 弧长采样失败拒绝弦回退并计数硬阻断",
+                    sample369.Contains("throw new InvalidOperationException(msg);") &&
+                    sample369.Contains("scan.SampleFailureCount++;") &&
+                    sample369.Contains("CollectionCompleteness.Decide(") &&
+                    !sample369.Contains("已退化为首尾直线") &&
+                    Rd369("Core/UiNoticeText.cs").Contains("已拒绝把首尾弦当真实脊线"));
+                Check("V369 INV-7 编辑类子窗统一单例策略并接入 ShowModeless",
+                    CadSectionTool.Core.ModelessFormPolicy.IsSingleton("AddPointForm") &&
+                    CadSectionTool.Core.ModelessFormPolicy.IsSingleton("BatchAdjustForm") &&
+                    CadSectionTool.Core.ModelessFormPolicy.IsSingleton("CollectionOptionsForm") &&
+                    !CadSectionTool.Core.ModelessFormPolicy.IsSingleton("PreviewForm") &&
+                    !CadSectionTool.Core.ModelessFormPolicy.IsSingleton("PreflightReportForm") &&
+                    CadSectionTool.Core.ModelessFormPolicy.SingletonFormCount == 3 &&
+                    dlg369.Contains("ModelessFormPolicy.IsSingleton("));
+                Check("V369 INV-8 探测剖线与脊线显式记录每段 Z",
+                    interp369.Contains("public double[] ProfileVerticesXYZ { get; set; }") &&
+                    interp369.Contains("ProfileZAxis.HasVariableZ(_profileXYZ)") &&
+                    interp369.Contains("ProfileZAxis.SampleAt(_profileXYZ") &&
+                    interp369.Contains("ProfileZAxis.SampleMidZ(_profileXYZ") &&
+                    cmd369.Contains("interpreter.ProfileVerticesXYZ = ToCoordsXYZ(vertices);") &&
+                    cmd369.Contains("public static double[] ToCoordsXYZ(List<Point3d> vertices)"));
+                Check("V369 INV-9 体检单注入四项完整性事实并保留硬阻断",
+                    gate369.Contains("input.NestedTruncated = stats.NestedTruncated;") &&
+                    gate369.Contains("input.GeometryErrorCount = stats.GeometryErrorCount;") &&
+                    gate369.Contains("input.SampleFailureCount = stats.SampleFailureCount;") &&
+                    gate369.Contains("input.XDataErrorCount = stats.XDataErrorCount;") &&
+                    gate369.Contains("if (scanForActiveDoc && scan.Completeness != null && !scan.Completeness.Complete)"));
+                Check("V369 INV-10 QP 链把 XData/采样失败传入完整性决策",
+                    cmd369.Contains("nestedTruncated, xDataErrors, sampleFailures);"));
+
+                // ---- V370 / R6 · P2 结构不变量 ----
+                Check("V370 INV-1 UcsFrame 独立成文件并与体检单解耦",
+                    File.Exists(Path.Combine(root369, "Core/UcsFrame.cs")) &&
+                    !Rd369("Core/ProfilePreflight.cs").Contains("public sealed class UcsFrame") &&
+                    Rd369("Core/UcsFrame.cs").Contains("public sealed class UcsFrame") &&
+                    Rd369("Core/UcsFrame.cs").Contains("public static UcsFrame FromSystemVariables"));
+
+                var wcs370 = new CadSectionTool.Core.UcsFrame();
+                var rot370 = CadSectionTool.Core.UcsFrame.FromSystemVariables(
+                    new double[]{0,0,0}, new double[]{0,1,0}, new double[]{-1,0,0});
+                Check("V370 INV-2 UcsFrame 世界系与纯旋转判定不变",
+                    wcs370.IsWorld() && !rot370.IsWorld() &&
+                    Math.Abs(wcs370.ToWorldMatrix()[3]) < 1e-12 &&
+                    Math.Abs(rot370.Origin[2]) < 1e-12);
+                var sd370 = new CadSectionTool.Core.SectionData();
+                sd370.UcsRotated = true;
+                Check("V370 INV-3 SectionData 携带 UCS 摘要并在克隆中保留",
+                    !new CadSectionTool.Core.SectionData().UcsRotated && sd370.Clone().UcsRotated);
+
+                var found370 = ReadStaticMutableFieldKeys(Path.Combine(root369, "bin/Release/CadSectionTool.dll"));
+                var reg370 = new HashSet<string>(CadSectionTool.Core.StaticStateRegistry.Fields, StringComparer.Ordinal);
+                var missing370 = found370.Where(k => !reg370.Contains(k)).ToList();
+                var stale370 = reg370.Where(k => !found370.Contains(k)).ToList();
+                Check("V370 INV-4 元数据扫描的静态可变字段 100% 已登记且无僵尸条目",
+                    found370.Count > 50 && missing370.Count == 0 && stale370.Count == 0);
+                Check("V370 INV-5 静态状态登记表正反例与必须清判定",
+                    CadSectionTool.Core.StaticStateRegistry.IsRegistered("CadSectionTool.Core.QpRuntime", "LastScan") &&
+                    !CadSectionTool.Core.StaticStateRegistry.IsRegistered("CadSectionTool.Core.QpRuntime", "NotExist") &&
+                    CadSectionTool.Core.StaticStateRegistry.MustClearOnShutdown("CadSectionTool.Core.GeologyStore", "Attitudes") &&
+                    !CadSectionTool.Core.StaticStateRegistry.MustClearOnShutdown("CadSectionTool.Core.GeologyStore", "ShowAttitudes") &&
+                    !CadSectionTool.Core.StaticStateRegistry.MustClearOnShutdown("CadSectionTool.Utils.Logger", "_initialized") &&
+                    CadSectionTool.Core.StaticStateRegistry.Count == 65);
+                string shutdown370 = cmd369.Substring(cmd369.IndexOf("public static void Shutdown()"));
+                Check("V370 INV-6 Shutdown 与文档销毁路径清理登记状态",
+                    shutdown370.Contains("GeologyStore") && shutdown370.Contains("SampleStore") &&
+                    shutdown370.Contains("QpRuntime.LastScan = null;") &&
+                    cmd369.Contains("GeologyStore.DiscardClearUndo();"));
+
             }
+
+        }
+        /// <summary>V370 / P2-2 · PE 元数据反射级扫描产品程序集的全部静态可变字段。</summary>
+        private static List<string> ReadStaticMutableFieldKeys(string dllPath)
+        {
+            List<string> keys = new List<string>();
+            if (!File.Exists(dllPath)) return keys;
+            using (var fs = File.OpenRead(dllPath))
+            using (var pe = new PEReader(fs))
+            {
+                MetadataReader mr = pe.GetMetadataReader();
+                foreach (TypeDefinitionHandle th in mr.TypeDefinitions)
+                {
+                    TypeDefinition td = mr.GetTypeDefinition(th);
+                    string ns = mr.GetString(td.Namespace);
+                    string tn = mr.GetString(td.Name);
+                    string full = string.IsNullOrEmpty(ns) ? tn : ns + "." + tn;
+                    foreach (FieldDefinitionHandle fh in td.GetFields())
+                    {
+                        FieldDefinition fd = mr.GetFieldDefinition(fh);
+                        if ((fd.Attributes & FieldAttributes.Static) == 0) continue;
+                        if ((fd.Attributes & FieldAttributes.Literal) != 0) continue;
+                        if ((fd.Attributes & FieldAttributes.InitOnly) != 0) continue;
+                        string fn = mr.GetString(fd.Name);
+                        // 自动属性的 backing field 映射回属性名；编译器 lambda/委托缓存字段
+                        // （<>c、<>O）由运行时管理，不属于业务静态可变状态。
+                        if (fn.StartsWith("<", StringComparison.Ordinal))
+                        {
+                            int close = fn.IndexOf('>');
+                            if (close > 0 && fn.EndsWith("k__BackingField", StringComparison.Ordinal))
+                                fn = fn.Substring(1, close - 1);
+                            else
+                                continue;
+                        }
+                        keys.Add(full + ":" + fn);
+                    }
+                }
+            }
+            keys.Sort(StringComparer.Ordinal);
+            return keys;
         }
     }
 }

@@ -23,6 +23,10 @@ namespace CadSectionTool.Core
         public int GeometryErrorCount;
         /// <summary>V366 / C-P2-3 · 弧长采样失败次数，失败不再静默退化。</summary>
         public int SampleFailureCount;
+        /// <summary>V369 / C-P1-1 · CASS XData 读取异常次数，纳入采集完整性决策。</summary>
+        public int XDataErrorCount;
+        /// <summary>V369 / C-P0-3 · 剖面线是否沿程 Z 变化（显式记录每段 Z 的标记）。</summary>
+        public bool ProfileZVariable;
         /// <summary>V366 / P0-1 · 本次采集完整性决策，出图闸门据此硬阻断。</summary>
         public CollectionCompletenessDecision Completeness;
     }

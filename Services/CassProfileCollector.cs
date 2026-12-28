@@ -21,6 +21,8 @@ namespace CadSectionTool.Services
             public CassProfileSampler.Stats Stats;
             public string Message = "";
             public bool Ok;
+            /// <summary>V369 / C-P1-1 · XData 读取异常累计，参与采集完整性决策。</summary>
+            public int XDataErrorCount;
         }
 
         /// <summary>
@@ -53,8 +55,11 @@ namespace CadSectionTool.Services
                 {
                     AllowUncoded = options.CassAllowUncoded
                 };
+                // V369 / C-P1-1 · 每次采集独立累计 XData 异常，避免上次残留污染完整性决策。
+                CassPointReader.ResetXDataErrorCount();
                 CassPointReader reader = new CassPointReader(ro, k);
                 List<CassPointReader.RawPoint> raw = reader.Scan(doc.Database, corridor);
+                result.XDataErrorCount = CassPointReader.XDataErrorCount;
 
                 // 2) 映射成采样器输入；同时留一份按 Handle 索引的原始识别结果，
                 //    供审计 CSV 回填块名/编码/原始坐标/实体 Z/注记文字等溯源字段。
@@ -160,14 +165,18 @@ namespace CadSectionTool.Services
 
                 result.Ok = true;
                 result.Message = string.Format(
-                    "CASS 采集：识别 {0} / 接受 {1}；间距 {2:F1} m（{3}），命中率 {4:P0}，平均点间距 {5:F1} m{6}。",
+                    "CASS 采集：识别 {0} / 接受 {1}；间距 {2:F1} m（{3}），命中率 {4:P0}，平均点间距 {5:F1} m{6}{7}。",
                     raw.Count, result.Points.Count, result.Stats.DeltaMeters,
                     IntervalSourceName((CassDensityPreset)options.CassDensityPreset),
                     result.Stats.HitRate, result.Stats.AvgPointSpacingMeters,
-                    result.Stats.DeltaTooDense ? "（点密度偏稀，建议加大间距）" : "");
+                    result.Stats.DeltaTooDense ? "（点密度偏稀，建议加大间距）" : "",
+                    result.XDataErrorCount > 0
+                        ? "（XData 读取异常 " + result.XDataErrorCount.ToString() + " 处，结果不完整）"
+                        : "");
             }
             catch (System.Exception ex)
             {
+                result.XDataErrorCount = CassPointReader.XDataErrorCount;
                 result.Message = "CASS 采集失败：" + ex.Message;
                 Utils.Logger.Error("CASS 采集异常", ex);
             }

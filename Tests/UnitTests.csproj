@@ -49,6 +49,10 @@
     <Compile Include="..\Core\CurveArcLengthPolicy.cs" Link="Src\CurveArcLengthPolicy.cs" />
     <Compile Include="..\Core\BatchAdjustPolicy.cs" Link="Src\BatchAdjustPolicy.cs" />
     <Compile Include="..\Core\ChildFormReentryGuard.cs" Link="Src\ChildFormReentryGuard.cs" />
+    <Compile Include="..\Core\ModelessFormPolicy.cs" Link="Src\ModelessFormPolicy.cs" />
+    <Compile Include="..\Core\ProfileZAxis.cs" Link="Src\ProfileZAxis.cs" />
+    <Compile Include="..\Core\StaticStateRegistry.cs" Link="Src\StaticStateRegistry.cs" />
+    <Compile Include="..\Core\UcsFrame.cs" Link="Src\UcsFrame.cs" />
     <Compile Include="..\Core\WindowModalPolicy.cs" Link="Src\WindowModalPolicy.cs" />
     <Compile Include="..\Core\CurveElevationPolicy.cs" Link="Src\CurveElevationPolicy.cs" />
     <Compile Include="..\Core\ZeroElevationPolicy.cs" Link="Src\ZeroElevationPolicy.cs" />

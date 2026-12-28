@@ -1222,6 +1222,8 @@ namespace CadSectionTool.Commands
         public static void Shutdown()
         {
             lock (_cacheLock) { _sectionDataCache.Clear(); }
+            // V369 / P2-2 · 卸载时清空最后一次扫描统计，避免重载后体检单沿用旧文档 UCS/截断标志。
+            CadSectionTool.Core.QpRuntime.LastScan = null;
             CadSectionTool.Core.SectionSession.Clear();
             GeologyDocumentScope.ClearAll();
             _activeGeologyKey = null;
@@ -1914,6 +1916,7 @@ namespace CadSectionTool.Commands
             {
                 data.SkippedLayers = new List<string>(stats.SkippedLayers);
                 data.UcsOriginZ = stats.UcsOriginZ;
+                data.UcsRotated = stats.UcsRotated;
             }
 
             // 会话标记：界面与外部调用据此判断数据来自哪条链，避免静默混用。
@@ -1949,10 +1952,34 @@ namespace CadSectionTool.Commands
 
             Services.CassProfileCollector.Result cr =
                 Services.CassProfileCollector.Collect(doc, vertices, options);
+            // V369 / C-P1-1 · CASS 链的 XData 异常进入同一完整性决策与出图硬闸门，
+            // 不再只在日志里留痕而让残缺点集落账。
+            ScanStats cassScan = QpRuntime.LastScan;
+            if (cassScan == null) { cassScan = new ScanStats(); QpRuntime.LastScan = cassScan; }
+            cassScan.DocId = SectionToolCommand.ActiveDocId();
+            cassScan.SkippedLayers = new List<string>();
+            cassScan.GeometryErrorCount = 0;
+            cassScan.SampleFailureCount = 0;
+            cassScan.XDataErrorCount = cr.XDataErrorCount;
+            CollectionCompletenessDecision cassCompleteness = CollectionCompleteness.Decide(
+                cr.Points.Count, false, !cr.Ok, false, cr.XDataErrorCount, 0);
+            cassScan.Completeness = cassCompleteness;
             message = cr.Message;
+            if (!cassCompleteness.Complete)
+            {
+                message += "；QP 链" + cassCompleteness.Message;
+                Utils.Logger.Warning(message);
+                return null;
+            }
             if (!cr.Ok || cr.Points.Count == 0) return null;
 
             SectionData data = new SectionData(vertices);
+            UcsFrame cassUcs = QpRuntime.ReadUcsFrame();
+            cassScan.UcsOriginZ = cassUcs.Origin[2];
+            cassScan.UcsRotated = !cassUcs.IsWorld();
+            data.SkippedLayers = new List<string>(cassScan.SkippedLayers);
+            data.UcsOriginZ = cassScan.UcsOriginZ;
+            data.UcsRotated = cassScan.UcsRotated;
             foreach (VbaPointData vp in cr.Points)
             {
                 SectionPoint sp = new SectionPoint
@@ -2089,6 +2116,7 @@ namespace CadSectionTool.Commands
             {
                 data.SkippedLayers = new List<string>(stats.SkippedLayers);
                 data.UcsOriginZ = stats.UcsOriginZ;
+                data.UcsRotated = stats.UcsRotated;
             }
             data.ProfileName = Utils.QpEngineRules.EngineName;
 
@@ -2138,6 +2166,7 @@ namespace CadSectionTool.Commands
             interpreter.Options = options;
             QpRuntimeProgress progress = new QpRuntimeProgress();
             interpreter.Progress = progress;
+            interpreter.ProfileVerticesXYZ = ToCoordsXYZ(vertices);
             List<VbaPointData> points = interpreter.ExecuteInciSepL(
                 ToCoords(vertices), lineId, options.PlanScale, options.ElevationZoom,
                 options.ExtendDistance, options.ExtendOption, options.ByLayer,
@@ -2146,10 +2175,14 @@ namespace CadSectionTool.Commands
             progress.Finish();
             // V3.41.0 / G-15：异常/取消/嵌套截断统一走完整性决策，不再一律称"采集完成"。
             // V366 / P0-1：Complete=false 必须硬阻断（返回 null），交给出图闸门与调用方拒绝落账。
+            // V369 / C-P1-1 + C-P2-3：XData 异常与弧长采样失败一并进入决策。
             bool nestedTruncated = QpRuntime.LastScan != null && QpRuntime.LastScan.NestedTruncated;
+            int xDataErrors = QpRuntime.LastScan != null ? QpRuntime.LastScan.XDataErrorCount : 0;
+            int sampleFailures = QpRuntime.LastScan != null ? QpRuntime.LastScan.SampleFailureCount : 0;
             CadSectionTool.Core.CollectionCompletenessDecision completeness =
                 CadSectionTool.Core.CollectionCompleteness.Decide(
-                    points == null ? 0 : points.Count, progress.Cancelled, interpreter.LastHadError, nestedTruncated);
+                    points == null ? 0 : points.Count, progress.Cancelled, interpreter.LastHadError,
+                    nestedTruncated, xDataErrors, sampleFailures);
             if (QpRuntime.LastScan != null) QpRuntime.LastScan.Completeness = completeness;
             message = "QP 链" + completeness.Message;
             if (!completeness.Complete) return null;
@@ -2416,6 +2449,20 @@ namespace CadSectionTool.Commands
             {
                 coords[i * 2] = vertices[i].X;
                 coords[i * 2 + 1] = vertices[i].Y;
+            }
+            return coords;
+        }
+
+        /// <summary>V369 / C-P0-3：把剖面线顶点展平为 x,y,z 交替数组，供沿程 Z 轴显式记录每段 Z。</summary>
+        public static double[] ToCoordsXYZ(List<Point3d> vertices)
+        {
+            if (vertices == null) return new double[0];
+            double[] coords = new double[vertices.Count * 3];
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                coords[i * 3] = vertices[i].X;
+                coords[i * 3 + 1] = vertices[i].Y;
+                coords[i * 3 + 2] = vertices[i].Z;
             }
             return coords;
         }

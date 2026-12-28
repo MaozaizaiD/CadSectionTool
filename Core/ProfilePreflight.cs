@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -55,6 +55,14 @@ namespace CadSectionTool.Core
         /// <summary>V3.21.0 F4：剖线长（用户所选剖面线的 2D 弧长，模型单位，与里程同源）。供「剖线长 vs 地面线长一致性」体检。</summary>
         public double SectionLineLength { get; set; }
         public double ElevationJumpLimit { get; set; }
+        /// <summary>V369 / P1-5 · 块/外部参照嵌套实体超限截断（部分结果，体检单必出警告）。</summary>
+        public bool NestedTruncated { get; set; }
+        /// <summary>V369 / C-P1-4 · 实体级求交异常计数。</summary>
+        public int GeometryErrorCount { get; set; }
+        /// <summary>V369 / C-P2-3 · 剖面线弧长采样失败计数。</summary>
+        public int SampleFailureCount { get; set; }
+        /// <summary>V369 / C-P1-1 · CASS XData 读取异常计数。</summary>
+        public int XDataErrorCount { get; set; }
 
         public PreflightInput()
         {
@@ -136,6 +144,25 @@ namespace CadSectionTool.Core
             if (input == null) input = new PreflightInput();
             List<PreflightPoint> pts = input.Points ?? new List<PreflightPoint>();
             report.PointCount = pts.Count;
+
+            // 0) V369 / P1-5 + C-P1-1 + C-P2-3 · 采集完整性事实先于点数检查输出，
+            // 即使一个点都没采到，用户也能看到"点为什么少"的根因，而不是只看到 NO_POINTS。
+            if (input.NestedTruncated)
+                Add(report, FindingLevel.Warning, "NESTED_TRUNCATED", double.NaN, -1,
+                    "块/外部参照嵌套实体超限被截断，当前采集结果不完整",
+                    "在设置中提高嵌套实体上限，或关闭块/外部参照采集后重试");
+            if (input.GeometryErrorCount > 0)
+                Add(report, FindingLevel.Warning, "GEOMETRY_ERROR", double.NaN, -1,
+                    "几何求交异常 " + input.GeometryErrorCount.ToString() + " 处已跳过，当前采集结果不完整",
+                    "核对异常实体的 Handle 与日志，修复图形后重切");
+            if (input.SampleFailureCount > 0)
+                Add(report, FindingLevel.Warning, "SAMPLE_FAILURE", double.NaN, -1,
+                    "剖面线弧长采样失败 " + input.SampleFailureCount.ToString() + " 次，当前采集结果不完整",
+                    "把圆弧/样条剖面线改为分段直线或圆弧后重新选择");
+            if (input.XDataErrorCount > 0)
+                Add(report, FindingLevel.Warning, "XDATA_ERROR", double.NaN, -1,
+                    "CASS XData 读取异常 " + input.XDataErrorCount.ToString() + " 处，可能漏采高程点",
+                    "核对对应 Handle 的 SOUTH 扩展数据，修复后重切");
 
             if (pts.Count == 0)
             {
@@ -358,82 +385,4 @@ namespace CadSectionTool.Core
         }
     }
 
-    /// <summary>
-    /// UCS→WCS 变换（I013）。系统变量取出的三个向量先在这里组装成矩阵，
-    /// 再由 AutoCAD 侧读取后传入，保证纯函数可单测、不依赖运行时。
-    /// </summary>
-    public sealed class UcsFrame
-    {
-        public double[] Origin { get; set; }
-        public double[] XDir { get; set; }
-        public double[] YDir { get; set; }
-
-        public UcsFrame()
-        {
-            Origin = new double[] { 0, 0, 0 };
-            XDir = new double[] { 1, 0, 0 };
-            YDir = new double[] { 0, 1, 0 };
-        }
-
-        public static UcsFrame FromSystemVariables(object ucsOrg, object ucsXDir, object ucsYDir)
-        {
-            UcsFrame f = new UcsFrame();
-            double[] o = AsVector(ucsOrg); if (o != null) f.Origin = o;
-            double[] x = AsVector(ucsXDir); if (x != null) f.XDir = Normalize(x);
-            double[] y = AsVector(ucsYDir); if (y != null) f.YDir = Normalize(y);
-            return f;
-        }
-
-        private static double[] AsVector(object raw)
-        {
-            double[] v = raw as double[];
-            if (v == null || v.Length < 3) return null;
-            return new double[] { v[0], v[1], v[2] };
-        }
-
-        private static double[] Normalize(double[] v)
-        {
-            double n = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            if (n < 1e-12) return new double[] { 1, 0, 0 };
-            return new double[] { v[0] / n, v[1] / n, v[2] / n };
-        }
-
-        public bool IsWorld()
-        {
-            return Math.Abs(Origin[0]) < 1e-9 && Math.Abs(Origin[1]) < 1e-9 &&
-                   Math.Abs(Origin[2]) < 1e-9 &&
-                   Math.Abs(XDir[0] - 1) < 1e-9 && Math.Abs(XDir[1]) < 1e-9 && Math.Abs(XDir[2]) < 1e-9 &&
-                   Math.Abs(YDir[0]) < 1e-9 && Math.Abs(YDir[1] - 1) < 1e-9 && Math.Abs(YDir[2]) < 1e-9;
-        }
-
-        /// <summary>行主序 3×4 变换：前三列是 UCS 三轴在 WCS 中的方向，第四列是原点平移。</summary>
-        public double[] ToWorldMatrix()
-        {
-            double[] x = XDir, y = YDir;
-            double[] z = new double[]
-            {
-                x[1] * y[2] - x[2] * y[1],
-                x[2] * y[0] - x[0] * y[2],
-                x[0] * y[1] - x[1] * y[0]
-            };
-            return new double[]
-            {
-                x[0], y[0], z[0], Origin[0],
-                x[1], y[1], z[1], Origin[1],
-                x[2], y[2], z[2], Origin[2]
-            };
-        }
-
-        public double[] Transform(double[] p)
-        {
-            if (p == null || p.Length < 3) return new double[] { 0, 0, 0 };
-            double[] m = ToWorldMatrix();
-            return new double[]
-            {
-                m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
-                m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
-                m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]
-            };
-        }
-    }
 }

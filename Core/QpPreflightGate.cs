@@ -36,6 +36,8 @@ namespace CadSectionTool.Core
                 }
                 input.SkippedLayers = new List<string>(data.SkippedLayers ?? new List<string>());
                 input.UcsOriginZ = data.UcsOriginZ;
+                // V369 / P2-1 · 体检单只读 SectionData 的 UCS 摘要（单一真源 UcsFrame）。
+                input.UcsRotated = data.UcsRotated;
             }
 
             ScanStats stats = QpRuntime.LastScan;
@@ -51,6 +53,12 @@ namespace CadSectionTool.Core
                 if (data == null) input.UcsOriginZ = stats.UcsOriginZ;
                 if (input.SkippedLayers.Count == 0)
                     input.SkippedLayers = new List<string>(stats.SkippedLayers);
+                // V369 / P1-5 + C-P1-1 + C-P2-3 · 采集完整性事实注入体检单，
+                // 与 CollectionCompleteness.Decide 同源，避免"门禁全绿仍缺项"。
+                input.NestedTruncated = stats.NestedTruncated;
+                input.GeometryErrorCount = stats.GeometryErrorCount;
+                input.SampleFailureCount = stats.SampleFailureCount;
+                input.XDataErrorCount = stats.XDataErrorCount;
             }
 
             input.GapFactor = o.PreflightGapFactor;

@@ -199,7 +199,10 @@ namespace CadSectionTool.UI
         /// </summary>
         public static void ShowModeless(Form form, Action onClosed = null)
         {
-            ShowModelessCore(form, onClosed, false);
+            // V369 / U-S3 · 编辑/选项类子窗统一按 (DocId, 窗体类型) 单例去重，
+            // 防止重复打开与关闭回调互相覆盖；预览/报告类保持每次新建。
+            bool singleton = ModelessFormPolicy.IsSingleton(form == null ? "" : form.GetType().Name);
+            ShowModelessCore(form, onClosed, singleton);
         }
 
         /// <summary>

@@ -187,6 +187,10 @@
     <Compile Include="Core\CurveArcLengthPolicy.cs" />
     <Compile Include="Core\BatchAdjustPolicy.cs" />
     <Compile Include="Core\ChildFormReentryGuard.cs" />
+    <Compile Include="Core\ModelessFormPolicy.cs" />
+    <Compile Include="Core\ProfileZAxis.cs" />
+    <Compile Include="Core\StaticStateRegistry.cs" />
+    <Compile Include="Core\UcsFrame.cs" />
     <Compile Include="UI\GridColumnPolicyWinForms.cs" />
     <Compile Include="Core\WindowModalPolicy.cs" />
     <Compile Include="Core\PanelLayoutEngine.cs" />

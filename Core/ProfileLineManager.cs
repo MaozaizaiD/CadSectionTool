@@ -545,10 +545,21 @@ namespace CadSectionTool.Core
             List<Point3d> pts = SampleCurveStrict(c, out sampled, out reason);
             if (!sampled)
             {
-                // V366 / C-P2-3 · 采样失败不再静默退化为首尾弦，显式告警并计数。
-                Utils.Logger.Warning("剖面线弧长采样失败，已退化为首尾直线（" + reason +
-                    "）；建议改用分段直线或圆弧后重新选择。");
-                if (QpRuntime.LastScan != null) QpRuntime.LastScan.SampleFailureCount++;
+                // V369 / C-P2-3 · 拒绝首尾弦退化：显式计数 + 完整性决策 + 业务异常，
+                // 由选线入口的既有异常处理提示用户改用分段直线，流程不得继续出图。
+                ScanStats scan = QpRuntime.LastScan;
+                if (scan == null)
+                {
+                    scan = new ScanStats();
+                    scan.DocId = CadSectionTool.Commands.SectionToolCommand.ActiveDocId();
+                    QpRuntime.LastScan = scan;
+                }
+                scan.SampleFailureCount++;
+                scan.Completeness = CollectionCompleteness.Decide(
+                    0, false, true, scan.NestedTruncated, scan.XDataErrorCount, scan.SampleFailureCount);
+                string msg = UiNoticeText.ProfileSampleFailed(reason);
+                Utils.Logger.Warning(msg);
+                throw new InvalidOperationException(msg);
             }
             return pts;
         }

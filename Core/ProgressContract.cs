@@ -107,16 +107,27 @@ namespace CadSectionTool.Core
     public static class CollectionCompleteness
     {
         public static CollectionCompletenessDecision Decide(
-            int pointCount, bool cancelled, bool hadError, bool nestedTruncated)
+            int pointCount, bool cancelled, bool hadError, bool nestedTruncated,
+            int xDataErrorCount = 0, int sampleFailureCount = 0)
         {
             CollectionCompletenessDecision d = new CollectionCompletenessDecision();
             string prefix = "采集" + pointCount.ToString() + " 个点";
-            if (hadError)
+            // V369 / C-P1-1 + C-P2-3 · XData 读取异常与弧长采样失败均属执行级不完整，
+            // 必须进入同一决策并硬阻断出图；无异常时消息与既有口径逐字一致。
+            bool sourceError = xDataErrorCount > 0 || sampleFailureCount > 0;
+            if (hadError || sourceError)
             {
                 d.Complete = false;
                 d.Severity = 2;
-                d.Message = prefix + "，但执行发生异常，结果不完整，请勿直接保存；" +
-                            "建议先保存图纸副本后重试";
+                string detail = "";
+                if (xDataErrorCount > 0)
+                    detail += "CASS XData 读取异常 " + xDataErrorCount.ToString() + " 次；";
+                if (sampleFailureCount > 0)
+                    detail += "剖面线弧长采样失败 " + sampleFailureCount.ToString() +
+                              " 次（建议改用分段直线或圆弧）；";
+                d.Message = prefix + "，但执行发生异常" +
+                    (detail.Length > 0 ? "：" + detail : "") +
+                    "结果不完整，请勿直接保存；建议先保存图纸副本后重试";
             }
             else if (cancelled)
             {
