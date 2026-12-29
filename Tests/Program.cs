@@ -3937,9 +3937,9 @@ namespace CadSectionTool.UnitTests
                 coll.Contains("AcadDialogHelper.EnableFontScaling(this)") &&
                 coll.Contains("lblZeroHint.Size = new Size(425, 30)"));
             Check("D4 图名页说明 / 提示 / 底部按钮全部进入 TabPage 可见区",
-                annPage.Contains("Size = new System.Drawing.Size(720, 68)") &&
+                annPage.Contains("Size = new System.Drawing.Size(720, 80)") &&
                 annPage.Contains("Size = new System.Drawing.Size(720, 100)") &&
-                annPage.Contains("Location = new System.Drawing.Point(10, 494)") &&
+                annPage.Contains("Location = new System.Drawing.Point(10, 506)") &&
                 settingsForm.Contains("this.tabControl.Size = new System.Drawing.Size(740, 570)"));
             Check("D5 设置窗多行说明逐项加高",
                 settingsForm.Contains("Size = new System.Drawing.Size(620, 72)") &&

@@ -33,7 +33,7 @@ namespace CadSectionTool.UI
         private CheckBox chkShowExaggeration;
         private CheckBox chkStabilitySection;
         private TextBox txtScaleSpecLayer;
-        private Label lblAnnotationAdvisory;
+        private TextBox txtAnnotationAdvisory;
         private Label lblAnnotationNote;
         // V3.16.2：一键恢复出厂文案 + 当前文案状态提示。
         private Button btnRestoreDefaults;
@@ -140,12 +140,21 @@ namespace CadSectionTool.UI
             { Text = "注记图层（空则复用标注文字层）", Location = new System.Drawing.Point(10, 292), Size = new System.Drawing.Size(300, 20), AutoEllipsis = true };
             txtScaleSpecLayer = new TextBox
             { Location = new System.Drawing.Point(316, 290), Size = new System.Drawing.Size(260, 22) };
-            lblAnnotationAdvisory = new Label
+            // V371 · 比例合理性提示最多 6 条，单行串接可达 871px 超出 720px 布局宽度；
+            // 改为无边框只读多行文本框，自动折行并支持滚动，完整保留规范依据，不再横向截断。
+            txtAnnotationAdvisory = new TextBox
             {
                 Text = ScaleAdvisory.OkText,
                 Location = new System.Drawing.Point(10, 316),
-                Size = new System.Drawing.Size(720, 68),
-                ForeColor = CadSectionTool.Core.UiDesignTokens.Warning
+                Size = new System.Drawing.Size(720, 80),
+                ReadOnly = true,
+                Multiline = true,
+                WordWrap = true,
+                BorderStyle = System.Windows.Forms.BorderStyle.None,
+                BackColor = tabAnnotation.BackColor,
+                ForeColor = CadSectionTool.Core.UiDesignTokens.Warning,
+                ScrollBars = System.Windows.Forms.ScrollBars.Vertical,
+                TabStop = false
             };
             lblAnnotationNote = new Label
             {
@@ -154,21 +163,21 @@ namespace CadSectionTool.UI
                        "历史占位值（CS / 地形剖面图 / 空）自动按出厂模板处理，也可一键恢复默认文案。\n" +
                        "依据：SL 73.3-2013 3.0.6/3.0.8、GB/T 50001-2017 6.0.2/6.0.3、GB/T 50103-2010 2.2.2、GB/T 43214-2023 E.3.3.6；\n" +
                        "「显示刻度读数」只控制底部距离数字；图名含 × 与 ′，需确认当前文字样式支持。图签 / 图例仍为 P2，未宣称完全符合规范。",
-                Location = new System.Drawing.Point(10, 388),
+                Location = new System.Drawing.Point(10, 400),
                 Size = new System.Drawing.Size(720, 100),
                 ForeColor = CadSectionTool.Core.UiDesignTokens.TextSecondary
             };
             btnRestoreDefaults = new Button
             {
                 Text = UiNoticeText.ResetDefaults,
-                Location = new System.Drawing.Point(10, 494),
+                Location = new System.Drawing.Point(10, 506),
                 Size = new System.Drawing.Size(210, 26)
             };
             lblRestoreHint = new Label
             {
                 Text = AnnotationDefaultText,
                 AutoEllipsis = true,
-                Location = new System.Drawing.Point(230, 498),
+                Location = new System.Drawing.Point(230, 510),
                 Size = new System.Drawing.Size(490, 20),
                 ForeColor = CadSectionTool.Core.UiDesignTokens.TextPrimary
             };
@@ -178,7 +187,7 @@ namespace CadSectionTool.UI
             tabAnnotation.Controls.Add(gScale);
             tabAnnotation.Controls.Add(s4);
             tabAnnotation.Controls.Add(txtScaleSpecLayer);
-            tabAnnotation.Controls.Add(lblAnnotationAdvisory);
+            tabAnnotation.Controls.Add(txtAnnotationAdvisory);
             tabAnnotation.Controls.Add(lblAnnotationNote);
             tabAnnotation.Controls.Add(btnRestoreDefaults);
             tabAnnotation.Controls.Add(lblRestoreHint);
@@ -258,14 +267,14 @@ namespace CadSectionTool.UI
         /// <summary>只提示不拦截：放大 >5 / >10、边坡、垂直分母、常用比例五类。</summary>
         private void RefreshAnnotationAdvisory()
         {
-            if (lblAnnotationAdvisory == null) return;
+            if (txtAnnotationAdvisory == null) return;
             int nx = _settings == null ? 1000 : _settings.HorizontalScale;
             int ny = _settings == null ? 1000 : _settings.VerticalScale;
             bool stability = chkStabilitySection.Checked;
             string[] lines = ScaleAdvisory.Evaluate(nx, ny, stability);
             // V3.16.1：极端配置最多可同时命中 6 类提示，逐行换行会溢出 44px 提示区。
             // 改为「条数 + 分号串」，由 Label 自动折行，既不丢信息也不截断。
-            lblAnnotationAdvisory.Text = lines.Length == 0
+            txtAnnotationAdvisory.Text = lines.Length == 0
                 ? ScaleAdvisory.OkText
                 : ScaleAdvisory.AdvisoryHeader(lines.Length) +
                   string.Join("；", lines);

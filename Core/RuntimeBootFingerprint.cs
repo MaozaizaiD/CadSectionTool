@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -29,7 +29,7 @@ namespace CadSectionTool.Core
         public const string DisplayMarker = "V3.45.0";
 
         /// <summary>当前内部迭代标记。</summary>
-        public const string Iteration = "V370";
+        public const string Iteration = "V371";
 
         public const string Unavailable = "UNAVAILABLE";
 
